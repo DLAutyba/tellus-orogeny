@@ -23,10 +23,16 @@ final class MathUtil {
     }
 
     /** Values above {@code knee} approach {@code cap} smoothly and never pass it. */
+    /** Minimum with a rounded corner of size k where the two values meet. */
+    static double smoothMin(double a, double b, double k) {
+        double h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1);
+        return b + (a - b) * h - k * h * (1 - h);
+    }
+
     static double softCap(double v, double knee, double cap) {
         if (v <= knee) return v;
         double room = cap - knee;
-        return knee + room * (1 - Math.exp(-(v - knee) / room));
+        return knee + room * (1 - StrictMath.exp(-(v - knee) / room));
     }
 
     /** Piecewise-linear curve through (xs[i], ys[i]); xs ascending. */

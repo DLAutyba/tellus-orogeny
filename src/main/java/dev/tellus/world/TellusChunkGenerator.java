@@ -120,10 +120,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
         // Heights of the chunk plus a 1-block border, for slopes.
         double[] h = new double[18 * 18];
+        int[] water = new int[16 * 16];
         for (int dz = -1; dz <= 16; dz++) {
             for (int dx = -1; dx <= 16; dx++) {
                 engine.sample(bx + dx, bz + dz, col);
                 h[(dz + 1) * 18 + dx + 1] = col.height;
+                if (dx >= 0 && dx < 16 && dz >= 0 && dz < 16) water[dz * 16 + dx] = col.waterTop;
             }
         }
 
@@ -143,8 +145,10 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
                 BlockState topBlock, filler;
                 int fillerDepth = 3 + (int) (rnd & 1);
-                if (top < sea - 1) {
-                    topBlock = top < sea - 18 ? GRAVEL : SAND;
+                int waterTop = water[lz * 16 + lx];
+                if (top < waterTop) {
+                    // Seabeds, riverbeds and lake floors.
+                    topBlock = top < sea - 18 || (top >= sea && (rnd & 6) != 0) ? GRAVEL : SAND;
                     filler = topBlock;
                 } else if (top <= sea + 2 && slope < 1.2) {
                     topBlock = SAND; // beaches
@@ -169,10 +173,10 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 }
                 ocean.update(lx, top, lz, topBlock);
                 surface.update(lx, top, lz, topBlock);
-                for (int y = top + 1; y <= sea - 1; y++) {
+                for (int y = top + 1; y <= waterTop; y++) {
                     setBlock(chunk, lx, y, lz, WATER);
                 }
-                if (top + 1 <= sea - 1) surface.update(lx, sea - 1, lz, WATER);
+                if (top + 1 <= waterTop) surface.update(lx, waterTop, lz, WATER);
             }
         }
         return chunk;
@@ -185,20 +189,23 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     @Override
     public int getBaseHeight(int x, int z, Heightmap.Types type, LevelHeightAccessor level, RandomState random) {
-        int ground = engine(random).groundY(x, z, scratch.get());
+        TerrainEngine.Column c = scratch.get();
+        int ground = engine(random).groundY(x, z, c);
         boolean fluidCounts = type != Heightmap.Types.OCEAN_FLOOR_WG && type != Heightmap.Types.OCEAN_FLOOR;
-        int top = fluidCounts ? Math.max(ground, EngineSettings.SEA_LEVEL - 1) : ground;
+        int top = fluidCounts ? Math.max(ground, c.waterTop) : ground;
         return top + 1;
     }
 
     @Override
     public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor level, RandomState random) {
-        int ground = engine(random).groundY(x, z, scratch.get());
+        TerrainEngine.Column c = scratch.get();
+        int ground = engine(random).groundY(x, z, c);
+        int waterTop = c.waterTop;
         int minY = level.getMinBuildHeight();
         BlockState[] states = new BlockState[level.getHeight()];
         for (int i = 0; i < states.length; i++) {
             int y = minY + i;
-            states[i] = y <= ground ? STONE : (y < EngineSettings.SEA_LEVEL ? WATER : AIR);
+            states[i] = y <= ground ? STONE : (y <= waterTop ? WATER : AIR);
         }
         return new NoiseColumn(minY, states);
     }
@@ -246,5 +253,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 algorithmVersion, c.height, c.continent, c.uplift, c.plateau, c.rift));
         info.add(String.format("Tellus plate %08x edge %.0f conv %.2f", c.plateId & 0xffffffffL,
                 c.boundaryDistance, c.convergence));
+        info.add(String.format("Tellus water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
+                c.lake ? " lake" : ""));
     }
 }

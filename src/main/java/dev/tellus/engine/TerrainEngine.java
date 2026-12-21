@@ -9,14 +9,22 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 1;
+    public static final int ALGORITHM_VERSION = 2;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
         /** Ground height: Y of the top solid block. */
         public double height;
-        /** Water surface Y, or below ground when dry. */
-        public int waterLevel;
+        /** Y of the top water block (sea, river or lake), or below the ground when dry. */
+        public int waterTop;
+        /** Ground height before rivers and lakes shaped it. */
+        public double baseHeight;
+        /** Width of the river this column is in, 0 outside rivers. */
+        public double riverWidth;
+        /** True when the water here is a lake. */
+        public boolean lake;
+        /** The fine-detail part of the height (bumps of a few blocks). */
+        public double detail;
         /** Continentalness, -1 deep ocean .. 1 deep inland. */
         public double continent;
         public double uplift;
@@ -26,7 +34,14 @@ public final class TerrainEngine {
         public double boundaryDistance;
         public double convergence;
         final Plates.Sample plates = new Plates.Sample();
+        // River pieces near the last sampled 64-block cell; columns are sampled in runs.
+        final Hydrology.Water water = new Hydrology.Water();
+        Hydrology riverOwner;
+        long riverCell = Long.MIN_VALUE;
+        java.util.List<Hydrology.Piece> rivers;
     }
+
+    private static final int RIVER_CELL = 64;
 
     // Base elevation by continentalness: abyss, slope, shelf, coast, lowland, inland.
     private static final double[] CONT_X = {-1.0, -0.55, -0.25, -0.08, 0.0, 0.12, 0.4, 0.8, 1.0};
@@ -50,14 +65,70 @@ public final class TerrainEngine {
         this.plateaus = new Noise(Hash.derive(seed, 13));
         this.detail = new Noise(Hash.derive(seed, 14));
         this.warp = new Noise(Hash.derive(seed, 15));
+        this.hydrology = new Hydrology(seed, this);
+    }
+
+    private final Hydrology hydrology;
+
+    Hydrology hydrology() {
+        return hydrology;
+    }
+
+    /** Fills {@code out} for the column at (x, z), with rivers and lakes. */
+    public void sample(int x, int z, Column out) {
+        sampleBase(x, z, out);
+        out.baseHeight = out.height;
+        out.riverWidth = 0;
+        out.lake = false;
+        int sea = EngineSettings.SEA_LEVEL;
+        if (out.height < sea - 1) {
+            out.waterTop = sea - 1;
+            return;
+        }
+        long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
+        if (out.riverOwner != hydrology || out.riverCell != cell) {
+            int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
+            out.rivers = hydrology.collect(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
+            out.riverOwner = hydrology;
+            out.riverCell = cell;
+        }
+        Hydrology.Water w = out.water;
+        hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
+        out.height = Math.max(w.ground, EngineSettings.MIN_Y + 8);
+        out.riverWidth = w.riverWidth;
+        out.lake = w.lake;
+        int top = Integer.MIN_VALUE;
+        if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
+        if (out.height < sea - 1) top = Math.max(top, sea - 1);
+        out.waterTop = top;
     }
 
     public EngineSettings settings() {
         return s;
     }
 
-    /** Fills {@code out} for the column at (x, z). */
-    public void sample(int x, int z, Column out) {
+    /** Receives river segments for maps. */
+    public interface RiverSink {
+        void segment(double ax, double az, double bx, double bz, double width);
+    }
+
+    /** Every river segment near the block box, for maps and tools. */
+    public void forEachRiver(int x0, int z0, int x1, int z1, RiverSink sink) {
+        hydrology.forEachRiver(x0, z0, x1, z1, p -> {
+            for (int k = 0; k < Hydrology.Piece.K; k++) {
+                sink.segment(p.x[k], p.z[k], p.x[k + 1], p.z[k + 1], (p.w[k] + p.w[k + 1]) * 0.5);
+            }
+        });
+    }
+
+    /** Lake surface over (x, z) at map resolution, or NaN. */
+    public double lakeLevel(double x, double z) {
+        Hydrology.Lake l = hydrology.wetLakeAt(hydrology.nearestNode(x, z));
+        return l == null ? Double.NaN : l.level;
+    }
+
+    /** Terrain before water: plates, mountains, hills, plateaus. Fast, for maps. */
+    public void sampleBase(int x, int z, Column out) {
         Plates.Sample ps = out.plates;
         plates.sample(x, z, ps);
 
@@ -104,13 +175,14 @@ public final class TerrainEngine {
         }
 
         // Fine detail so nothing is perfectly smooth; less on beaches and seabeds.
-        h += (2.5 + 5 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
+        double fine = (2.5 + 5 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
+        h += fine;
+        out.detail = fine;
 
         h = MathUtil.softCap(h, 560, EngineSettings.MAX_Y - 12);
         h = Math.max(h, EngineSettings.MIN_Y + 8);
 
         out.height = h;
-        out.waterLevel = EngineSettings.SEA_LEVEL;
         out.continent = c;
         out.uplift = ps.uplift;
         out.plateau = plateau;

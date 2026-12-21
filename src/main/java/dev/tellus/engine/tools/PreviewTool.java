@@ -45,15 +45,34 @@ public final class PreviewTool {
         final int fScale = scale, x0 = cx - n * scale / 2, z0 = cz - n * scale / 2;
 
         long t0 = System.nanoTime();
+        // Close up: the real terrain with carved valleys. Far out: base terrain plus a river overlay.
+        final boolean full = scale <= 8;
+        boolean[] lake = new boolean[n * n];
         IntStream.range(0, n).parallel().forEach(py -> {
             TerrainEngine.Column col = new TerrainEngine.Column();
             for (int px = 0; px < n; px++) {
-                engine.sample(x0 + px * fScale, z0 + py * fScale, col);
-                height[py * n + px] = col.height;
-                plateRgb[py * n + px] = plateColor(col);
+                int x = x0 + px * fScale, z = z0 + py * fScale;
+                int i = py * n + px;
+                if (full) {
+                    engine.sample(x, z, col);
+                    lake[i] = col.waterTop >= col.height && col.height >= EngineSettings.SEA_LEVEL - 1;
+                } else {
+                    engine.sampleBase(x, z, col);
+                    double level = engine.lakeLevel(x, z);
+                    lake[i] = !Double.isNaN(level) && col.height < level;
+                }
+                height[i] = col.height;
+                plateRgb[i] = plateColor(col);
             }
         });
         long ms = (System.nanoTime() - t0) / 1_000_000;
+        java.util.List<double[]> rivers = new java.util.ArrayList<>();
+        long t1 = System.nanoTime();
+        if (!full) {
+            engine.forEachRiver(x0, z0, x0 + n * scale, z0 + n * scale,
+                    (ax, az, bx, bz, w) -> rivers.add(new double[]{ax, az, bx, bz, w}));
+        }
+        long riverMs = (System.nanoTime() - t1) / 1_000_000;
 
         File dir = new File(out);
         dir.mkdirs();
@@ -69,14 +88,26 @@ public final class PreviewTool {
                 double hx = height[py * n + Math.min(n - 1, px + 1)] - height[py * n + Math.max(0, px - 1)];
                 double hz = height[Math.min(n - 1, py + 1) * n + px] - height[Math.max(0, py - 1) * n + px];
                 double shade = 1 - 0.55 * Math.tanh((hx + hz) / (2.0 * fScale) * 1.2);
-                relief.setRGB(px, py, shadeRgb(heightColor(h), shade));
+                int color = lake[py * n + px] ? rgb(60, 110, 200) : heightColor(h);
+                relief.setRGB(px, py, shadeRgb(color, lake[py * n + px] ? 1 : shade));
                 plates.setRGB(px, py, shadeRgb(plateRgb[py * n + px], 0.75 + 0.25 * shade));
             }
         }
+        java.awt.Graphics2D g = relief.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new java.awt.Color(40, 90, 210));
+        for (double[] r : rivers) {
+            g.setStroke(new java.awt.BasicStroke((float) Math.max(0.8, r[4] / scale),
+                    java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+            g.draw(new java.awt.geom.Line2D.Double((r[0] - x0) / scale, (r[1] - z0) / scale,
+                    (r[2] - x0) / scale, (r[3] - z0) / scale));
+        }
+        g.dispose();
         ImageIO.write(relief, "png", new File(dir, "height.png"));
         ImageIO.write(plates, "png", new File(dir, "plates.png"));
         System.out.printf("seed %d: %dx%d px, %d blocks/px (%d x %d blocks), %d ms, height %.0f..%.0f%n",
                 seed, n, n, scale, n * scale, n * scale, ms, min, max);
+        System.out.printf("rivers: %d segments, %d ms%n", rivers.size(), riverMs);
         System.out.println("written to " + dir.getAbsolutePath());
     }
 

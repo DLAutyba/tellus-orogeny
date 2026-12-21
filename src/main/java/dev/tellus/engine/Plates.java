@@ -96,7 +96,7 @@ final class Plates {
         for (int i = 0; i < count; i++) {
             double excess = out.dist[i] - d1;
             // Exactly zero well before a plate can drop out of the nearest-N list.
-            double w = Math.exp(-excess / CONT_BLEND) * (1 - MathUtil.smoothstep(0.2, 0.35, excess));
+            double w = StrictMath.exp(-excess / CONT_BLEND) * (1 - MathUtil.smoothstep(0.2, 0.35, excess));
             wSum += w;
             cSum += w * type(out.hash[i]);
         }
@@ -165,11 +165,11 @@ final class Plates {
     }
 
     private static double velX(long h) {
-        return Math.cos(angle(h)) * speed(h);
+        return StrictMath.cos(angle(h)) * speed(h);
     }
 
     private static double velZ(long h) {
-        return Math.sin(angle(h)) * speed(h);
+        return StrictMath.sin(angle(h)) * speed(h);
     }
 
     private static double angle(long h) {
