@@ -24,6 +24,13 @@ gradlew build        # jar in build/libs
 gradlew runClient    # start the game with the mod
 ```
 
+## Credits
+
+- Terrain ideas and data from Orogeny (same author).
+- Architecture inspired by the analysis of [StrataFront](https://github.com/lenentwin/StrataFront) by
+  **lenentwin** (MPL-2.0). Tellus Orogeny does not contain StrataFront code. All rights to StrataFront
+  belong to its author.
+
 ## License
 
 [MIT](LICENSE). Contains template files from the NeoForge MDK, MIT, see
