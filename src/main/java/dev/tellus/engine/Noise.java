@@ -1,0 +1,101 @@
+package dev.tellus.engine;
+
+/**
+ * Seeded 2D simplex noise with fractal helpers. Output of {@link #sample} is roughly in [-1, 1].
+ * Immutable after construction, so one instance is shared by all threads.
+ */
+public final class Noise {
+    private static final double F2 = 0.5 * (Math.sqrt(3.0) - 1.0);
+    private static final double G2 = (3.0 - Math.sqrt(3.0)) / 6.0;
+    private static final int[][] GRAD = {
+            {1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+            {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+
+    private final short[] perm = new short[512];
+    private final double offX;
+    private final double offZ;
+
+    public Noise(long seed) {
+        short[] p = new short[256];
+        for (short i = 0; i < 256; i++) p[i] = i;
+        long h = seed;
+        for (int i = 255; i > 0; i--) {
+            h = Hash.mix(h + i);
+            int j = (int) Long.remainderUnsigned(h, i + 1);
+            short t = p[i];
+            p[i] = p[j];
+            p[j] = t;
+        }
+        for (int i = 0; i < 512; i++) perm[i] = p[i & 255];
+        // Random offset hides the lattice origin and makes octaves independent.
+        offX = Hash.unit(Hash.mix(seed ^ 0x51ED27L)) * 4096.0;
+        offZ = Hash.unit(Hash.mix(seed ^ 0xA2F1C3L)) * 4096.0;
+    }
+
+    /** Simplex noise at (x, z), roughly in [-1, 1]. */
+    public double sample(double x, double z) {
+        x += offX;
+        z += offZ;
+        double s = (x + z) * F2;
+        int i = floor(x + s);
+        int j = floor(z + s);
+        double t = (i + j) * G2;
+        double x0 = x - (i - t);
+        double z0 = z - (j - t);
+        int i1 = x0 > z0 ? 1 : 0;
+        int j1 = 1 - i1;
+        double x1 = x0 - i1 + G2;
+        double z1 = z0 - j1 + G2;
+        double x2 = x0 - 1.0 + 2.0 * G2;
+        double z2 = z0 - 1.0 + 2.0 * G2;
+        int ii = i & 255;
+        int jj = j & 255;
+        double n = corner(perm[ii + perm[jj]] % 12, x0, z0)
+                + corner(perm[ii + i1 + perm[jj + j1]] % 12, x1, z1)
+                + corner(perm[ii + 1 + perm[jj + 1]] % 12, x2, z2);
+        return 70.0 * n;
+    }
+
+    private static double corner(int g, double x, double z) {
+        double t = 0.5 - x * x - z * z;
+        if (t < 0) return 0.0;
+        t *= t;
+        return t * t * (GRAD[g][0] * x + GRAD[g][1] * z);
+    }
+
+    /** Fractal sum, normalized to roughly [-1, 1]. */
+    public double fbm(double x, double z, double frequency, int octaves) {
+        double sum = 0, amp = 1, norm = 0, f = frequency;
+        for (int o = 0; o < octaves; o++) {
+            sum += amp * sample(x * f + o * 31.7, z * f - o * 17.3);
+            norm += amp;
+            amp *= 0.5;
+            f *= 2.03;
+        }
+        return sum / norm;
+    }
+
+    /**
+     * Ridged multifractal in [0, 1]: sharp crests, smooth valleys. Each octave is weighted by the
+     * previous one, so detail gathers on ridges, like in real eroded mountains.
+     */
+    public double ridged(double x, double z, double frequency, int octaves) {
+        double sum = 0, amp = 1, norm = 0, f = frequency, weight = 1;
+        for (int o = 0; o < octaves; o++) {
+            double r = 1.0 - Math.abs(sample(x * f + o * 47.1, z * f + o * 13.9));
+            r *= r;
+            r *= weight;
+            weight = Math.min(1.0, r * 1.6);
+            sum += amp * r;
+            norm += amp;
+            amp *= 0.5;
+            f *= 2.07;
+        }
+        return sum / norm;
+    }
+
+    private static int floor(double v) {
+        int i = (int) v;
+        return v < i ? i - 1 : i;
+    }
+}

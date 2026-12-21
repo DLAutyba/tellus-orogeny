@@ -27,7 +27,22 @@ sourceSets.main.resources {
 }
 
 repositories {
-    // Add here additional repositories if required by some of the dependencies below.
+    mavenCentral()
+}
+
+// Terrain preview without Minecraft: gradlew preview --args="seed=42 size=1024 scale=16"
+tasks.register('preview', JavaExec) {
+    group = 'tellus'
+    description = 'Render the terrain engine to PNG (no Minecraft needed).'
+    classpath = sourceSets.main.output
+    mainClass = 'dev.tellus.engine.tools.PreviewTool'
+    def runDir = file('run')
+    runDir.mkdirs()
+    workingDir = runDir
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
 }
 
 base {
@@ -116,6 +131,9 @@ configurations {
 }
 
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
     // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"

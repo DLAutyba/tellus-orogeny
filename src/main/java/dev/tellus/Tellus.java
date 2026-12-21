@@ -1,13 +1,18 @@
 package dev.tellus;
 
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.MapCodec;
 import dev.tellus.feature.CliffVinesFeature;
 import dev.tellus.feature.GorgeBridgeFeature;
+import dev.tellus.world.SpawnFinder;
+import dev.tellus.world.TellusChunkGenerator;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
@@ -24,8 +29,15 @@ public final class Tellus {
     public static final DeferredHolder<Feature<?>, CliffVinesFeature> CLIFF_VINES =
             FEATURES.register("cliff_vines", CliffVinesFeature::new);
 
+    public static final DeferredRegister<MapCodec<? extends ChunkGenerator>> CHUNK_GENERATORS =
+            DeferredRegister.create(Registries.CHUNK_GENERATOR, MOD_ID);
+    public static final DeferredHolder<MapCodec<? extends ChunkGenerator>, MapCodec<TellusChunkGenerator>> ENGINE =
+            CHUNK_GENERATORS.register("engine", () -> TellusChunkGenerator.CODEC);
+
     public Tellus(IEventBus modBus) {
         FEATURES.register(modBus);
+        CHUNK_GENERATORS.register(modBus);
+        NeoForge.EVENT_BUS.addListener(SpawnFinder::onCreateSpawn);
         LOGGER.info("Tellus Orogeny loaded");
     }
 
