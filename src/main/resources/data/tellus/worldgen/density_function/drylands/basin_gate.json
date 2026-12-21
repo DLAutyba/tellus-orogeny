@@ -1,0 +1,1 @@
+{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:clamp","input":{"type":"minecraft:add","argument1":{"type":"minecraft:mul","argument1":{"type":"minecraft:abs","argument":"tellus:drylands/river_field"},"argument2":-7.0},"argument2":3.5},"min":0.0,"max":1.0}}}

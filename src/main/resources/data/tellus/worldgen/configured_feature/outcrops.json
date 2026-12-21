@@ -1,0 +1,1 @@
+{"type":"minecraft:random_selector","config":{"features":[{"chance":0.3,"feature":{"feature":"tellus:outcrop_andesite","placement":[]}},{"chance":0.2,"feature":{"feature":"tellus:outcrop_tuff","placement":[]}},{"chance":0.1,"feature":{"feature":"tellus:outcrop_granite","placement":[]}}],"default":{"feature":"tellus:outcrop_stone","placement":[]}}}

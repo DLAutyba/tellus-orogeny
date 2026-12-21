@@ -1,0 +1,1 @@
+{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:noise","noise":"tellus:continents","xz_scale":0.2,"y_scale":0.0}}}

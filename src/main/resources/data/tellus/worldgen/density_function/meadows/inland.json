@@ -1,0 +1,1 @@
+{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:clamp","input":{"type":"minecraft:mul","argument1":{"type":"minecraft:add","argument1":"tellus:meadows/continents","argument2":-0.05},"argument2":4.0},"min":0,"max":1}}}

@@ -1,0 +1,5 @@
+{
+ "type": "minecraft:mul",
+ "argument1": "tellus:depth_below",
+ "argument2": 0.03125
+}

@@ -1,0 +1,1 @@
+{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:clamp","input":{"type":"minecraft:mul","argument1":{"type":"minecraft:add","argument1":"tellus:north/flatness","argument2":0.1},"argument2":2.0},"min":0,"max":1}}}
