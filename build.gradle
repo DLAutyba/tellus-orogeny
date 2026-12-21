@@ -73,6 +73,12 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // Opens the client straight into run/saves/tellus_check (for quick visual checks).
+        tellusCheck {
+            client()
+            programArguments.addAll '--quickPlaySingleplayer', 'tellus_check'
+        }
+
         server {
             server()
             programArgument '--nogui'

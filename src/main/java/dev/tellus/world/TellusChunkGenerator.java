@@ -7,6 +7,7 @@ import dev.tellus.Tellus;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.Hash;
 import dev.tellus.engine.TerrainEngine;
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.WorldGenRegion;
@@ -99,6 +100,19 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     @Override
     public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState random, StructureManager structures, ChunkAccess chunk) {
+        // Like vanilla: fill on the background pool (all cores) and hold the section locks meanwhile.
+        return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("tellus_fill", () -> {
+            LevelChunkSection[] sections = chunk.getSections();
+            for (LevelChunkSection section : sections) section.acquire();
+            try {
+                return doFill(random, chunk);
+            } finally {
+                for (LevelChunkSection section : sections) section.release();
+            }
+        }), Util.backgroundExecutor());
+    }
+
+    private ChunkAccess doFill(RandomState random, ChunkAccess chunk) {
         TerrainEngine engine = engine(random);
         TerrainEngine.Column col = scratch.get();
         ChunkPos pos = chunk.getPos();
@@ -161,7 +175,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 if (top + 1 <= sea - 1) surface.update(lx, sea - 1, lz, WATER);
             }
         }
-        return CompletableFuture.completedFuture(chunk);
+        return chunk;
     }
 
     private static void setBlock(ChunkAccess chunk, int lx, int y, int lz, BlockState state) {
