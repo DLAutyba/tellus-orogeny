@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 2;
+    public static final int ALGORITHM_VERSION = 9;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -23,8 +23,26 @@ public final class TerrainEngine {
         public double riverWidth;
         /** True when the water here is a lake. */
         public boolean lake;
+        /** True when a river delta built this ground. */
+        public boolean delta;
+        /** A river channel out in the sea past the coast (made of sea floor, in a sea biome). */
+        public boolean offshore;
         /** The fine-detail part of the height (bumps of a few blocks). */
         public double detail;
+        /**
+         * Hills that stand on the ground given by {@link #sampleBase}, in blocks (never negative).
+         * Rivers and lakes are laid out without them; {@link #sample} adds them where no water is
+         * near, so hills rise from the valleys instead of being cut in half by them.
+         */
+        public double hills;
+        /** Highest hills of this area, in blocks: how rough the land is around here. */
+        public double hillSize;
+        /** Temperature here at sea level, in degrees; see {@link Climate#at} for the ground's height. */
+        public double temperature;
+        /** 0 desert .. 1 rain forest. */
+        public double humidity;
+        /** How mountainous the ground is, 0..1: young ranges at plate edges and old worn ones. */
+        public double rugged;
         /** Continentalness, -1 deep ocean .. 1 deep inland. */
         public double continent;
         public double uplift;
@@ -39,6 +57,8 @@ public final class TerrainEngine {
         Hydrology riverOwner;
         long riverCell = Long.MIN_VALUE;
         java.util.List<Hydrology.Piece> rivers;
+        /** Lake nodes near that cell: x, z of each. */
+        double[] lakes;
     }
 
     private static final int RIVER_CELL = 64;
@@ -55,6 +75,12 @@ public final class TerrainEngine {
     private final Noise plateaus;
     private final Noise detail;
     private final Noise warp;
+    private final Noise shore;
+    private final Noise relief;
+
+    // Highest hills of an area by its character: calm plains, rolling land, high hills.
+    private static final double[] HILL_X = {0, 0.14, 0.32, 0.55, 0.78, 1};
+    private static final double[] HILL_Y = {11, 18, 34, 56, 88, 126};
 
     public TerrainEngine(long seed, EngineSettings settings) {
         this.s = settings;
@@ -65,7 +91,39 @@ public final class TerrainEngine {
         this.plateaus = new Noise(Hash.derive(seed, 13));
         this.detail = new Noise(Hash.derive(seed, 14));
         this.warp = new Noise(Hash.derive(seed, 15));
+        this.shore = new Noise(Hash.derive(seed, 16));
+        this.relief = new Noise(Hash.derive(seed, 17));
+        this.climate = new Climate(seed, this);
         this.hydrology = new Hydrology(seed, this);
+    }
+
+    private final Climate climate;
+
+    Climate climate() {
+        return climate;
+    }
+
+    /** The biome ({@link Biomes} number) of a column just sampled into {@code c}; fills in its climate. */
+    public int biome(int x, int z, Column c) {
+        climate.sample(x, z, c);
+        return Biomes.pick(climate, c, x, z);
+    }
+
+    /** Temperature at the ground of a column whose climate is filled in. */
+    public static double temperatureAt(Column c) {
+        return Climate.at(c.temperature, c.height);
+    }
+
+    /** The land with its hills but without rivers and lakes: fast, for maps. */
+    public void sampleMap(int x, int z, Column out) {
+        sampleBase(x, z, out);
+        out.height += out.hills;
+        out.baseHeight = out.height;
+        out.riverWidth = 0;
+        out.lake = false;
+        out.delta = false;
+        out.offshore = false;
+        out.waterTop = EngineSettings.SEA_LEVEL - 1;
     }
 
     private final Hydrology hydrology;
@@ -77,11 +135,14 @@ public final class TerrainEngine {
     /** Fills {@code out} for the column at (x, z), with rivers and lakes. */
     public void sample(int x, int z, Column out) {
         sampleBase(x, z, out);
-        out.baseHeight = out.height;
+        out.baseHeight = out.height + out.hills;
         out.riverWidth = 0;
         out.lake = false;
+        out.delta = false;
+        out.offshore = false;
         int sea = EngineSettings.SEA_LEVEL;
-        if (out.height < sea - 1) {
+        // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta.
+        if (out.height < sea - 32) {
             out.waterTop = sea - 1;
             return;
         }
@@ -89,14 +150,22 @@ public final class TerrainEngine {
         if (out.riverOwner != hydrology || out.riverCell != cell) {
             int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
             out.rivers = hydrology.collect(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
+            out.lakes = hydrology.lakesNear(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
             out.riverOwner = hydrology;
             out.riverCell = cell;
         }
         Hydrology.Water w = out.water;
         hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
-        out.height = Math.max(w.ground, EngineSettings.MIN_Y + 8);
+        double ground = w.ground;
+        if (out.hills > 0 && !w.lake && Double.isNaN(w.surface)) {
+            ground += out.hills * hydrology.hillRoom(x, z, out.hillSize, w, out.lakes);
+            ground = MathUtil.softCap(ground, 600, EngineSettings.MAX_Y - 12);
+        }
+        out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
         out.riverWidth = w.riverWidth;
         out.lake = w.lake;
+        out.delta = w.delta;
+        out.offshore = w.offshore;
         int top = Integer.MIN_VALUE;
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
@@ -115,10 +184,20 @@ public final class TerrainEngine {
     /** Every river segment near the block box, for maps and tools. */
     public void forEachRiver(int x0, int z0, int x1, int z1, RiverSink sink) {
         hydrology.forEachRiver(x0, z0, x1, z1, p -> {
-            for (int k = 0; k < Hydrology.Piece.K; k++) {
+            for (int k = 0; k < p.segs; k++) {
                 sink.segment(p.x[k], p.z[k], p.x[k + 1], p.z[k + 1], (p.w[k] + p.w[k + 1]) * 0.5);
             }
         });
+    }
+
+    /** Receives waterfalls for maps: position, total height, tiers and river width. */
+    public interface FallSink {
+        void fall(double x, double z, double height, int tiers, double width);
+    }
+
+    /** Every waterfall in the block box, for maps and tools. */
+    public void forEachFall(int x0, int z0, int x1, int z1, FallSink sink) {
+        hydrology.forEachFall(x0, z0, x1, z1, sink::fall);
     }
 
     /** Lake surface over (x, z) at map resolution, or NaN. */
@@ -134,7 +213,7 @@ public final class TerrainEngine {
 
         // Coastline noise: bends coasts, makes bays, inland seas and offshore islands.
         double c = ps.continent + s.coastNoise() * coast.fbm(x, z, 1.0 / 5200, 5);
-        double base = MathUtil.curve(c, CONT_X, CONT_Y);
+        double base = c < 0 && c > -0.25 ? shoreFloor(x, z, c) : MathUtil.curve(c, CONT_X, CONT_Y);
         double land = MathUtil.smoothstep(-0.04, 0.2, c);
 
         // Medium warp gives mountains and hills twisting, non-grid shapes.
@@ -143,23 +222,32 @@ public final class TerrainEngine {
 
         // Mountains: plate uplift shaped by ridged noise. Uplift sets where, ridges set how.
         double up = MathUtil.smoothstep(0, 1, ps.uplift);
-        double ridge = mountains.ridged(mx, mz, 1.0 / 1500, 6);
-        double mountainH = s.mountainHeight() * up * (0.25 + 0.75 * ridge) * (0.35 + 0.65 * land);
+        double ridge = mountains.ridged(mx, mz, 1.0 / 1800, 6);
+        double peak = 1 - (1 - ridge) * Math.sqrt(1 - ridge);
+        double mountainH = s.mountainHeight() * up * (0.2 + 0.8 * peak) * (0.35 + 0.65 * land);
+
+        // Old mountains, long worn down (Urals, Appalachians): anywhere inside a continent, lower
+        // and with rounder ridges than the young ranges at the plate edges.
+        double inland = MathUtil.smoothstep(0.06, 0.4, c);
+        double old = MathUtil.smoothstep(0.12, 0.46, relief.fbm(x + 40_000, z - 40_000, 1.0 / 8200, 3)) * inland * (1 - up);
+        double oldH = 0;
+        if (old > 0) {
+            double r = mountains.ridged(mx - 21_000, mz + 13_000, 1.0 / 2300, 4);
+            oldH = 0.62 * s.mountainHeight() * old * (0.16 + 0.84 * (1 - (1 - r) * Math.sqrt(1 - r)));
+        }
+        double rugged = Math.max(up, 0.7 * old);
 
         // Titans: rare giant peaks inside the strongest continent collisions.
         double titanMask = ps.titanZone * MathUtil.smoothstep(0.35, 0.75, mountains.fbm(x, z, 1.0 / 6000, 2));
         double titanH = s.titanHeight() * titanMask * ridge * ridge;
 
-        // Hills: rolling ground inside plates, stronger near mountain belts (foothills).
-        double hillMask = MathUtil.smoothstep(-0.1, 0.5, hills.fbm(x, z, 1.0 / 4200, 3));
-        double foothill = MathUtil.smoothstep(0, 0.5, ps.uplift) * (1 - up * 0.6);
-        double hillShape = 0.5 + 0.5 * hills.fbm(mx, mz, 1.0 / 700, 4);
-        double hillH = s.hillHeight() * land * Math.max(hillMask, foothill) * hillShape;
+        // The land between is not level either: broad swells and hollows, a few thousand blocks wide.
+        double swell = 15 * inland * (1 - rugged) * relief.fbm(x - 8000, z + 8000, 1.0 / 2700, 2);
 
         // Rifts: long valleys where plates pull apart; under the sea they become ridges.
         double riftH = ps.rift * MathUtil.lerp(land, 25, -45);
 
-        double h = base + mountainH + titanH + hillH + riftH;
+        double h = base + mountainH + titanH + oldH + swell + riftH;
 
         // Plateaus: raised flat tables with steep edges, away from mountain cores.
         // Rarer and larger than plain noise blobs; edges vary from sheer cliffs to gentle slopes.
@@ -174,13 +262,50 @@ public final class TerrainEngine {
             h = MathUtil.lerp(plateau, h, Math.max(h, top));
         }
 
-        // Fine detail so nothing is perfectly smooth; less on beaches and seabeds.
+        // Fine detail so nothing is perfectly smooth; less on beaches and seabeds, least on
+        // shallow flats (no speckle of tiny islands).
         double fine = (2.5 + 5 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
+        if (base < EngineSettings.SEA_LEVEL - 1) fine *= 0.3 + 0.7 * MathUtil.smoothstep(0, 4, EngineSettings.SEA_LEVEL - 1 - base);
         h += fine;
         out.detail = fine;
 
         h = MathUtil.softCap(h, 560, EngineSettings.MAX_Y - 12);
         h = Math.max(h, EngineSettings.MIN_Y + 8);
+
+        // Hills. Every area has its own character, from calm plains through rolling land to high
+        // hills; near and on mountains they are foothills and spurs.
+        double rough = 0.5 + 0.5 * relief.fbm(x, z, 1.0 / 5600, 3) / 0.62;
+        double foot = MathUtil.smoothstep(0, 0.45, ps.uplift);
+        double size = s.hillHeight() / 60 * Math.max(MathUtil.curve(rough, HILL_X, HILL_Y), Math.max(74 * foot, 66 * old));
+        // On some coasts the hills come right down to the sea and end in slopes and cliffs, on
+        // others the land rises slowly.
+        double steepCoast = MathUtil.smoothstep(-0.05, 0.3, relief.fbm(x + 17_000, z + 17_000, 1.0 / 3400, 2));
+        size *= MathUtil.smoothstep(0.004, MathUtil.lerp(steepCoast, 0.24, 0.06), c) * (1 - 0.7 * plateau);
+        // None on the floors of rifts, which may lie under the sea.
+        double noRift = 1 - MathUtil.smoothstep(0, 0.5, ps.rift * land);
+        size *= noRift;
+        if (size > 0.5) {
+            // A second, finer warp makes the valleys wind; tops differ in height from hill to hill.
+            double hx = mx + 46 * warp.fbm(x - 3000, z + 7000, 1.0 / 310, 2);
+            double hz = mz + 46 * warp.fbm(x + 5000, z + 1000, 1.0 / 310, 2);
+            double tops = 0.78 + 0.34 * relief.fbm(x + 3000, z - 9000, 1.0 / 1300, 2);
+            // Low hills are also smaller and closer together, or they would read as flat ground.
+            double large = MathUtil.smoothstep(26, 64, size);
+            double shape = large > 0 ? hills.dissected(hx, hz, 1.0 / 980, 4) : 0;
+            if (large < 1) shape = MathUtil.lerp(large, hills.dissected(hx + 7000, hz, 1.0 / 460, 3), shape);
+            out.hills = size * tops * shape;
+        } else {
+            out.hills = 0;
+        }
+        // Rock ridges and gullies on the flanks of the mountains, sharp on the young ranges.
+        double crag = s.mountainHeight() / 390 * Math.max(up * MathUtil.smoothstep(0.02, 0.35, ridge), 0.45 * old) * land * noRift;
+        if (crag > 0.02) {
+            double gx = x + 0.5 * (mx - x) + 30 * warp.fbm(x + 700, z - 300, 1.0 / 220, 2);
+            double gz = z + 0.5 * (mz - z) + 30 * warp.fbm(x - 900, z + 400, 1.0 / 220, 2);
+            out.hills += 88 * crag * mountains.ridged(gx + 5000, gz - 9000, 1.0 / 430, 4);
+        }
+        out.hillSize = size + 40 * crag;
+        out.rugged = rugged;
 
         out.height = h;
         out.continent = c;
@@ -190,6 +315,53 @@ public final class TerrainEngine {
         out.plateId = ps.plateId;
         out.boundaryDistance = ps.boundaryDistance;
         out.convergence = ps.convergence;
+    }
+
+    /**
+     * The sea floor from the shoreline (continentalness 0) out to the shelf (-0.25). Coasts differ
+     * along their length: wide shallow flats with sandbars, an even slope, or a quick drop into
+     * deep water; further out the floor has low banks and hollows.
+     */
+    private double shoreFloor(int x, int z, double c) {
+        int sea = EngineSettings.SEA_LEVEL;
+        double t = -c / 0.25; // 0 at the shoreline, 1 at the shelf
+        double t0 = 0.05;
+        // Land down to the waterline: 63 at the coast, 62 (the water surface) a little out.
+        if (t <= t0) return sea - t / t0;
+        double u = (t - t0) / (1 - t0);
+        double drop = shoreDrop(x, z);
+        double p = shoreShape(x, z);
+        double f = MathUtil.lerp(drop, Math.pow(u, p), 1 - Math.pow(1 - u, 2.5));
+        double y0 = sea - 1 - 32 * f;
+        // Sandbars parallel to the shore on the flat coasts, broken into pieces.
+        double flats = MathUtil.smoothstep(1.6, 2.3, p) * (1 - drop);
+        double extra = 0;
+        if (flats > 0) {
+            double ub = 0.05 + 0.1 * (0.5 + 0.5 * shore.fbm(x - 400, z + 900, 1.0 / 1500, 1));
+            double g = (u - ub) / 0.025;
+            double pieces = MathUtil.smoothstep(0.42, 0.68, 0.5 + 0.5 * shore.fbm(x + 300, z + 200, 1.0 / 450, 2));
+            extra += 1.8 * flats * pieces * Math.exp(-g * g);
+        }
+        // Low banks and hollows further out.
+        extra += 2.5 * shore.fbm(x - 5000, z + 2500, 1.0 / 700, 3) * MathUtil.smoothstep(0.1, 0.45, u);
+        extra *= MathUtil.smoothstep(0.01, 0.06, u);
+        // Never up into the air: the shallowest floor stays under the water.
+        return Math.min(y0 + extra, Math.max(y0, sea - 1.4));
+    }
+
+    /** How quickly the coast here drops into deep water: 0 gently, 1 at once. */
+    double shoreDrop(double x, double z) {
+        return MathUtil.smoothstep(0.62, 0.85, 0.5 + 0.5 * shore.fbm(x, z, 1.0 / 2600, 2));
+    }
+
+    /** Exponent of the shallow-water profile: high values are wide flats. */
+    private double shoreShape(double x, double z) {
+        return MathUtil.lerp(0.5 + 0.5 * shore.fbm(x + 7100, z - 3300, 1.0 / 1900, 2), 0.9, 2.7);
+    }
+
+    /** How much of the coast here is wide sandy flats (0..1). */
+    double shoreFlats(double x, double z) {
+        return MathUtil.smoothstep(1.6, 2.3, shoreShape(x, z)) * (1 - shoreDrop(x, z));
     }
 
     /** Ground Y of the top solid block at (x, z). */

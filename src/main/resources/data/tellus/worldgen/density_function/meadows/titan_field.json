@@ -1,1 +1,0 @@
-{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:shifted_noise","noise":"tellus:titan","xz_scale":0.2,"y_scale":0.0,"shift_x":{"type":"minecraft:mul","argument1":"tellus:meadows/warp_x","argument2":0.2},"shift_y":0.0,"shift_z":{"type":"minecraft:mul","argument1":"tellus:meadows/warp_z","argument2":0.2}}}}

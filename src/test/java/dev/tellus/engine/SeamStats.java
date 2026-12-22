@@ -15,6 +15,8 @@ public final class SeamStats {
         TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
         Map<String, Integer> kinds = new ConcurrentHashMap<>();
         List<String> examples = Collections.synchronizedList(new ArrayList<>());
+        List<double[]> falls = new ArrayList<>();
+        e.hydrology().forEachFall(-41000, -41000, 41000, 41000, (fx, fz, fh, t, w) -> falls.add(new double[]{fx, fz}));
         IntStream.range(0, 2 * 380).parallel().forEach(li -> {
             int axis = li / 380, line = -40_000 + (li % 380) * 211;
             TerrainEngine.Column c = new TerrainEngine.Column();
@@ -30,8 +32,11 @@ public final class SeamStats {
                 if (!Double.isNaN(h0)) {
                     double a = Math.abs(h1 - h0), mid = Math.abs(h2 - h1), b = Math.abs(h3 - h2);
                     if (mid > 4 && mid > 3 * Math.max(a, b) + 1) {
-                        String key = k1 + ">" + k2;
-                        if (kinds.merge(key, 1, Integer::sum) <= 2) {
+                        int sx = axis == 0 ? t - 2 : line, sz = axis == 0 ? line : t - 2;
+                        boolean nearFall = false;
+                        for (double[] f : falls) if (Math.abs(f[0] - sx) < 150 && Math.abs(f[1] - sz) < 150) nearFall = true;
+                        String key = (nearFall ? "F " : "") + k1 + ">" + k2;
+                        if (kinds.merge(key, 1, Integer::sum) <= (nearFall ? 1 : 6)) {
                             examples.add(String.format("%s %.2f->%.2f at %d,%d", key, h1, h2,
                                     axis == 0 ? t - 2 : line, axis == 0 ? line : t - 2));
                         }

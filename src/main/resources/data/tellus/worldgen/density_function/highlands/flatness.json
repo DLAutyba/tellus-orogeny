@@ -1,1 +1,0 @@
-{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:noise","noise":"tellus:flatness","xz_scale":0.15,"y_scale":0.0}}}

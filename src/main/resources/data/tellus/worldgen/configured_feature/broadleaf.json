@@ -1,1 +1,0 @@
-{"type":"minecraft:random_selector","config":{"features":[{"chance":0.1,"feature":{"feature":"minecraft:fancy_oak","placement":[]}},{"chance":0.25,"feature":{"feature":"minecraft:birch_bees_005","placement":[]}},{"chance":0.08,"feature":{"feature":"minecraft:jungle_bush","placement":[]}}],"default":{"feature":"minecraft:oak","placement":[]}}}

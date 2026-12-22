@@ -1,1 +1,0 @@
-{"type":"minecraft:cache_once","argument":{"type":"minecraft:add","argument1":"tellus:drylands/terrain_height","argument2":{"type":"minecraft:mul","argument1":"tellus:drylands/y","argument2":-1}}}

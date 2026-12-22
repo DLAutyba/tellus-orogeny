@@ -1,1 +1,0 @@
-{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:mul","argument1":{"type":"minecraft:mul","argument1":"tellus:plateau_1_t","argument2":"tellus:plateau_1_t"},"argument2":{"type":"minecraft:add","argument1":3,"argument2":{"type":"minecraft:mul","argument1":"tellus:plateau_1_t","argument2":-2}}}}}

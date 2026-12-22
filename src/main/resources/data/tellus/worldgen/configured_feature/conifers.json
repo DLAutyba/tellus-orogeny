@@ -1,1 +1,0 @@
-{"type":"minecraft:random_selector","config":{"features":[{"chance":0.08,"feature":{"feature":"minecraft:mega_spruce","placement":[]}},{"chance":0.04,"feature":{"feature":"minecraft:mega_pine","placement":[]}},{"chance":0.33,"feature":{"feature":"minecraft:pine","placement":[]}}],"default":{"feature":"minecraft:spruce","placement":[]}}}

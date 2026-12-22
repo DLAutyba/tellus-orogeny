@@ -63,6 +63,9 @@ class TerrainEngineTest {
         }
         List<String> seams = Collections.synchronizedList(new ArrayList<>());
         List<String> channelEdges = Collections.synchronizedList(new ArrayList<>());
+        // Waterfalls stand at cliffs on purpose: jumps around them are not seams.
+        List<double[]> falls = new ArrayList<>();
+        engine.forEachFall(-41_000, -41_000, 41_000, 41_000, (fx, fz, fh, tiers, w) -> falls.add(new double[]{fx, fz}));
         double worstStep = lines.parallelStream().mapToDouble(l -> {
             TerrainEngine.Column c = new TerrainEngine.Column();
             double worst = 0;
@@ -75,10 +78,16 @@ class TerrainEngineTest {
                 boolean r3 = c.riverWidth > 0;
                 if (!Double.isNaN(h0)) {
                     double a = Math.abs(h1 - h0), mid = Math.abs(h2 - h1), b = Math.abs(h3 - h2);
-                    worst = Math.max(worst, mid);
-                    if (mid > 4 && mid > 3 * Math.max(a, b) + 1) {
-                        String s = "jump of " + mid + " (around: " + a + ", " + b + ") at " + x + "," + z;
-                        (r1 || r2 ? channelEdges : seams).add(s);
+                    if (mid > 4) {
+                        boolean atFall = false;
+                        for (double[] f : falls) atFall |= Math.abs(f[0] - x) < 150 && Math.abs(f[1] - z) < 150;
+                        if (!atFall) {
+                            worst = Math.max(worst, mid);
+                            if (mid > 3 * Math.max(a, b) + 1) {
+                                String s = "jump of " + mid + " (around: " + a + ", " + b + ") at " + x + "," + z;
+                                (r1 || r2 ? channelEdges : seams).add(s);
+                            }
+                        }
                     }
                 }
                 h0 = h1;
@@ -92,8 +101,10 @@ class TerrainEngineTest {
         // A few lake edges and steep stream junctions remain; the waterfall stage turns those
         // junctions into cascades. Anything more means something broke.
         assertTrue(seams.size() <= 3, seams.size() + " seams, first: " + (seams.isEmpty() ? "" : seams.get(0)));
-        assertTrue(channelEdges.size() <= 20, channelEdges.size() + " channel-edge jumps, first: "
+        // (30, not 20: a stream above a lower valley now keeps its bank right by the water, so a
+        // few such edges are steeper; before, its water spilled into the valley instead.)
+        assertTrue(channelEdges.size() <= 30, channelEdges.size() + " channel-edge jumps, first: "
                 + (channelEdges.isEmpty() ? "" : channelEdges.get(0)));
-        assertTrue(worstStep < 16, "wall of " + worstStep + " blocks between neighbouring columns");
+        assertTrue(worstStep < 16, "wall of (away from waterfalls) " + worstStep + " blocks between neighbouring columns");
     }
 }

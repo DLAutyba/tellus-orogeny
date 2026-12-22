@@ -1,0 +1,266 @@
+package dev.tellus.engine;
+
+/**
+ * What a column is made of at its surface: the top block, the filler under it, and the water
+ * over it. Pure Java, so the chunk generator and the preview renderer build the same columns.
+ *
+ * <p>Works on a grid of sampled columns (height, water top, kind, beach) with a one-column
+ * border, so it can see the neighbours: slopes, water next door, falls.
+ */
+public final class Surface {
+    private Surface() {}
+
+    // Materials.
+    public static final int GRASS = 0, DIRT = 1, SAND = 2, GRAVEL = 3, STONE = 4, SNOW = 5, CLAY = 6, MUD = 7,
+            MOSSY = 8, COARSE = 9, COBBLE = 10, SANDSTONE = 11, RED_SAND = 12, PODZOL = 13, PACKED_ICE = 14,
+            ANDESITE = 15, GRANITE = 16, DIORITE = 17, CALCITE = 18, TUFF = 19, TERRACOTTA = 20,
+            ORANGE_TERRACOTTA = 21, YELLOW_TERRACOTTA = 22, WHITE_TERRACOTTA = 23, GRAY_TERRACOTTA = 24,
+            RED_TERRACOTTA = 25, BROWN_TERRACOTTA = 26;
+    // What lies under the filler, down to strataDepth.
+    private static final int PLAIN = 0, BANDS = 1, ROCK = 2, SAND_ROCK = 3;
+    // Water plants on beds.
+    public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2;
+
+    // Kinds of water a column belongs to.
+    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4;
+
+    /** River width from which a river counts as big (sandy bed, sandy banks). */
+    public static final double BIG_RIVER = 14;
+
+    public static byte kind(TerrainEngine.Column c) {
+        return c.lake ? LAKE : c.offshore ? LAND : c.delta ? DELTA : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth > 0 ? STREAM : LAND;
+    }
+
+    /** Beaches lie within about this much continent value of the coast (0.01 is ~13 blocks). */
+    public static final double BEACH_CONTINENT = 0.022;
+
+    /** Where hills this high come down to the sea, the shore is rock and gravel instead of sand. */
+    static final double ROCKY_COAST = 7;
+
+    /** Low land right by the sea: sand, and the beach biome. */
+    public static boolean isBeach(TerrainEngine.Column c) {
+        return c.height < EngineSettings.SEA_LEVEL + 3 && c.continent < BEACH_CONTINENT && !c.delta;
+    }
+
+    /** One decided column. */
+    public static final class Result {
+        /** Top solid block, and the water surface over it (no water when not above top). */
+        public int top, waterTop;
+        /** Falling water from waterTop + 1 up to pour - 1, flowing water at pour; none if pour <= waterTop. */
+        public int pour;
+        public int topBlock, filler, fillerDepth;
+        /** Layers under the filler (see {@link Surface#below}) and how deep they go under the top. */
+        int strata, strataDepth;
+        /** Per-column random bits (also used for bedrock). */
+        public long rnd;
+        /** A water plant standing on the bed: NO_PLANT, SEAGRASS or TALL_SEAGRASS. */
+        public int plant;
+    }
+
+    /** Smooth value noise in 0..1 with features about one unit across. */
+    static double blob(long salt, double x, double z) {
+        int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
+        double fx = x - ix, fz = z - iz;
+        fx = fx * fx * (3 - 2 * fx);
+        fz = fz * fz * (3 - 2 * fz);
+        double a = Hash.unit(Hash.cell(salt, ix, iz)), b = Hash.unit(Hash.cell(salt, ix + 1, iz));
+        double c = Hash.unit(Hash.cell(salt, ix, iz + 1)), d = Hash.unit(Hash.cell(salt, ix + 1, iz + 1));
+        double top = a + (b - a) * fx, bottom = c + (d - c) * fx;
+        return top + (bottom - top) * fz;
+    }
+
+    /** Patches of irregular shape and mixed size (not squares), 0..1. */
+    static double patches(long salt, int x, int z) {
+        return 0.65 * blob(salt, x / 7.0, z / 7.0) + 0.35 * blob(salt + 1, x / 2.5, z / 2.5);
+    }
+
+    /** No layer goes deeper than this under the top. */
+    public static final int MAX_LAYERS = 90;
+
+    /** Material of the decided column r at height y below its top. Plain stone goes on for ever. */
+    public static int below(Result r, int x, int z, int y) {
+        int d = r.top - y;
+        if (d < r.fillerDepth) return r.filler;
+        if (d >= r.strataDepth) return STONE;
+        return r.strata == BANDS ? band(x, z, y) : r.strata == ROCK ? rock(x, z, y) : SANDSTONE;
+    }
+
+    /** Level bands of coloured clay, the same over a whole badlands. */
+    static int band(int x, int z, int y) {
+        int layer = Math.floorMod(y + (int) (7 * blob(0xBA2D5L, x / 140.0, z / 140.0)), 64);
+        double u = Hash.unit(Hash.cell(0xBA2D6L, layer, layer >> 2));
+        return u < 0.40 ? TERRACOTTA : u < 0.62 ? ORANGE_TERRACOTTA : u < 0.71 ? YELLOW_TERRACOTTA
+                : u < 0.79 ? BROWN_TERRACOTTA : u < 0.88 ? RED_TERRACOTTA : u < 0.95 ? WHITE_TERRACOTTA : GRAY_TERRACOTTA;
+    }
+
+    /** Bare rock: stone with gently tilted layers of another kind, which one depends on the region. */
+    static int rock(int x, int z, int y) {
+        int layer = (int) Math.floor((y + 14 * blob(0x20C4L, x / 160.0, z / 160.0)) / 3.0);
+        double u = Hash.unit(Hash.cell(0x20C5L, layer, 0));
+        if (u < 0.6) return STONE;
+        double region = blob(0x20C6L, x / 900.0, z / 900.0);
+        if (region < 0.38) return u < 0.85 ? ANDESITE : TUFF;
+        if (region < 0.52) return u < 0.8 ? GRANITE : STONE;
+        if (region < 0.6) return u < 0.64 ? CALCITE : u < 0.75 ? TUFF : ANDESITE;
+        return u < 0.8 ? ANDESITE : STONE;
+    }
+
+    /**
+     * Decides column k of the grid (stride = grid width) at world position (x, z). The grid
+     * holds height, water top, kind, beach flag and biome ({@link Biomes}) of the sampled columns.
+     */
+    public static void decide(double[] h, int[] water, byte[] kind, boolean[] beach, byte[] biome, int k, int stride,
+                              int x, int z, Result r) {
+        int sea = EngineSettings.SEA_LEVEL;
+        int top = (int) Math.floor(h[k]);
+        double slope = Math.max(Math.abs(h[k + 1] - h[k - 1]), Math.abs(h[k + stride] - h[k - stride])) * 0.5;
+        long rnd = Hash.cell(0x7E11A5L, x, z);
+        // Patches of a few blocks, so beds and banks are not speckled.
+        double v = patches(0x5ED1L, x, z);
+        int waterTop = water[k];
+        boolean wet = waterTop > top;
+
+        // Water from the neighbours: a higher wet neighbour pours into this column (a fall, or a
+        // one-block rapid); a lower dry neighbour would let it spill.
+        int pour = Integer.MIN_VALUE, nextWet = Integer.MIN_VALUE, nearKind = 0;
+        for (int q = 0; q < 4; q++) {
+            int m = q == 0 ? k + 1 : q == 1 ? k - 1 : q == 2 ? k + stride : k - stride;
+            if (water[m] <= (int) Math.floor(h[m])) continue;
+            nextWet = Math.max(nextWet, water[m]);
+            nearKind = Math.max(nearKind, kind[m]);
+            if (wet && water[m] > waterTop) pour = Math.max(pour, water[m]);
+        }
+        // A dry corner one or two blocks below the water next to it is raised to the water line,
+        // so a stream turning on a slope does not spill over its bank.
+        if (!wet && nextWet > top && nextWet - top <= 2 && kind[k] == LAND && top >= sea) top = nextWet;
+        // By the lip of a fall a column at the side can end up on the fall face, below the river
+        // above it: it becomes rock at the water line, the side of the lip.
+        boolean lipRock = false;
+        if (!wet && nextWet - top > 2 && nextWet - top <= 16 && (nearKind == STREAM || nearKind == RIVER)
+                && kind[k] != LAKE && top >= sea) {
+            top = nextWet;
+            lipRock = true;
+        }
+
+        int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
+        int b = biome[k];
+        r.strata = PLAIN;
+        r.strataDepth = 0;
+        if (wet) {
+            int depth = waterTop - top;
+            if (top < sea - 18) {
+                topBlock = GRAVEL;
+            } else if (kind[k] == LAKE) {
+                // Lake floors: sand and gravel by the shore, then clay, gravel, mud and sand.
+                topBlock = depth <= 2 ? (v < 0.4 ? GRAVEL : SAND) : v < 0.38 ? CLAY : v < 0.58 ? GRAVEL : v < 0.66 ? MUD : SAND;
+            } else if (kind[k] == RIVER) {
+                // Big rivers: sandy, with gravel bars, clay in places and mud in the shallows.
+                topBlock = v > 0.6 ? GRAVEL : v < 0.32 ? CLAY : depth <= 1 && v < 0.44 ? MUD : SAND;
+            } else if (kind[k] == DELTA) {
+                // Delta channels: silt; the shallow bays mostly sand.
+                topBlock = v < 0.22 ? CLAY : SAND;
+            } else if (kind[k] == STREAM) {
+                // Streams: gravel, sandy where they slow down, coarse dirt in places.
+                topBlock = pour > waterTop + 2 ? MOSSY : v > 0.63 ? SAND : v < 0.34 ? COARSE : GRAVEL;
+            } else {
+                boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.STONY_SHORE;
+                topBlock = top >= sea && (rnd & 6) != 0 || cold && v < 0.6 ? GRAVEL : SAND;
+            }
+            if ((kind[k] == STREAM || kind[k] == RIVER) && pour == Integer.MIN_VALUE && topBlock != MOSSY) {
+                // Loose stones on the bed, and now and then a boulder standing on it.
+                int roll = (int) ((rnd >>> 20) % 1000);
+                int chance = kind[k] == RIVER ? 12 : top > sea + 80 ? 110 : 60;
+                if (roll < chance) {
+                    if (depth >= 2 && roll < chance / 3) top++;
+                    topBlock = ((rnd >>> 40) & 1) == 0 ? COBBLE : MOSSY;
+                }
+            }
+            filler = topBlock == CLAY || topBlock == MOSSY || topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
+        } else if ((kind[k] == RIVER || kind[k] == STREAM) && top <= nextWet + 1) {
+            // A bar in the river, just above the water: sand and gravel, no grass.
+            topBlock = kind[k] == RIVER ? (v > 0.6 ? GRAVEL : SAND) : GRAVEL;
+            filler = topBlock;
+        } else if (kind[k] == DELTA) {
+            // Delta islands: low marsh of grass and mud.
+            topBlock = v < 0.27 ? MUD : GRASS;
+            filler = topBlock == MUD ? MUD : DIRT;
+        } else if (beach[k] && top <= sea + 2 && slope < 1.2) {
+            // Beaches: only right by the sea. Sand, or pebbles and rock under a steep coast.
+            topBlock = b != Biomes.STONY_SHORE ? SAND : v < 0.5 ? GRAVEL : v < 0.72 ? STONE : COBBLE;
+            filler = topBlock == SAND ? SAND : GRAVEL;
+        } else if (lipRock) {
+            topBlock = STONE;
+            filler = STONE;
+            fillerDepth = 0;
+        } else if (nearKind != LAND && top <= nextWet + 1 && v > 0.38) {
+            // Banks: sand by lakes and big rivers, gravel by streams, coarse dirt in places,
+            // with grassy gaps.
+            topBlock = v < 0.47 ? COARSE : nearKind == STREAM ? GRAVEL : SAND;
+            filler = topBlock == COARSE ? DIRT : topBlock;
+        } else {
+            topBlock = ground(b, slope, v, x, z, top, r);
+            filler = topBlock == GRASS || topBlock == PODZOL || topBlock == COARSE ? DIRT : topBlock;
+            if (r.strata == ROCK || r.strata == BANDS && topBlock != RED_SAND && filler != DIRT) fillerDepth = 0;
+        }
+        // Water plants in patches on soft beds of rivers, lakes and deltas (the sea has its own).
+        r.plant = NO_PLANT;
+        if (wet && kind[k] != LAND && pour == Integer.MIN_VALUE && waterTop - top >= 2 && top >= sea - 14
+                && topBlock != COBBLE && topBlock != MOSSY && topBlock != STONE) {
+            double g = blob(0x6EA55L, x / 6.0, z / 6.0);
+            int roll = (int) ((rnd >>> 30) % 100);
+            if (g > 0.58 && roll < (topBlock == GRAVEL || topBlock == COARSE ? 25 : 55)) {
+                r.plant = waterTop - top >= 3 && roll < 15 ? TALL_SEAGRASS : SEAGRASS;
+            }
+        }
+        r.top = top;
+        r.waterTop = waterTop;
+        r.pour = pour;
+        r.topBlock = topBlock;
+        r.filler = filler;
+        r.fillerDepth = fillerDepth;
+        r.rnd = rnd;
+    }
+
+    /** Top block of dry land: by biome, and bare rock where it is too steep for soil. */
+    private static int ground(int b, double slope, double v, int x, int z, int top, Result r) {
+        double steep = slope + 0.5 * (v - 0.5); // ragged edges between rock and soil
+        switch (b) {
+            case Biomes.DESERT -> {
+                r.strata = SAND_ROCK;
+                r.strataDepth = 14 + (int) Math.min(40, 4 * slope);
+                return steep > 1.05 ? SANDSTONE : SAND;
+            }
+            case Biomes.BADLANDS, Biomes.WOODED_BADLANDS -> {
+                r.strata = BANDS;
+                r.strataDepth = 70;
+                if (steep > 0.75) return band(x, z, top);
+                if (b == Biomes.BADLANDS) return RED_SAND;
+                return v < 0.45 ? COARSE : GRASS;
+            }
+            default -> { }
+        }
+        boolean snow = b == Biomes.SNOWY_SLOPES || b == Biomes.FROZEN_PEAKS || b == Biomes.JAGGED_PEAKS;
+        double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW ? 1.05 : 1.45;
+        if (steep > limit) {
+            r.strata = ROCK;
+            r.strataDepth = 6 + (int) Math.min(60, 3 * slope);
+            // Loose stones on the gentler of the bare slopes.
+            return b == Biomes.STONY_PEAKS && steep < 0.8 && v > 0.62 ? GRAVEL : rock(x, z, top);
+        }
+        if (snow) return b == Biomes.FROZEN_PEAKS && v < 0.3 ? PACKED_ICE : SNOW;
+        // Soil thins out before the bare rock.
+        if (steep > limit - 0.18 && v < 0.5) return b == Biomes.STONY_PEAKS || b == Biomes.ALPINE_MEADOW ? GRAVEL : COARSE;
+        return switch (b) {
+            case Biomes.STONY_PEAKS -> v < 0.4 ? GRAVEL : GRASS;
+            case Biomes.ICE_SPIKES -> SNOW;
+            case Biomes.OLD_SPRUCE, Biomes.OLD_PINE -> v < 0.5 ? PODZOL : v > 0.72 ? COARSE : GRASS;
+            case Biomes.TAIGA, Biomes.MONTANE_FOREST -> v < 0.3 ? PODZOL : GRASS;
+            case Biomes.BAMBOO -> v < 0.42 ? PODZOL : GRASS;
+            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> v < 0.27 ? COARSE : GRASS;
+            case Biomes.WINDSWEPT_SAVANNA -> v < 0.3 ? STONE : v < 0.45 ? COARSE : GRASS;
+            case Biomes.SWAMP -> v < 0.27 ? MUD : GRASS;
+            case Biomes.MANGROVE -> MUD;
+            default -> GRASS;
+        };
+    }
+}

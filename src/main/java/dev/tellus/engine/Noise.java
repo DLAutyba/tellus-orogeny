@@ -94,6 +94,28 @@ public final class Noise {
         return sum / norm;
     }
 
+    /**
+     * Hills between a connected net of valleys, in [0, 1]: 0 on the valley floors, 1 on the tops.
+     * The valleys follow the zero lines of the noise, so they all lie at one level and join each
+     * other, as in land cut up by streams; the crests are rounded, not sharp. Small side valleys
+     * gather on the slopes and leave the valley floors alone.
+     */
+    public double dissected(double x, double z, double frequency, int octaves) {
+        double sum = 0, amp = 1, norm = 0, f = frequency, weight = 1;
+        for (int o = 0; o < octaves; o++) {
+            double n = sample(x * f + o * 23.9, z * f - o * 41.3);
+            // |n| with a slightly rounded bottom, steep by the valley and flattening to the crest.
+            double v = Math.min(1, Math.sqrt(n * n + 0.0025) - 0.05);
+            v = v * (2 - v);
+            sum += amp * weight * v;
+            norm += amp;
+            weight *= v;
+            amp *= 0.45;
+            f *= 2.17;
+        }
+        return sum / norm;
+    }
+
     private static int floor(double v) {
         int i = (int) v;
         return v < i ? i - 1 : i;

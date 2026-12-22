@@ -6,6 +6,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.tellus.Tellus;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.Hash;
+import dev.tellus.engine.Surface;
 import dev.tellus.engine.TerrainEngine;
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -42,6 +44,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * answers height queries for structures, spawn and LOD mods. All terrain logic lives in the engine.
  */
 public final class TellusChunkGenerator extends ChunkGenerator {
+    /** Largest pregeneration radius, in chunks. */
+    public static final int MAX_PREGEN_RADIUS = 256;
+
     public static final Codec<EngineSettings> SETTINGS_CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.DOUBLE.optionalFieldOf("plate_size", EngineSettings.defaults().plateSize()).forGetter(EngineSettings::plateSize),
             Codec.DOUBLE.optionalFieldOf("land_fraction", EngineSettings.defaults().landFraction()).forGetter(EngineSettings::landFraction),
@@ -56,7 +61,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     public static final MapCodec<TellusChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource),
             SETTINGS_CODEC.optionalFieldOf("settings", EngineSettings.defaults()).forGetter(g -> g.settings),
-            Codec.INT.optionalFieldOf("algorithm_version", TerrainEngine.ALGORITHM_VERSION).forGetter(g -> g.algorithmVersion)
+            Codec.INT.optionalFieldOf("algorithm_version", TerrainEngine.ALGORITHM_VERSION).forGetter(g -> g.algorithmVersion),
+            Codec.intRange(0, MAX_PREGEN_RADIUS).optionalFieldOf("pregen_radius", 0).forGetter(g -> g.pregenRadius)
     ).apply(i, i.stable(TellusChunkGenerator::new)));
 
     private static final BlockState STONE = Blocks.STONE.defaultBlockState();
@@ -67,24 +73,62 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final BlockState GRAVEL = Blocks.GRAVEL.defaultBlockState();
     private static final BlockState SNOW = Blocks.SNOW_BLOCK.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
+    /** Water flowing over an edge (amount 7) and falling water below it. */
+    private static final BlockState WATER_EDGE = WATER.setValue(LiquidBlock.LEVEL, 1);
+    private static final BlockState WATER_FALLING = WATER.setValue(LiquidBlock.LEVEL, 8);
+    private static final BlockState CLAY = Blocks.CLAY.defaultBlockState();
+    private static final BlockState MUD = Blocks.MUD.defaultBlockState();
+    private static final BlockState MOSSY = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
     private static final BlockState BEDROCK = Blocks.BEDROCK.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+    /** Blocks by {@link Surface} material id. */
+    private static final BlockState COARSE = Blocks.COARSE_DIRT.defaultBlockState();
+    private static final BlockState COBBLE = Blocks.COBBLESTONE.defaultBlockState();
+    private static final BlockState SEAGRASS = Blocks.SEAGRASS.defaultBlockState();
+    private static final BlockState TALL_SEAGRASS_LOW = Blocks.TALL_SEAGRASS.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.TallSeagrassBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER);
+    private static final BlockState TALL_SEAGRASS_HIGH = TALL_SEAGRASS_LOW
+            .setValue(net.minecraft.world.level.block.TallSeagrassBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+    private static final BlockState[] BLOCKS = {GRASS, DIRT, SAND, GRAVEL, STONE, SNOW, CLAY, MUD, MOSSY, COARSE, COBBLE,
+            Blocks.SANDSTONE.defaultBlockState(), Blocks.RED_SAND.defaultBlockState(), Blocks.PODZOL.defaultBlockState(),
+            Blocks.PACKED_ICE.defaultBlockState(), Blocks.ANDESITE.defaultBlockState(), Blocks.GRANITE.defaultBlockState(),
+            Blocks.DIORITE.defaultBlockState(), Blocks.CALCITE.defaultBlockState(), Blocks.TUFF.defaultBlockState(),
+            Blocks.TERRACOTTA.defaultBlockState(), Blocks.ORANGE_TERRACOTTA.defaultBlockState(),
+            Blocks.YELLOW_TERRACOTTA.defaultBlockState(), Blocks.WHITE_TERRACOTTA.defaultBlockState(),
+            Blocks.LIGHT_GRAY_TERRACOTTA.defaultBlockState(), Blocks.RED_TERRACOTTA.defaultBlockState(),
+            Blocks.BROWN_TERRACOTTA.defaultBlockState()};
 
     private final EngineSettings settings;
     private final int algorithmVersion;
+    /** Chunks around spawn to generate when the world first starts (0: none). Shapes nothing. */
+    private final int pregenRadius;
     /** One engine per world seed. The seed is read from the world's RandomState. */
     private final Map<Long, TerrainEngine> engines = new ConcurrentHashMap<>();
     private final ThreadLocal<TerrainEngine.Column> scratch = ThreadLocal.withInitial(TerrainEngine.Column::new);
 
-    public TellusChunkGenerator(BiomeSource biomeSource, EngineSettings settings, int algorithmVersion) {
+    public TellusChunkGenerator(BiomeSource biomeSource, EngineSettings settings, int algorithmVersion, int pregenRadius) {
         super(biomeSource);
         this.settings = settings;
         this.algorithmVersion = algorithmVersion;
+        this.pregenRadius = pregenRadius;
         if (algorithmVersion > TerrainEngine.ALGORITHM_VERSION) {
             throw new IllegalStateException("This world was made by a newer Tellus Orogeny (terrain algorithm v"
                     + algorithmVersion + "); this version knows up to v" + TerrainEngine.ALGORITHM_VERSION
                     + ". Update the mod to open it.");
         }
+    }
+
+    public EngineSettings settings() {
+        return settings;
+    }
+
+    public int pregenRadius() {
+        return pregenRadius;
+    }
+
+    /** The same generator with other settings: for a new world, made by the settings screen. */
+    public TellusChunkGenerator with(EngineSettings settings, int pregenRadius) {
+        return new TellusChunkGenerator(biomeSource, settings, TerrainEngine.ALGORITHM_VERSION, pregenRadius);
     }
 
     @Override
@@ -95,7 +139,27 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     public TerrainEngine engine(RandomState random) {
         // Every world seed gives a different RandomState; derive a stable engine seed from it.
         long seed = random.getOrCreateRandomFactory(Tellus.id("terrain")).at(0, 0, 0).nextLong();
-        return engines.computeIfAbsent(seed, s -> new TerrainEngine(s, settings));
+        TerrainEngine engine = engines.computeIfAbsent(seed, s -> {
+            Tellus.LOGGER.info("Tellus engine seed {}", s);
+            return new TerrainEngine(s, settings);
+        });
+        if (biomeSource instanceof TellusBiomeSource own) own.bind(engine);
+        return engine;
+    }
+
+    @Override
+    public void createStructures(net.minecraft.core.RegistryAccess registries,
+                                 net.minecraft.world.level.chunk.ChunkGeneratorStructureState state,
+                                 StructureManager structures, ChunkAccess chunk,
+                                 net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates) {
+        engine(state.randomState()); // biomes come from the engine: bind it before structures look
+        super.createStructures(registries, state, structures, chunk, templates);
+    }
+
+    @Override
+    public CompletableFuture<ChunkAccess> createBiomes(RandomState random, Blender blender, StructureManager structures, ChunkAccess chunk) {
+        engine(random);
+        return super.createBiomes(random, blender, structures, chunk);
     }
 
     @Override
@@ -118,14 +182,21 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         ChunkPos pos = chunk.getPos();
         int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ();
 
-        // Heights of the chunk plus a 1-block border, for slopes.
+        // The chunk plus a 1-block border: slopes, and water next door (falls, rapids, banks).
         double[] h = new double[18 * 18];
-        int[] water = new int[16 * 16];
+        int[] water = new int[18 * 18];
+        byte[] kind = new byte[18 * 18]; // 0 land or sea, 1 stream, 2 big river, 3 lake, 4 delta
+        boolean[] beach = new boolean[18 * 18];
+        byte[] biome = new byte[18 * 18];
         for (int dz = -1; dz <= 16; dz++) {
             for (int dx = -1; dx <= 16; dx++) {
                 engine.sample(bx + dx, bz + dz, col);
-                h[(dz + 1) * 18 + dx + 1] = col.height;
-                if (dx >= 0 && dx < 16 && dz >= 0 && dz < 16) water[dz * 16 + dx] = col.waterTop;
+                int k = (dz + 1) * 18 + dx + 1;
+                h[k] = col.height;
+                water[k] = col.waterTop;
+                kind[k] = Surface.kind(col);
+                beach[k] = Surface.isBeach(col);
+                if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) biome[k] = (byte) engine.biome(bx + dx, bz + dz, col);
             }
         }
 
@@ -133,42 +204,27 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         Heightmap surface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
         int minY = chunk.getMinBuildHeight();
         int sea = EngineSettings.SEA_LEVEL;
+        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
+        Surface.Result res = new Surface.Result();
 
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
-                double hh = h[(lz + 1) * 18 + lx + 1];
-                int top = (int) Math.floor(hh);
-                double slope = Math.max(
-                        Math.abs(h[(lz + 1) * 18 + lx + 2] - h[(lz + 1) * 18 + lx]),
-                        Math.abs(h[(lz + 2) * 18 + lx + 1] - h[lz * 18 + lx + 1])) * 0.5;
-                long rnd = Hash.cell(0x7E11A5L, bx + lx, bz + lz);
-
-                BlockState topBlock, filler;
-                int fillerDepth = 3 + (int) (rnd & 1);
-                int waterTop = water[lz * 16 + lx];
-                if (top < waterTop) {
-                    // Seabeds, riverbeds and lake floors.
-                    topBlock = top < sea - 18 || (top >= sea && (rnd & 6) != 0) ? GRAVEL : SAND;
-                    filler = topBlock;
-                } else if (top <= sea + 2 && slope < 1.2) {
-                    topBlock = SAND; // beaches
-                    filler = SAND;
-                } else if (slope > 1.4 || top > 330 + (rnd >>> 60) * 4) {
-                    topBlock = top > 380 ? SNOW : STONE; // cliffs and bare high peaks
-                    filler = STONE;
-                    fillerDepth = 0;
-                } else {
-                    topBlock = GRASS;
-                    filler = DIRT;
-                }
+                int k = (lz + 1) * 18 + lx + 1;
+                Surface.decide(h, water, kind, beach, biome, k, 18, bx + lx, bz + lz, res);
+                int top = res.top, waterTop = res.waterTop, pour = res.pour;
+                long rnd = res.rnd;
+                BlockState topBlock = BLOCKS[res.topBlock];
 
                 int bedrockTop = minY + (int) ((rnd >>> 8) % 4);
                 for (int y = minY; y <= top; y++) {
                     BlockState state;
                     if (y <= bedrockTop) state = BEDROCK;
                     else if (y == top) state = topBlock;
-                    else if (y > top - fillerDepth) state = filler;
-                    else state = y < 0 ? DEEPSLATE : STONE;
+                    else if (y < top - Surface.MAX_LAYERS) state = y < 0 ? DEEPSLATE : STONE;
+                    else {
+                        int m = Surface.below(res, bx + lx, bz + lz, y);
+                        state = m == Surface.STONE && y < 0 ? DEEPSLATE : BLOCKS[m];
+                    }
                     setBlock(chunk, lx, y, lz, state);
                 }
                 ocean.update(lx, top, lz, topBlock);
@@ -177,6 +233,21 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     setBlock(chunk, lx, y, lz, WATER);
                 }
                 if (top + 1 <= waterTop) surface.update(lx, waterTop, lz, WATER);
+                if (res.plant == Surface.TALL_SEAGRASS && top + 2 <= waterTop) {
+                    setBlock(chunk, lx, top + 1, lz, TALL_SEAGRASS_LOW);
+                    setBlock(chunk, lx, top + 2, lz, TALL_SEAGRASS_HIGH);
+                } else if (res.plant != Surface.NO_PLANT && top + 1 <= waterTop) {
+                    setBlock(chunk, lx, top + 1, lz, SEAGRASS);
+                }
+                if (pour > waterTop) {
+                    // What the water would do on its own, placed now so it is there from the start
+                    // (and in LOD mods): falling water down to the pool, flowing water on the edge.
+                    for (int y = waterTop + 1; y < pour; y++) setBlock(chunk, lx, y, lz, WATER_FALLING);
+                    setBlock(chunk, lx, pour, lz, WATER_EDGE);
+                    surface.update(lx, pour, lz, WATER_EDGE);
+                    // The game checks it once the chunk is loaded, as it does vanilla springs.
+                    chunk.markPosForPostprocessing(mpos.set(bx + lx, pour, bz + lz));
+                }
             }
         }
         return chunk;
@@ -227,8 +298,25 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         Holder<Biome> biome = level.getBiome(chunkPos.getWorldPosition().atY(level.getMaxBuildHeight() - 1));
         WorldgenRandom rnd = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
         rnd.setDecorationSeed(level.getSeed(), chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
-        NaturalSpawner.spawnMobsForChunkGeneration(level, biome, chunkPos, rnd);
+        // One chunk at a time: with C2ME many threads spawn at once, and mods that keep their mob
+        // data in a plain HashMap (Zombie Awareness) then hand out nulls. And a mob that cannot be
+        // saved costs its chunk a few animals, not the chunk: a failed chunk near spawn leaves the
+        // world loading forever.
+        SPAWN_LOCK.lock();
+        try {
+            NaturalSpawner.spawnMobsForChunkGeneration(level, biome, chunkPos, rnd);
+        } catch (RuntimeException e) {
+            if (spawnFailures++ < 5) {
+                Tellus.LOGGER.warn("Some animals of chunk {} were skipped: another mod failed while they were spawned", chunkPos, e);
+            }
+        } finally {
+            SPAWN_LOCK.unlock();
+        }
     }
+
+    private static final java.util.concurrent.locks.ReentrantLock SPAWN_LOCK = new java.util.concurrent.locks.ReentrantLock();
+    /** Guarded by {@link #SPAWN_LOCK}; only limits the log. */
+    private static int spawnFailures;
 
     @Override
     public int getGenDepth() {
@@ -253,6 +341,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 algorithmVersion, c.height, c.continent, c.uplift, c.plateau, c.rift));
         info.add(String.format("Tellus plate %08x edge %.0f conv %.2f", c.plateId & 0xffffffffL,
                 c.boundaryDistance, c.convergence));
+        int biome = engine(random).biome(pos.getX(), pos.getZ(), c);
+        info.add(String.format("Tellus climate %.1f C (sea level %.1f), humidity %.2f, %s",
+                TerrainEngine.temperatureAt(c), c.temperature, c.humidity, dev.tellus.engine.Biomes.name(biome)));
         info.add(String.format("Tellus water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
                 c.lake ? " lake" : ""));
     }

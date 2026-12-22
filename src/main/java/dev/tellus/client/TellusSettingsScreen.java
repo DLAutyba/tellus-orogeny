@@ -1,0 +1,286 @@
+package dev.tellus.client;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import dev.tellus.Tellus;
+import dev.tellus.engine.EngineSettings;
+import dev.tellus.engine.TerrainEngine;
+import dev.tellus.engine.tools.MapColors;
+import dev.tellus.world.EngineSeed;
+import dev.tellus.world.TellusChunkGenerator;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
+import net.minecraft.Util;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+
+/**
+ * The "Customize" screen of the Tellus world type: presets, the numbers that shape the world, the
+ * pregeneration radius, and a map of the world being made (the real seed), redrawn as you change
+ * anything.
+ */
+public final class TellusSettingsScreen extends Screen {
+    /** One number of {@link EngineSettings}: its key, range and step. */
+    private record Param(String key, double min, double max, double step, boolean percent) {}
+
+    private static final Param[] PARAMS = {
+            new Param("plate_size", 6000, 24000, 500, false),
+            new Param("land_fraction", 0.2, 0.8, 0.01, true),
+            new Param("coast_noise", 0, 1, 0.05, true),
+            new Param("belt_width", 1000, 4000, 100, false),
+            new Param("mountain_height", 80, 600, 10, false),
+            new Param("titan_height", 0, 350, 10, false),
+            new Param("hill_height", 0, 140, 5, false),
+            new Param("plateau_height", 0, 180, 5, false),
+    };
+    private static final String[] PRESETS = {"standard", "archipelago", "supercontinent", "highlands", "plains"};
+    private static final EngineSettings[] PRESET_VALUES = {
+            EngineSettings.defaults(),
+            new EngineSettings(7000, 0.3, 1600, 220, 120, 50, 60, 0.85),
+            new EngineSettings(20000, 0.72, 2800, 320, 230, 60, 100, 0.45),
+            new EngineSettings(12000, 0.55, 3000, 480, 330, 90, 150, 0.55),
+            new EngineSettings(14000, 0.55, 1500, 150, 50, 30, 40, 0.5),
+    };
+    private static final int CUSTOM = PRESETS.length;
+    private static final List<Integer> PREGEN = List.of(0, 16, 32, 48, 64, 96, 128);
+
+    private static final int MAP = 192;
+    private static final ResourceLocation MAP_TEXTURE = Tellus.id("settings_map");
+
+    private final CreateWorldScreen parent;
+    private final TellusChunkGenerator generator;
+    private final long engineSeed, worldSeed;
+    private final double[] values = new double[PARAMS.length];
+    private int pregen;
+    private int preset;
+
+    private DynamicTexture map;
+    /** Bumped on every change; a map made for an older one is thrown away. */
+    private int wanted, shown = -1;
+    private long redrawAt;
+    private CompletableFuture<int[]> drawing;
+    private int drawingFor;
+    private double area;
+
+    private CycleButton<Integer> presetButton;
+
+    public TellusSettingsScreen(CreateWorldScreen parent, WorldCreationContext context, TellusChunkGenerator generator) {
+        super(Component.translatable("tellus.settings.title"));
+        this.parent = parent;
+        this.generator = generator;
+        this.worldSeed = context.options().seed();
+        this.engineSeed = EngineSeed.of(worldSeed);
+        load(generator.settings());
+        this.pregen = generator.pregenRadius();
+        this.preset = matchPreset();
+    }
+
+    private void load(EngineSettings s) {
+        double[] v = {s.plateSize(), s.landFraction(), s.coastNoise(), s.beltWidth(), s.mountainHeight(), s.titanHeight(),
+                s.hillHeight(), s.plateauHeight()};
+        System.arraycopy(v, 0, values, 0, v.length);
+    }
+
+    private EngineSettings settings() {
+        return new EngineSettings(values[0], values[1], values[3], values[4], values[5], values[6], values[7], values[2]);
+    }
+
+    private int matchPreset() {
+        for (int i = 0; i < PRESETS.length; i++) {
+            if (PRESET_VALUES[i].equals(settings())) return i;
+        }
+        return CUSTOM;
+    }
+
+    @Override
+    protected void init() {
+        if (map == null) {
+            map = new DynamicTexture(MAP, MAP, true);
+            minecraft.getTextureManager().register(MAP_TEXTURE, map);
+            changed(0);
+        }
+        int size = mapSize();
+        int x = 20 + size + 16, w = Math.min(230, width - x - 16), y = 28, step = 21;
+
+        presetButton = addRenderableWidget(CycleButton.<Integer>builder(
+                        i -> Component.translatable("tellus.settings.preset." + (i == CUSTOM ? "custom" : PRESETS[i])))
+                .withValues(IntStream.rangeClosed(0, CUSTOM).boxed().toList())
+                .withInitialValue(preset)
+                .create(x, y, w, 20, Component.translatable("tellus.settings.preset"), (b, i) -> {
+                    if (i == CUSTOM) return;
+                    preset = i;
+                    load(PRESET_VALUES[i]);
+                    changed(0);
+                    rebuildWidgets();
+                }));
+        y += step;
+        for (int i = 0; i < PARAMS.length; i++, y += step) addRenderableWidget(new ParamSlider(x, y, w, i));
+        CycleButton<Integer> pre = addRenderableWidget(CycleButton.<Integer>builder(
+                        r -> r == 0 ? Component.translatable("tellus.settings.pregen.off")
+                                : Component.translatable("tellus.settings.pregen.radius", r, (2 * r + 1) * (2 * r + 1)))
+                .withValues(PREGEN.contains(pregen) ? PREGEN : withOwn(pregen))
+                .withInitialValue(pregen)
+                .create(x, y, w, 20, Component.translatable("tellus.settings.pregen"), (b, r) -> pregen = r));
+        pre.setTooltip(Tooltip.create(Component.translatable("tellus.settings.pregen.tooltip")));
+
+        int by = height - 26, bw = 100;
+        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> apply())
+                .bounds(width / 2 - bw * 3 / 2 - 6, by, bw, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("tellus.settings.reset"), b -> {
+            load(EngineSettings.defaults());
+            preset = 0;
+            pregen = 0;
+            changed(0);
+            rebuildWidgets();
+        }).bounds(width / 2 - bw / 2, by, bw, 20).build());
+        addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, b -> onClose())
+                .bounds(width / 2 + bw / 2 + 6, by, bw, 20).build());
+    }
+
+    private static List<Integer> withOwn(int r) {
+        List<Integer> l = new ArrayList<>(PREGEN);
+        l.add(r);
+        l.sort(Integer::compare);
+        return l;
+    }
+
+    private int mapSize() {
+        return Mth.clamp(Math.min(height - 28 - 40, width / 2 - 30), 96, 384);
+    }
+
+    /** Something changed: redraw the map after a short pause (sliders move many steps). */
+    private void changed(long delayMs) {
+        wanted++;
+        redrawAt = Util.getMillis() + delayMs;
+    }
+
+    @Override
+    public void tick() {
+        if (drawing != null && drawing.isDone()) {
+            int[] px = drawing.getNow(null);
+            if (px != null && drawingFor == wanted) {
+                NativeImage img = map.getPixels();
+                for (int i = 0; i < MAP * MAP; i++) {
+                    int c = px[i];
+                    // NativeImage takes ABGR.
+                    img.setPixelRGBA(i % MAP, i / MAP, 0xFF000000 | (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF));
+                }
+                map.upload();
+                shown = drawingFor;
+            }
+            drawing = null;
+        }
+        if (drawing == null && shown != wanted && Util.getMillis() >= redrawAt) {
+            EngineSettings s = settings();
+            drawingFor = wanted;
+            // Enough to see several continents: at least 40,000 blocks, more for big plates.
+            area = Math.max(40_000, 3.5 * s.plateSize());
+            double a = area;
+            drawing = CompletableFuture.supplyAsync(() -> draw(engineSeed, s, a), Util.backgroundExecutor());
+        }
+    }
+
+    /** The relief map around (0, 0): sea and land, shaded, MAP x MAP pixels. */
+    private static int[] draw(long seed, EngineSettings s, double area) {
+        TerrainEngine engine = new TerrainEngine(seed, s);
+        double step = area / MAP, x0 = -area / 2, z0 = -area / 2;
+        double[] h = new double[MAP * MAP];
+        int[] biome = new int[MAP * MAP];
+        IntStream.range(0, MAP).parallel().forEach(py -> {
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            for (int px = 0; px < MAP; px++) {
+                int x = (int) (x0 + px * step), z = (int) (z0 + py * step);
+                engine.sampleMap(x, z, c);
+                h[py * MAP + px] = c.height;
+                biome[py * MAP + px] = engine.biome(x, z, c);
+            }
+        });
+        int[] out = new int[MAP * MAP];
+        for (int py = 0; py < MAP; py++) {
+            for (int px = 0; px < MAP; px++) {
+                double v = h[py * MAP + px];
+                double hx = h[py * MAP + Math.min(MAP - 1, px + 1)] - h[py * MAP + Math.max(0, px - 1)];
+                double hz = h[Math.min(MAP - 1, py + 1) * MAP + px] - h[Math.max(0, py - 1) * MAP + px];
+                out[py * MAP + px] = v < EngineSettings.SEA_LEVEL ? MapColors.height(v)
+                        : MapColors.shade(MapColors.biome(biome[py * MAP + px]), MapColors.light(hx, hz, step));
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.render(g, mouseX, mouseY, partialTick);
+        g.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
+        int size = mapSize(), x = 20, y = 28;
+        g.fill(x - 1, y - 1, x + size + 1, y + size + 1, 0xFF000000);
+        if (shown >= 0) {
+            g.blit(MAP_TEXTURE, x, y, size, size, 0, 0, MAP, MAP, MAP, MAP);
+            // Spawn is searched for from the centre outwards.
+            g.fill(x + size / 2 - 1, y + size / 2 - 1, x + size / 2 + 2, y + size / 2 + 2, 0xFFFF3030);
+        }
+        if (shown != wanted) g.drawString(font, Component.translatable("tellus.settings.map.loading"), x + 4, y + 4, 0xFFFFFF);
+        int km = (int) Math.round(area / 1000);
+        g.drawString(font, Component.translatable("tellus.settings.map", worldSeed, km, km), x, y + size + 5, 0xA0A0A0);
+    }
+
+    private void apply() {
+        TellusChunkGenerator made = generator.with(settings(), pregen);
+        parent.getUiState().updateDimensions((registries, dims) -> dims.replaceOverworldGenerator(registries, made));
+        onClose();
+    }
+
+    @Override
+    public void onClose() {
+        minecraft.setScreen(parent);
+    }
+
+    @Override
+    public void removed() {
+        if (map != null) {
+            minecraft.getTextureManager().release(MAP_TEXTURE);
+            map = null;
+        }
+    }
+
+    private final class ParamSlider extends AbstractSliderButton {
+        private final int index;
+
+        ParamSlider(int x, int y, int w, int index) {
+            super(x, y, w, 20, Component.empty(), (values[index] - PARAMS[index].min) / (PARAMS[index].max - PARAMS[index].min));
+            this.index = index;
+            updateMessage();
+        }
+
+        @Override
+        protected void updateMessage() {
+            Param p = PARAMS[index];
+            double v = values[index];
+            String shown = p.percent ? Math.round(v * 100) + "%" : Long.toString(Math.round(v));
+            setMessage(Component.translatable("tellus.settings." + p.key, shown));
+        }
+
+        @Override
+        protected void applyValue() {
+            Param p = PARAMS[index];
+            double v = p.min + value * (p.max - p.min);
+            v = Math.round(Math.round(v / p.step) * p.step * 100) / 100.0; // exact, so presets are recognised
+            values[index] = Mth.clamp(v, p.min, p.max);
+            preset = matchPreset();
+            if (presetButton != null) presetButton.setValue(preset);
+            changed(250);
+        }
+    }
+}

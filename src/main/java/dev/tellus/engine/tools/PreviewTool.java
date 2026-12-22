@@ -15,7 +15,7 @@ import java.util.stream.IntStream;
  * <pre>gradlew preview --args="seed=42 size=1024 scale=16 x=0 z=0 out=preview"</pre>
  *
  * size: image width/height in pixels; scale: blocks per pixel; x, z: map center.
- * Writes height.png (shaded relief) and plates.png (plates, uplift and rifts).
+ * Writes height.png (shaded relief), biomes.png and plates.png (plates, uplift and rifts).
  */
 public final class PreviewTool {
     public static void main(String[] args) throws IOException {
@@ -29,6 +29,8 @@ public final class PreviewTool {
             if (kv.length != 2) continue;
             switch (kv[0]) {
                 case "seed" -> seed = Long.parseLong(kv[1]);
+                // The seed typed into the game: needs the Minecraft classes on the class path.
+                case "world" -> seed = dev.tellus.world.EngineSeed.of(Long.parseLong(kv[1]));
                 case "size" -> size = Integer.parseInt(kv[1]);
                 case "scale" -> scale = Integer.parseInt(kv[1]);
                 case "x" -> cx = Integer.parseInt(kv[1]);
@@ -42,6 +44,8 @@ public final class PreviewTool {
         int n = size;
         double[] height = new double[n * n];
         int[] plateRgb = new int[n * n];
+        int[] biomeRgb = new int[n * n];
+        java.util.concurrent.atomic.AtomicIntegerArray biomes = new java.util.concurrent.atomic.AtomicIntegerArray(dev.tellus.engine.Biomes.count());
         final int fScale = scale, x0 = cx - n * scale / 2, z0 = cz - n * scale / 2;
 
         long t0 = System.nanoTime();
@@ -57,11 +61,15 @@ public final class PreviewTool {
                     engine.sample(x, z, col);
                     lake[i] = col.waterTop >= col.height && col.height >= EngineSettings.SEA_LEVEL - 1;
                 } else {
-                    engine.sampleBase(x, z, col);
+                    engine.sampleMap(x, z, col);
                     double level = engine.lakeLevel(x, z);
-                    lake[i] = !Double.isNaN(level) && col.height < level;
+                    lake[i] = !Double.isNaN(level) && col.height - col.hills < level;
+                    if (lake[i]) col.height -= col.hills;
                 }
                 height[i] = col.height;
+                int biome = engine.biome(x, z, col);
+                biomes.incrementAndGet(biome);
+                biomeRgb[i] = MapColors.biome(biome);
                 plateRgb[i] = plateColor(col);
             }
         });
@@ -73,11 +81,15 @@ public final class PreviewTool {
                     (ax, az, bx, bz, w) -> rivers.add(new double[]{ax, az, bx, bz, w}));
         }
         long riverMs = (System.nanoTime() - t1) / 1_000_000;
+        java.util.List<double[]> falls = new java.util.ArrayList<>();
+        engine.forEachFall(x0, z0, x0 + n * scale, z0 + n * scale,
+                (fx, fz, fh, tiers, fw) -> falls.add(new double[]{fx, fz, fh, tiers, fw}));
 
         File dir = new File(out);
         dir.mkdirs();
         BufferedImage relief = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
         BufferedImage plates = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
+        BufferedImage biomeMap = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
         double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
         for (int py = 0; py < n; py++) {
             for (int px = 0; px < n; px++) {
@@ -87,9 +99,11 @@ public final class PreviewTool {
                 // Light from the north-west; slope measured in blocks per block.
                 double hx = height[py * n + Math.min(n - 1, px + 1)] - height[py * n + Math.max(0, px - 1)];
                 double hz = height[Math.min(n - 1, py + 1) * n + px] - height[Math.max(0, py - 1) * n + px];
-                double shade = 1 - 0.55 * Math.tanh((hx + hz) / (2.0 * fScale) * 1.2);
-                int color = lake[py * n + px] ? rgb(60, 110, 200) : heightColor(h);
+                double shade = MapColors.light(hx, hz, fScale);
+                int color = lake[py * n + px] ? rgb(60, 110, 200) : MapColors.height(h);
                 relief.setRGB(px, py, shadeRgb(color, lake[py * n + px] ? 1 : shade));
+                boolean wet = lake[py * n + px] || h < EngineSettings.SEA_LEVEL - 1;
+                biomeMap.setRGB(px, py, shadeRgb(lake[py * n + px] ? rgb(60, 110, 200) : biomeRgb[py * n + px], wet ? 1 : shade));
                 plates.setRGB(px, py, shadeRgb(plateRgb[py * n + px], 0.75 + 0.25 * shade));
             }
         }
@@ -102,32 +116,44 @@ public final class PreviewTool {
             g.draw(new java.awt.geom.Line2D.Double((r[0] - x0) / scale, (r[1] - z0) / scale,
                     (r[2] - x0) / scale, (r[3] - z0) / scale));
         }
+        // Waterfalls: white small, yellow tall, red huge; a ring marks several tiers.
+        int[] classes = new int[4];
+        int tiered = 0, horseshoes = 0;
+        for (double[] f : falls) {
+            double fh = f[2];
+            int cls = fh < 15 ? 0 : fh < 30 ? 1 : fh < 50 ? 2 : 3;
+            classes[cls]++;
+            if (f[3] > 1) tiered++;
+            if (f[3] == 1 && f[4] >= 20) horseshoes++;
+            java.awt.Color c = cls == 0 ? java.awt.Color.WHITE : cls == 1 ? new java.awt.Color(255, 230, 60)
+                    : cls == 2 ? new java.awt.Color(255, 140, 0) : new java.awt.Color(230, 20, 20);
+            double r = 2 + cls;
+            double px = (f[0] - x0) / scale, py = (f[1] - z0) / scale;
+            g.setColor(c);
+            g.fill(new java.awt.geom.Ellipse2D.Double(px - r, py - r, 2 * r, 2 * r));
+            if (f[3] > 1) {
+                g.setColor(java.awt.Color.BLACK);
+                g.setStroke(new java.awt.BasicStroke(1f));
+                g.draw(new java.awt.geom.Ellipse2D.Double(px - r - 1.5, py - r - 1.5, 2 * r + 3, 2 * r + 3));
+            }
+        }
         g.dispose();
         ImageIO.write(relief, "png", new File(dir, "height.png"));
         ImageIO.write(plates, "png", new File(dir, "plates.png"));
+        ImageIO.write(biomeMap, "png", new File(dir, "biomes.png"));
+        StringBuilder share = new StringBuilder("biomes (% of land):");
+        int land = 0;
+        for (int b = 0; b < dev.tellus.engine.Biomes.OCEAN; b++) land += biomes.get(b);
+        for (int b = 0; b < dev.tellus.engine.Biomes.OCEAN; b++) {
+            if (biomes.get(b) * 200L >= land) share.append(String.format(" %s %.0f", dev.tellus.engine.Biomes.name(b).replaceAll(".*:", ""), 100.0 * biomes.get(b) / land));
+        }
+        System.out.println(share);
         System.out.printf("seed %d: %dx%d px, %d blocks/px (%d x %d blocks), %d ms, height %.0f..%.0f%n",
                 seed, n, n, scale, n * scale, n * scale, ms, min, max);
         System.out.printf("rivers: %d segments, %d ms%n", rivers.size(), riverMs);
+        System.out.printf("falls: %d (<15: %d, 15-30: %d, 30-50: %d, 50+: %d), tiered %d, horseshoe %d%n",
+                falls.size(), classes[0], classes[1], classes[2], classes[3], tiered, horseshoes);
         System.out.println("written to " + dir.getAbsolutePath());
-    }
-
-    private static int heightColor(double h) {
-        int sea = EngineSettings.SEA_LEVEL;
-        if (h < sea) {
-            double t = Math.max(0, Math.min(1, (sea - h) / 100.0));
-            return rgb(lerp(t, 70, 10), lerp(t, 130, 40), lerp(t, 190, 110));
-        }
-        double[][] stops = {
-                {sea, 200, 190, 130}, {sea + 4, 90, 150, 70}, {100, 120, 165, 80}, {160, 150, 150, 90},
-                {240, 135, 115, 90}, {340, 120, 110, 105}, {450, 175, 175, 175}, {600, 250, 250, 250}};
-        for (int i = 1; i < stops.length; i++) {
-            if (h <= stops[i][0]) {
-                double t = (h - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0]);
-                return rgb(lerp(t, stops[i - 1][1], stops[i][1]), lerp(t, stops[i - 1][2], stops[i][2]),
-                        lerp(t, stops[i - 1][3], stops[i][3]));
-            }
-        }
-        return rgb(250, 250, 250);
     }
 
     private static int plateColor(TerrainEngine.Column c) {

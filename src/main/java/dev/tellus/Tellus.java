@@ -3,11 +3,13 @@ package dev.tellus;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.MapCodec;
 import dev.tellus.feature.CliffVinesFeature;
-import dev.tellus.feature.GorgeBridgeFeature;
+import dev.tellus.world.Pregen;
 import dev.tellus.world.SpawnFinder;
+import dev.tellus.world.TellusBiomeSource;
 import dev.tellus.world.TellusChunkGenerator;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.neoforged.bus.api.IEventBus;
@@ -24,8 +26,6 @@ public final class Tellus {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(Registries.FEATURE, MOD_ID);
-    public static final DeferredHolder<Feature<?>, GorgeBridgeFeature> GORGE_BRIDGE =
-            FEATURES.register("gorge_bridge", GorgeBridgeFeature::new);
     public static final DeferredHolder<Feature<?>, CliffVinesFeature> CLIFF_VINES =
             FEATURES.register("cliff_vines", CliffVinesFeature::new);
 
@@ -34,10 +34,19 @@ public final class Tellus {
     public static final DeferredHolder<MapCodec<? extends ChunkGenerator>, MapCodec<TellusChunkGenerator>> ENGINE =
             CHUNK_GENERATORS.register("engine", () -> TellusChunkGenerator.CODEC);
 
+    public static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOME_SOURCES =
+            DeferredRegister.create(Registries.BIOME_SOURCE, MOD_ID);
+    public static final DeferredHolder<MapCodec<? extends BiomeSource>, MapCodec<TellusBiomeSource>> ENGINE_BIOMES =
+            BIOME_SOURCES.register("engine", () -> TellusBiomeSource.CODEC);
+
     public Tellus(IEventBus modBus) {
         FEATURES.register(modBus);
         CHUNK_GENERATORS.register(modBus);
+        BIOME_SOURCES.register(modBus);
         NeoForge.EVENT_BUS.addListener(SpawnFinder::onCreateSpawn);
+        NeoForge.EVENT_BUS.addListener(Pregen::onServerStarted);
+        NeoForge.EVENT_BUS.addListener(Pregen::onServerTick);
+        NeoForge.EVENT_BUS.addListener(Pregen::onServerStopping);
         LOGGER.info("Tellus Orogeny loaded");
     }
 

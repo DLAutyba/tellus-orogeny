@@ -1,1 +1,0 @@
-{"type":"minecraft:flat_cache","argument":{"type":"minecraft:cache_2d","argument":{"type":"minecraft:clamp","input":{"type":"minecraft:mul","argument1":{"type":"minecraft:add","argument1":"tellus:drylands/plateau_field","argument2":-0.55},"argument2":12.500000000000007},"min":0,"max":1}}}

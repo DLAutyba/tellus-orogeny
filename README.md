@@ -3,15 +3,19 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 rivers with real hydrology, and caves. Successor to Orogeny.
 
-> Status: early development (0.1.0). The terrain is ported from Orogeny 1.21.0; the new hydrology,
-> climate and caves are in progress. See [DESIGN.md](DESIGN.md) (in Russian) for the plan.
+> Status: early development (0.4.0). Its own terrain engine: tectonic plates, mountain belts,
+> plateaus, rivers, lakes and deltas. Climate and caves are in progress. See [DESIGN.md](DESIGN.md)
+> (in Russian) for the plan.
 
 ## Features (current)
 
 - World height −144 … 704
-- Five world presets: Standard, Highlands, Meadows (Quiet Valleys), Drylands, North
-- Custom biomes: deserts, prairie, alpine meadow, tropical coast, blossom forest, dry steppe
-- Gorge bridges and cliff vines
+- One world type, **Tellus Orogeny**, with a settings screen (Customize): presets (Standard,
+  Archipelago, Supercontinent, Highlands, Plains), sliders for plate size, land share, coasts and
+  relief heights, and a live map of the world for its seed
+- Optional pregeneration of the chunks around spawn, in the background after the first start
+- Rivers with meanders, waterfalls, lakes, estuaries, river mouths with sand bars, and rare deltas
+- Cliff vines
 
 Only for new worlds. Optional compatibility targets: C2ME, Distant Horizons, Voxy/Roxy.
 

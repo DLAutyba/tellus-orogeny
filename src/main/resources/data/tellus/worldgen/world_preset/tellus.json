@@ -5,8 +5,7 @@
       "generator": {
         "type": "tellus:engine",
         "biome_source": {
-          "type": "minecraft:fixed",
-          "biome": "minecraft:plains"
+          "type": "tellus:engine"
         }
       }
     },

@@ -43,6 +43,8 @@ tasks.register('preview', JavaExec) {
 
 tasks.named('test', Test) {
     useJUnitPlatform()
+    // Test classes do not depend on each other: several at once.
+    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(4))
 }
 
 base {
