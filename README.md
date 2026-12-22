@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.6.2). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.6.3). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -40,10 +40,16 @@ Jars are in [Releases](https://github.com/DLAutyba/tellus-orogeny/releases). You
 NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choose the world type
 **Tellus Orogeny**.
 
+| | Minimum | Better |
+|---|---|---|
+| Memory for the game | 2048 MB | 6128 MB |
+| Processor | 2 cores at about 4 GHz | more cores: chunks are made in parallel with C2ME |
+
 ## How it developed
 
 | Version | What changed |
 |---|---|
+| 0.6.3 | Rivers follow the valley floor; a lake stands at the lowest gap of its own shore instead of behind a built-up bank |
 | 0.6.2 | Old mountains are long parallel ridges with spurs, rift lakes come in chains; satellite-style world render tool |
 | 0.6.1 | Mountain lake shores after real photos; level ground under villages, no buildings in lakes, whole ice on snowy rivers, natural brook banks |
 | 0.6.0 | Lowlands, plateaus and valleys are laid out before single mountains; springs, brooks and dry beds |

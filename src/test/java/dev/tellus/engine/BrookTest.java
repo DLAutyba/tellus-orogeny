@@ -76,8 +76,8 @@ class BrookTest {
                     Hydrology.Lake l = h.wetLakeAt(n);
                     if (l == null) continue;
                     crossed++;
-                    assertTrue(h.surf(n) >= Math.floor(l.level) - 0.5, seed + " " + i * 128 + "," + j * 128
-                            + ": the river runs at " + h.surf(n) + " through a lake at " + l.level);
+                    assertTrue(h.surf(n) >= Math.floor(l.water) - 0.5, seed + " " + i * 128 + "," + j * 128
+                            + ": the river runs at " + h.surf(n) + " through a lake at " + l.water);
                 }
             }
             assertTrue(crossed > 100, "too few rivers in lakes: " + crossed);

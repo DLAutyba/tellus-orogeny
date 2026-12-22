@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.tellus.world.SpiralOrder;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /** The settings screen's presets and ranges make sound worlds; pregeneration covers its square. */
@@ -24,10 +25,11 @@ class SettingsTest {
     void everySettingMakesLandSeaAndAValidColumn() {
         for (EngineSettings s : CASES) {
             TerrainEngine e = new TerrainEngine(12345, s);
-            TerrainEngine.Column c = new TerrainEngine.Column();
-            int land = 0, n = 0;
-            double top = -1e9, bottom = 1e9;
-            for (int x = -60_000; x <= 60_000; x += 1500) {
+            // Rows in parallel: land, columns, highest, lowest.
+            double[] all = IntStream.rangeClosed(-40, 40).parallel().mapToObj(row -> {
+                int x = row * 1500, land = 0, n = 0;
+                double top = -1e9, bottom = 1e9;
+                TerrainEngine.Column c = new TerrainEngine.Column();
                 for (int z = -60_000; z <= 60_000; z += 1500) {
                     e.sample(x, z, c);
                     n++;
@@ -38,8 +40,10 @@ class SettingsTest {
                             s + ": height " + c.height + " at " + x + "," + z);
                     assertTrue(c.waterTop <= EngineSettings.MAX_Y, s + ": water " + c.waterTop);
                 }
-            }
-            System.out.printf("%s: land %d%%, %.0f..%.0f%n", s, land * 100 / n, bottom, top);
+                return new double[]{land, n, top, bottom};
+            }).reduce((p, q) -> new double[]{p[0] + q[0], p[1] + q[1], Math.max(p[2], q[2]), Math.min(p[3], q[3])}).orElseThrow();
+            int land = (int) all[0], n = (int) all[1];
+            System.out.printf("%s: land %d%%, %.0f..%.0f%n", s, land * 100 / n, all[3], all[2]);
             assertTrue(land > n / 20 && land < n * 19 / 20, s + ": land " + land + " of " + n);
         }
     }

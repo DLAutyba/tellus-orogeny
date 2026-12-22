@@ -112,6 +112,23 @@ class HydrologyTest {
     }
 
     @Test
+    void aLakesLevelDoesNotDependOnWhatWasAskedBefore() {
+        // A full cache may drop a basin between two questions about it: the new copy has to work
+        // out its water again, not answer with nothing.
+        Hydrology first = new TerrainEngine(SEED, EngineSettings.defaults()).hydrology();
+        Hydrology fresh = new TerrainEngine(SEED, EngineSettings.defaults()).hydrology();
+        java.util.Map<Long, Double> lakes = new java.util.HashMap<>();
+        for (int i = -110; i < 110; i++) {
+            for (int j = -110; j < 110; j++) {
+                Hydrology.Lake l = first.wetLakeAt(Hydrology.id(i, j));
+                if (l != null) lakes.put(l.pit, l.water);
+            }
+        }
+        assertTrue(lakes.size() >= 5, "too few lakes: " + lakes.size());
+        lakes.forEach((pit, water) -> assertEquals(water, fresh.water(pit), "lake of node " + pit));
+    }
+
+    @Test
     void waterDoesNotSpillOverBanks() {
         // Water next to dry ground lower than the water would run out in the game. One or two
         // blocks at stream corners are filled in by the chunk generator; more must never happen.

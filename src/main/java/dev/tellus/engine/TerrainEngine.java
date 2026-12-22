@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 13;
+    public static final int ALGORITHM_VERSION = 14;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -224,11 +224,21 @@ public final class TerrainEngine {
     /** Lake surface over (x, z) at map resolution, or NaN. */
     public double lakeLevel(double x, double z) {
         Hydrology.Lake l = hydrology.wetLakeAt(hydrology.nearestNode(x, z));
-        return l == null ? Double.NaN : l.level;
+        return l == null ? Double.NaN : l.water;
     }
 
     /** Terrain before water: plates, mountains, hills, plateaus. Fast, for maps. */
     public void sampleBase(int x, int z, Column out) {
+        sampleBase(x, z, out, true);
+    }
+
+    /** The height alone, without hills and fine detail: what hydrology asks for at very many places. */
+    double bare(int x, int z, Column out) {
+        sampleBase(x, z, out, false);
+        return out.height;
+    }
+
+    private void sampleBase(int x, int z, Column out, boolean all) {
         Plates.Sample ps = out.plates;
         plates.sample(x, z, ps);
 
@@ -317,13 +327,17 @@ public final class TerrainEngine {
 
         // Fine detail so nothing is perfectly smooth; less on beaches and seabeds, least on
         // shallow flats (no speckle of tiny islands).
-        double fine = (2.5 + 5 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
+        double fine = !all ? 0 : (2.5 + 5 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
         fine *= 0.3 + 0.7 * MathUtil.smoothstep(0, 5, Math.abs(h - EngineSettings.SEA_LEVEL + 0.5));
         h += fine;
         out.detail = fine;
 
         h = MathUtil.softCap(h, 560, EngineSettings.MAX_Y - 12);
         h = Math.max(h, EngineSettings.MIN_Y + 8);
+        if (!all) {
+            out.height = h;
+            return;
+        }
 
         // Hills. Every area has its own character, from calm plains through rolling land to high
         // hills; near and on mountains they are foothills and spurs.

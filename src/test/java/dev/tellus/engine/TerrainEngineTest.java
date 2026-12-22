@@ -3,6 +3,7 @@ package dev.tellus.engine;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -15,38 +16,38 @@ class TerrainEngineTest {
     @Test
     void sameSeedGivesSameWorld() {
         TerrainEngine other = new TerrainEngine(SEED, EngineSettings.defaults());
-        TerrainEngine.Column a = new TerrainEngine.Column(), b = new TerrainEngine.Column();
-        for (int i = 0; i < 400; i++) {
+        IntStream.range(0, 400).parallel().forEach(i -> {
+            TerrainEngine.Column a = new TerrainEngine.Column(), b = new TerrainEngine.Column();
             int x = (int) (Hash.mix(i) % 100_000), z = (int) (Hash.mix(i + 7777) % 100_000);
             engine.sample(x, z, a);
             other.sample(x, z, b);
             assertEquals(a.height, b.height, 0.0, "at " + x + "," + z);
-        }
+        });
     }
 
     @Test
     void differentSeedsDiffer() {
         TerrainEngine other = new TerrainEngine(SEED + 1, EngineSettings.defaults());
-        TerrainEngine.Column a = new TerrainEngine.Column(), b = new TerrainEngine.Column();
-        int differ = 0;
-        for (int i = 0; i < 200; i++) {
+        long differ = IntStream.range(0, 200).parallel().filter(i -> {
+            TerrainEngine.Column a = new TerrainEngine.Column(), b = new TerrainEngine.Column();
             engine.sample(i * 997, i * 613, a);
             other.sample(i * 997, i * 613, b);
-            if (Math.abs(a.height - b.height) > 1) differ++;
-        }
+            return Math.abs(a.height - b.height) > 1;
+        }).count();
         assertTrue(differ > 150);
     }
 
     @Test
     void heightStaysInsideTheWorld() {
-        TerrainEngine.Column c = new TerrainEngine.Column();
-        for (int x = -60_000; x <= 60_000; x += 97) {
-            for (int z = -60_000; z <= 60_000; z += 1499) {
+        IntStream.rangeClosed(0, 120_000 / 1499).parallel().forEach(row -> {
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            int z = -60_000 + 1499 * row;
+            for (int x = -60_000; x <= 60_000; x += 97) {
                 engine.sample(x, z, c);
                 assertTrue(c.height > EngineSettings.MIN_Y + 4 && c.height < EngineSettings.MAX_Y - 4,
                         "height " + c.height + " at " + x + "," + z);
             }
-        }
+        });
     }
 
     /**
