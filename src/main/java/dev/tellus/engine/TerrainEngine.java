@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 9;
+    public static final int ALGORITHM_VERSION = 10;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -27,6 +27,8 @@ public final class TerrainEngine {
         public boolean delta;
         /** A river channel out in the sea past the coast (made of sea floor, in a sea biome). */
         public boolean offshore;
+        /** Low ground beside a river that its water stands on: a marsh, not the channel. */
+        public boolean flood;
         /** The fine-detail part of the height (bumps of a few blocks). */
         public double detail;
         /**
@@ -123,6 +125,7 @@ public final class TerrainEngine {
         out.lake = false;
         out.delta = false;
         out.offshore = false;
+        out.flood = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
     }
 
@@ -140,6 +143,7 @@ public final class TerrainEngine {
         out.lake = false;
         out.delta = false;
         out.offshore = false;
+        out.flood = false;
         int sea = EngineSettings.SEA_LEVEL;
         // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta.
         if (out.height < sea - 32) {
@@ -166,6 +170,7 @@ public final class TerrainEngine {
         out.lake = w.lake;
         out.delta = w.delta;
         out.offshore = w.offshore;
+        out.flood = w.flood;
         int top = Integer.MIN_VALUE;
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);

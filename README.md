@@ -5,9 +5,11 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.4.0). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.5.0). Its own terrain engine: tectonic plates, mountain belts,
 > plateaus, rivers, lakes, climate and biomes. There are no caves yet. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
+
+![A river flooding low forest land](docs/images/0.5.0-flooded-meadow.jpg)
 
 ## Features (current)
 
@@ -17,6 +19,8 @@ and rivers with real hydrology. Successor to Orogeny.
   relief heights, and a live map of the world for its seed
 - Climate by height, wind and distance to the sea, with about 45 biomes and height belts on mountains
 - Optional pregeneration of the chunks around spawn, in the background after the first start
+- Rivers that keep their level in lowlands and come down in short rapids, with banks that depend on the
+  place: high in dry country, level with the grass or flooded in wet lowlands
 - Rivers with meanders, waterfalls, lakes, estuaries, river mouths with sand bars, and rare deltas
 - Cliff vines
 
@@ -32,12 +36,13 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.5.0 | Calm rivers keep their level for hundreds of blocks; high, level and flooded banks depending on the place |
 | 0.4.0 | Hills and high mountains, climate, about 45 biomes, fix for worlds stuck at 97% |
 | 0.3.0 | Rivers follow smooth curves, asymmetric bends, natural confluences |
 | 0.2.0 | One world type with a settings screen and a live map, pregeneration |
 | 0.1.0 | Own terrain engine: plates, mountains, plateaus, rivers, lakes, waterfalls, rare deltas |
 
-Details (in Russian): [CHANGELOG.md](CHANGELOG.md).
+Details and pictures (in Russian): [CHANGELOG.md](CHANGELOG.md).
 
 ## Building
 

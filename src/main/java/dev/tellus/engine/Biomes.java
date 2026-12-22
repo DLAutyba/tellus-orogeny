@@ -60,7 +60,7 @@ public final class Biomes {
         double h = c.humidity + 0.07 * wobble;
 
         if (c.riverWidth >= RIVER_WIDTH && !c.offshore) return t < -1.5 ? FROZEN_RIVER : RIVER;
-        if (!c.lake && y < sea - 1) return ocean(t0, y < sea - 28);
+        if (!c.lake && !c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
         if (Surface.isBeach(c)) {
             return t < 0.5 ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
         }

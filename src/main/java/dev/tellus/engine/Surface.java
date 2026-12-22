@@ -19,16 +19,16 @@ public final class Surface {
     // What lies under the filler, down to strataDepth.
     private static final int PLAIN = 0, BANDS = 1, ROCK = 2, SAND_ROCK = 3;
     // Water plants on beds.
-    public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2;
+    public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2, LILY_PAD = 3;
 
     // Kinds of water a column belongs to.
-    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4;
+    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
 
     public static byte kind(TerrainEngine.Column c) {
-        return c.lake ? LAKE : c.offshore ? LAND : c.delta ? DELTA : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth > 0 ? STREAM : LAND;
+        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth > 0 ? STREAM : LAND;
     }
 
     /** Beaches lie within about this much continent value of the coast (0.01 is ~13 blocks). */
@@ -127,7 +127,7 @@ public final class Surface {
             int m = q == 0 ? k + 1 : q == 1 ? k - 1 : q == 2 ? k + stride : k - stride;
             if (water[m] <= (int) Math.floor(h[m])) continue;
             nextWet = Math.max(nextWet, water[m]);
-            nearKind = Math.max(nearKind, kind[m]);
+            if (kind[m] != MARSH) nearKind = Math.max(nearKind, kind[m]);
             if (wet && water[m] > waterTop) pour = Math.max(pour, water[m]);
         }
         // A dry corner one or two blocks below the water next to it is raised to the water line,
@@ -156,6 +156,9 @@ public final class Surface {
             } else if (kind[k] == RIVER) {
                 // Big rivers: sandy, with gravel bars, clay in places and mud in the shallows.
                 topBlock = v > 0.6 ? GRAVEL : v < 0.32 ? CLAY : depth <= 1 && v < 0.44 ? MUD : SAND;
+            } else if (kind[k] == MARSH) {
+                // Flooded grassland: mud, drowned soil and a little clay.
+                topBlock = v < 0.42 ? MUD : v > 0.68 ? CLAY : DIRT;
             } else if (kind[k] == DELTA) {
                 // Delta channels: silt; the shallow bays mostly sand.
                 topBlock = v < 0.22 ? CLAY : SAND;
@@ -211,6 +214,10 @@ public final class Surface {
             if (g > 0.58 && roll < (topBlock == GRAVEL || topBlock == COARSE ? 25 : 55)) {
                 r.plant = waterTop - top >= 3 && roll < 15 ? TALL_SEAGRASS : SEAGRASS;
             }
+        }
+        if (wet && kind[k] == MARSH && pour == Integer.MIN_VALUE && b != Biomes.TAIGA && !Biomes.snowy(b)
+                && blob(0x11E1L, x / 9.0, z / 9.0) > 0.5 && (rnd >>> 30) % 100 < 16) {
+            r.plant = LILY_PAD;
         }
         r.top = top;
         r.waterTop = waterTop;

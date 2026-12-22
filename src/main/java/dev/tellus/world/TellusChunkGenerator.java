@@ -85,6 +85,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final BlockState COARSE = Blocks.COARSE_DIRT.defaultBlockState();
     private static final BlockState COBBLE = Blocks.COBBLESTONE.defaultBlockState();
     private static final BlockState SEAGRASS = Blocks.SEAGRASS.defaultBlockState();
+    private static final BlockState LILY_PAD = Blocks.LILY_PAD.defaultBlockState();
     private static final BlockState TALL_SEAGRASS_LOW = Blocks.TALL_SEAGRASS.defaultBlockState()
             .setValue(net.minecraft.world.level.block.TallSeagrassBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER);
     private static final BlockState TALL_SEAGRASS_HIGH = TALL_SEAGRASS_LOW
@@ -236,6 +237,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 if (res.plant == Surface.TALL_SEAGRASS && top + 2 <= waterTop) {
                     setBlock(chunk, lx, top + 1, lz, TALL_SEAGRASS_LOW);
                     setBlock(chunk, lx, top + 2, lz, TALL_SEAGRASS_HIGH);
+                } else if (res.plant == Surface.LILY_PAD && top + 1 <= waterTop) {
+                    setBlock(chunk, lx, waterTop + 1, lz, LILY_PAD);
+                    surface.update(lx, waterTop + 1, lz, LILY_PAD);
                 } else if (res.plant != Surface.NO_PLANT && top + 1 <= waterTop) {
                     setBlock(chunk, lx, top + 1, lz, SEAGRASS);
                 }
@@ -345,6 +349,6 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         info.add(String.format("Tellus climate %.1f C (sea level %.1f), humidity %.2f, %s",
                 TerrainEngine.temperatureAt(c), c.temperature, c.humidity, dev.tellus.engine.Biomes.name(biome)));
         info.add(String.format("Tellus water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
-                c.lake ? " lake" : ""));
+                c.lake ? " lake" : c.flood ? " flooded" : ""));
     }
 }
