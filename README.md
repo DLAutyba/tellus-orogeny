@@ -5,11 +5,13 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.5.0). Its own terrain engine: tectonic plates, mountain belts,
-> plateaus, rivers, lakes, climate and biomes. There are no caves yet. See [DESIGN.md](DESIGN.md)
+> Status: early development (0.6.0). Its own terrain engine: tectonic plates, mountain belts,
+> lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
-![A river flooding low forest land](docs/images/0.5.0-flooded-meadow.jpg)
+![A brook on a meadow](docs/images/0.6.0-brook-meadow.jpg)
+
+![The same world in 0.5.0 (left) and 0.6.0 (right)](docs/images/0.6.0-map-before-after.jpg)
 
 ## Features (current)
 
@@ -18,6 +20,10 @@ and rivers with real hydrology. Successor to Orogeny.
   Archipelago, Supercontinent, Highlands, Plains), sliders for plate size, land share, coasts and
   relief heights, and a live map of the world for its seed
 - Climate by height, wind and distance to the sea, with about 45 biomes and height belts on mountains
+- Large landforms first: lowlands at the foot of mountain belts, high plains between ranges, broad valleys
+  through the mountains, plateaus with cut-up edges
+- A net of small streams that follows the climate and the relief: springs, brooks in their own small valleys,
+  dry beds in deserts
 - Optional pregeneration of the chunks around spawn, in the background after the first start
 - Rivers that keep their level in lowlands and come down in short rapids, with banks that depend on the
   place: high in dry country, level with the grass or flooded in wet lowlands
@@ -36,6 +42,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.6.0 | Lowlands, plateaus and valleys are laid out before single mountains; springs, brooks and dry beds |
 | 0.5.0 | Calm rivers keep their level for hundreds of blocks; high, level and flooded banks depending on the place |
 | 0.4.0 | Hills and high mountains, climate, about 45 biomes, fix for worlds stuck at 97% |
 | 0.3.0 | Rivers follow smooth curves, asymmetric bends, natural confluences |

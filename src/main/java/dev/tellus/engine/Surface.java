@@ -22,13 +22,17 @@ public final class Surface {
     public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2, LILY_PAD = 3;
 
     // Kinds of water a column belongs to.
-    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5;
+    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
 
+    /** Narrower water is a brook, with a bed made of what lies around it. */
+    static final double BROOK_WIDTH = 2.9;
+
     public static byte kind(TerrainEngine.Column c) {
-        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth > 0 ? STREAM : LAND;
+        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? DRY_BED
+                : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : LAND;
     }
 
     /** Beaches lie within about this much continent value of the coast (0.01 is ~13 blocks). */
@@ -123,16 +127,18 @@ public final class Surface {
         // Water from the neighbours: a higher wet neighbour pours into this column (a fall, or a
         // one-block rapid); a lower dry neighbour would let it spill.
         int pour = Integer.MIN_VALUE, nextWet = Integer.MIN_VALUE, nearKind = 0;
+        boolean brook = true; // no other water next to it
         for (int q = 0; q < 4; q++) {
             int m = q == 0 ? k + 1 : q == 1 ? k - 1 : q == 2 ? k + stride : k - stride;
             if (water[m] <= (int) Math.floor(h[m])) continue;
             nextWet = Math.max(nextWet, water[m]);
-            if (kind[m] != MARSH) nearKind = Math.max(nearKind, kind[m]);
+            if (kind[m] != MARSH) nearKind = Math.max(nearKind, kind[m] == BROOK ? STREAM : kind[m]);
+            brook &= kind[m] == BROOK;
             if (wet && water[m] > waterTop) pour = Math.max(pour, water[m]);
         }
         // A dry corner one or two blocks below the water next to it is raised to the water line,
         // so a stream turning on a slope does not spill over its bank.
-        if (!wet && nextWet > top && nextWet - top <= 2 && kind[k] == LAND && top >= sea) top = nextWet;
+        if (!wet && nextWet > top && nextWet - top <= 2 && (kind[k] == LAND || kind[k] == DRY_BED) && top >= sea) top = nextWet;
         // By the lip of a fall a column at the side can end up on the fall face, below the river
         // above it: it becomes rock at the water line, the side of the lip.
         boolean lipRock = false;
@@ -165,11 +171,13 @@ public final class Surface {
             } else if (kind[k] == STREAM) {
                 // Streams: gravel, sandy where they slow down, coarse dirt in places.
                 topBlock = pour > waterTop + 2 ? MOSSY : v > 0.63 ? SAND : v < 0.34 ? COARSE : GRAVEL;
+            } else if (kind[k] == BROOK) {
+                topBlock = pour > waterTop + 2 ? MOSSY : brookBed(b, v, top >= sea + 80 || slope > 0.7);
             } else {
                 boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.STONY_SHORE;
                 topBlock = top >= sea && (rnd & 6) != 0 || cold && v < 0.6 ? GRAVEL : SAND;
             }
-            if ((kind[k] == STREAM || kind[k] == RIVER) && pour == Integer.MIN_VALUE && topBlock != MOSSY) {
+            if ((kind[k] == STREAM || kind[k] == RIVER || kind[k] == BROOK && topBlock != MUD) && pour == Integer.MIN_VALUE && topBlock != MOSSY) {
                 // Loose stones on the bed, and now and then a boulder standing on it.
                 int roll = (int) ((rnd >>> 20) % 1000);
                 int chance = kind[k] == RIVER ? 12 : top > sea + 80 ? 110 : 60;
@@ -178,11 +186,17 @@ public final class Surface {
                     topBlock = ((rnd >>> 40) & 1) == 0 ? COBBLE : MOSSY;
                 }
             }
-            filler = topBlock == CLAY || topBlock == MOSSY || topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
+            filler = topBlock == STONE ? STONE : topBlock == CLAY || topBlock == MOSSY || topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
         } else if ((kind[k] == RIVER || kind[k] == STREAM) && top <= nextWet + 1) {
             // A bar in the river, just above the water: sand and gravel, no grass.
             topBlock = kind[k] == RIVER ? (v > 0.6 ? GRAVEL : SAND) : GRAVEL;
             filler = topBlock;
+        } else if (kind[k] == DRY_BED) {
+            // The bed of a stream that only runs after rain: sand, gravel and stones.
+            boolean red = b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS;
+            boolean sandy = red || b == Biomes.DESERT || b == Biomes.SAVANNA || b == Biomes.SAVANNA_PLATEAU;
+            topBlock = (rnd >>> 20) % 1000 < 35 ? COBBLE : v < (sandy ? 0.32 : 0.2) ? (red ? RED_SAND : SAND) : v < 0.74 ? GRAVEL : COARSE;
+            filler = topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
         } else if (kind[k] == DELTA) {
             // Delta islands: low marsh of grass and mud.
             topBlock = v < 0.27 ? MUD : GRASS;
@@ -195,7 +209,11 @@ public final class Surface {
             topBlock = STONE;
             filler = STONE;
             fillerDepth = 0;
-        } else if (nearKind != LAND && top <= nextWet + 1 && v > 0.38) {
+        } else if (nearKind != LAND && brook && top <= nextWet + 1 && v > 0.64 && b != Biomes.SWAMP && b != Biomes.MANGROVE) {
+            // A brook has grass right up to the water, with a few bare places.
+            topBlock = v < 0.74 ? COARSE : GRAVEL;
+            filler = topBlock == COARSE ? DIRT : GRAVEL;
+        } else if (nearKind != LAND && !brook && top <= nextWet + 1 && v > 0.38) {
             // Banks: sand by lakes and big rivers, gravel by streams, coarse dirt in places,
             // with grassy gaps.
             topBlock = v < 0.47 ? COARSE : nearKind == STREAM ? GRAVEL : SAND;
@@ -226,6 +244,25 @@ public final class Surface {
         r.filler = filler;
         r.fillerDepth = fillerDepth;
         r.rnd = rnd;
+    }
+
+    /** What the bed of a brook is made of: the soil around it, washed out; bare rock on mountains. */
+    private static int brookBed(int b, double v, boolean rocky) {
+        switch (b) {
+            case Biomes.SWAMP, Biomes.MANGROVE -> {
+                return v < 0.55 ? MUD : v < 0.75 ? DIRT : CLAY;
+            }
+            case Biomes.BADLANDS, Biomes.WOODED_BADLANDS -> {
+                return v < 0.6 ? RED_SAND : GRAVEL;
+            }
+            case Biomes.DESERT, Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> {
+                return v < 0.55 ? SAND : v < 0.72 ? COARSE : GRAVEL;
+            }
+            default -> {
+                if (rocky) return v < 0.34 ? STONE : v < 0.46 ? COBBLE : v < 0.68 ? GRAVEL : MOSSY;
+                return v < 0.45 ? GRAVEL : v < 0.6 ? COARSE : v < 0.74 ? DIRT : SAND;
+            }
+        }
     }
 
     /** Top block of dry land: by biome, and bare rock where it is too steep for soil. */

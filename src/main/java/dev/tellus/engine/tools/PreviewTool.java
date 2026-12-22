@@ -78,7 +78,7 @@ public final class PreviewTool {
         long t1 = System.nanoTime();
         if (!full) {
             engine.forEachRiver(x0, z0, x0 + n * scale, z0 + n * scale,
-                    (ax, az, bx, bz, w) -> rivers.add(new double[]{ax, az, bx, bz, w}));
+                    (ax, az, bx, bz, w, dry) -> rivers.add(new double[]{ax, az, bx, bz, w, dry ? 1 : 0}));
         }
         long riverMs = (System.nanoTime() - t1) / 1_000_000;
         java.util.List<double[]> falls = new java.util.ArrayList<>();
@@ -111,6 +111,7 @@ public final class PreviewTool {
         g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
         g.setColor(new java.awt.Color(40, 90, 210));
         for (double[] r : rivers) {
+            g.setColor(r[5] > 0 ? new java.awt.Color(214, 178, 112) : new java.awt.Color(40, 90, 210)); // dry beds are sandy
             g.setStroke(new java.awt.BasicStroke((float) Math.max(0.8, r[4] / scale),
                     java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
             g.draw(new java.awt.geom.Line2D.Double((r[0] - x0) / scale, (r[1] - z0) / scale,

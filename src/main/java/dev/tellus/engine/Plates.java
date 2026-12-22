@@ -24,6 +24,10 @@ final class Plates {
         double convergence;
         /** Continent-to-continent collision core, 0..1, where giant peaks may grow. */
         double titanZone;
+        /** Low land pressed down along the inner foot of a mountain belt (Po, Ganges), 0..1. */
+        double foreland;
+        /** Middle of a broad mountain belt, between its outer ranges (Altiplano, Tibet), 0..1. */
+        double beltCore;
         /** Id of the nearest plate (debug only; jumps at boundaries by nature). */
         long plateId;
 
@@ -38,18 +42,20 @@ final class Plates {
     private static final int N = 8;
     private static final int SEARCH = 2;
     /** Continent blend width across a boundary, in plate units. */
-    private static final double CONT_BLEND = 0.09;
+    private static final double CONT_BLEND = 0.115;
 
     private final long seed;
     private final EngineSettings s;
     private final Noise warpX;
     private final Noise warpZ;
+    private final Noise breadth;
 
     Plates(long seed, EngineSettings settings) {
         this.seed = Hash.derive(seed, 1);
         this.s = settings;
         this.warpX = new Noise(Hash.derive(seed, 2));
         this.warpZ = new Noise(Hash.derive(seed, 3));
+        this.breadth = new Noise(Hash.derive(seed, 4));
     }
 
     void sample(double x, double z, Sample out) {
@@ -57,8 +63,10 @@ final class Plates {
         // Large-scale warp bends straight Voronoi edges into natural curves. Kept gentle so the
         // warp never folds over itself (that would create loops and detached slivers).
         double wf = 1.0 / (p * 1.25);
-        double gx = (x + p * 0.16 * warpX.fbm(x, z, wf, 2)) / p;
-        double gz = (z + p * 0.16 * warpZ.fbm(x, z, wf, 2)) / p;
+        // The finer second warp gives coasts their gulfs and peninsulas and makes ranges wind.
+        double wg = 1.0 / (p * 0.36);
+        double gx = (x + p * 0.19 * warpX.fbm(x, z, wf, 2) + p * 0.062 * warpX.fbm(x + 3000, z - 8000, wg, 2)) / p;
+        double gz = (z + p * 0.19 * warpZ.fbm(x, z, wf, 2) + p * 0.062 * warpZ.fbm(x - 6000, z + 2000, wg, 2)) / p;
         int cellX = (int) Math.floor(gx);
         int cellZ = (int) Math.floor(gz);
 
@@ -105,7 +113,13 @@ final class Plates {
         // Boundaries: every pair of nearby plates is a potential boundary. A pair counts fully
         // only where both plates are the nearest ones, and fades out near a third plate.
         double belt = s.beltWidth() / p;
-        double uplift = 0, rift = 0, titan = 0;
+        // Belts are broad in some places and pinched in others along their length, like the Andes.
+        double broad = MathUtil.smoothstep(-0.45, 0.5, breadth.fbm(x, z, 1.0 / 9500, 2));
+        double half = belt * (0.62 + 0.55 * broad);
+        double twin = MathUtil.smoothstep(0.55, 0.9, broad);
+        // Nothing in nature keeps an even distance from a plate edge.
+        double wander = breadth.fbm(x + 12_000, z - 31_000, 1.0 / 3300, 3);
+        double uplift = 0, rift = 0, titan = 0, foreland = 0, core = 0;
         double edge = Double.MAX_VALUE, edgeConv = 0;
         for (int i = 0; i < count; i++) {
             for (int j = i + 1; j < count; j++) {
@@ -131,17 +145,22 @@ final class Plates {
                     edgeConv = conv;
                 }
 
-                if (conv > 0.05) {
-                    double strength = MathUtil.smoothstep(0.05, 0.6, conv) * gate;
+                if (conv > 0.08) {
+                    double strength = MathUtil.smoothstep(0.08, 0.68, conv) * gate;
                     double u;
                     if (ti > 0 && tj > 0) {
                         // Continent hits continent: wide belt centred on the edge (Himalaya).
-                        u = strength * MathUtil.bump(d0 / (belt * 1.3));
+                        u = strength * range(d0 / (half * (1.3 + 0.35 * wander)), twin);
                         titan = Math.max(titan, strength * MathUtil.bump(d0 / (belt * 0.6)));
+                        foreland = Math.max(foreland, strength * foot(d0 / half - 1.3 + 0.7 * wander));
+                        core = Math.max(core, strength * twin * middle(d0 / (half * (1.3 + 0.35 * wander))));
                     } else if (ti != tj) {
                         // Ocean dives under continent: range set back inland (Andes).
                         double signedCont = ti > 0 ? sgn : -sgn;
-                        u = strength * MathUtil.bump((signedCont - belt * 0.55) / belt);
+                        double t = (signedCont - belt * 0.18 - half * 0.42) / (half * (1 + 0.25 * wander));
+                        u = strength * range(t, twin);
+                        foreland = Math.max(foreland, strength * foot(t - 1 + 0.6 * wander));
+                        core = Math.max(core, strength * twin * middle(Math.abs(t)));
                     } else {
                         // Ocean hits ocean: island arc, smaller.
                         u = 0.45 * strength * MathUtil.bump(d0 / (belt * 0.5));
@@ -156,8 +175,26 @@ final class Plates {
         out.uplift = uplift;
         out.rift = rift;
         out.titanZone = titan;
+        out.foreland = foreland;
+        out.beltCore = core;
         out.boundaryDistance = (edge == Double.MAX_VALUE ? 0 : edge) * p;
         out.convergence = edgeConv;
+    }
+
+    /** Uplift across a belt, -1..1 from edge to edge: one crest, or full height nearly to the edges. */
+    private static double range(double t, double twin) {
+        double wide = MathUtil.bump(Math.max(0, Math.abs(t) - 0.62) / 0.45);
+        return MathUtil.lerp(twin, MathUtil.bump(t), wide);
+    }
+
+    /** The middle of a belt, inside its outer ranges. */
+    private static double middle(double t) {
+        return 1 - MathUtil.smoothstep(0.3, 0.6, t);
+    }
+
+    /** The low land at the foot of a belt, by the distance past the belt's edge in belt widths. */
+    private static double foot(double t) {
+        return MathUtil.smoothstep(-0.38, 0, t) * (1 - MathUtil.smoothstep(0.55, 1.35, t));
     }
 
     private double type(long h) {

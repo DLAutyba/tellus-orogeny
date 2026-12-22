@@ -66,6 +66,7 @@ class TerrainEngineTest {
         // Waterfalls stand at cliffs on purpose: jumps around them are not seams.
         List<double[]> falls = new ArrayList<>();
         engine.forEachFall(-41_000, -41_000, 41_000, 41_000, (fx, fz, fh, tiers, w) -> falls.add(new double[]{fx, fz}));
+        java.util.concurrent.atomic.LongAdder edges = new java.util.concurrent.atomic.LongAdder();
         double worstStep = lines.parallelStream().mapToDouble(l -> {
             TerrainEngine.Column c = new TerrainEngine.Column();
             double worst = 0;
@@ -90,6 +91,7 @@ class TerrainEngineTest {
                         }
                     }
                 }
+                if (r1 != r2) edges.increment();
                 h0 = h1;
                 h1 = h2;
                 h2 = h3;
@@ -101,9 +103,9 @@ class TerrainEngineTest {
         // A few lake edges and steep stream junctions remain; the waterfall stage turns those
         // junctions into cascades. Anything more means something broke.
         assertTrue(seams.size() <= 3, seams.size() + " seams, first: " + (seams.isEmpty() ? "" : seams.get(0)));
-        // (30, not 20: a stream above a lower valley now keeps its bank right by the water, so a
-        // few such edges are steeper; before, its water spilled into the valley instead.)
-        assertTrue(channelEdges.size() <= 30, channelEdges.size() + " channel-edge jumps, first: "
+        // (Counted per crossed channel edge, about 53 thousand here: a stream above a lower valley
+        // keeps its bank right by the water, so a few such edges are steep.)
+        assertTrue(channelEdges.size() <= edges.sum() * 0.0009, channelEdges.size() + " channel-edge jumps on " + edges.sum() + " edges, first: "
                 + (channelEdges.isEmpty() ? "" : channelEdges.get(0)));
         assertTrue(worstStep < 16, "wall of (away from waterfalls) " + worstStep + " blocks between neighbouring columns");
     }

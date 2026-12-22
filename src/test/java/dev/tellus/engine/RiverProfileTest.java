@@ -26,7 +26,25 @@ class RiverProfileTest {
 
     private static List<Hydrology.Piece> pieces(TerrainEngine e) {
         List<Hydrology.Piece> all = new ArrayList<>();
-        e.hydrology().forEachRiver(-R, -R, R, R, all::add);
+        // (Dry beds have no water to check: see BrookTest.)
+        e.hydrology().forEachRiver(-R, -R, R, R, p -> {
+            if (!p.dry) all.add(p);
+        });
+        return all;
+    }
+
+    /** Big rivers of a wider area: there are few of them. */
+    private static List<Hydrology.Piece> large(TerrainEngine e) {
+        List<Hydrology.Piece> all = new ArrayList<>();
+        Hydrology h = e.hydrology();
+        for (int i = -200; i < 200; i++) {
+            for (int j = -200; j < 200; j++) {
+                long n = Hydrology.id(i, j);
+                if (h.ocean(n) || Hydrology.width(h.acc(n)) < 30) continue;
+                Hydrology.Piece p = h.cachedPiece(n);
+                if (p != null) all.add(p);
+            }
+        }
         return all;
     }
 
@@ -61,15 +79,16 @@ class RiverProfileTest {
         for (long seed : SEEDS) {
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             TerrainEngine.Column c = new TerrainEngine.Column();
-            List<Hydrology.Piece> all = pieces(e);
-            for (int i = 0; i < all.size(); i += 3) {
-                Hydrology.Piece p = all.get(i);
+            List<Hydrology.Piece> all = new ArrayList<>(), some = pieces(e);
+            for (int i = 0; i < some.size(); i += 3) all.add(some.get(i));
+            all.addAll(large(e));
+            for (Hydrology.Piece p : all) {
                 for (Kind k : kinds(e.hydrology(), p)) seen.computeIfAbsent(k, x -> new int[1])[0]++;
                 double step = 1.5 / Math.max(1, length(p));
                 int low = Integer.MAX_VALUE, prev = Integer.MIN_VALUE;
-                for (double tg = 0.03; tg < 0.97; tg += step) {
+                for (double tg = p.spring ? 0.5 : 0.03; tg < 0.97; tg += step) { // (a spring is in the middle of its piece)
                     double[] a = at(p, tg);
-                    e.sample((int) Math.floor(a[0]), (int) Math.floor(a[1]), c);
+                    e.sample((int) Math.round(a[0]), (int) Math.round(a[1]), c);
                     samples++;
                     if (!wet(c)) {
                         dry++;
@@ -113,10 +132,10 @@ class RiverProfileTest {
             for (int i = 0; i < all.size(); i += 3) {
                 Hydrology.Piece p = all.get(i);
                 if (p.falls()) continue;
-                for (double tg = 0.2; tg < 0.85; tg += 0.15) {
+                for (double tg = p.spring ? 0.65 : 0.2; tg < 0.85; tg += 0.15) {
                     double[] a = at(p, tg);
                     double half = 0.5 * p.w[Math.min(p.segs, (int) Math.round(tg * p.segs))];
-                    e.sample((int) Math.floor(a[0]), (int) Math.floor(a[1]), c);
+                    e.sample((int) Math.round(a[0]), (int) Math.round(a[1]), c);
                     if (!wet(c) || c.lake || c.delta || c.offshore || c.waterTop <= SEA) continue;
                     int water = c.waterTop;
                     sections++;
@@ -128,7 +147,8 @@ class RiverProfileTest {
                             uneven.add(seed + " " + x + "," + z + " " + c.waterTop + " in " + water);
                         }
                         if (ao > half + 2 && !wet(c)) {
-                            boolean near = ao <= half + 10;
+                            // (A brook on a slope only holds a narrow bank: the slope goes on down behind it.)
+                            boolean near = ao <= half + (half < 1.5 ? 6 : 10);
                             if (near) floodplain++;
                             else far++;
                             if (Math.floor(c.height) < water && !near) farSunk++;
@@ -164,7 +184,7 @@ class RiverProfileTest {
                 boolean gap = false;
                 for (double tg = from; tg <= to; tg += step) {
                     double[] a = at(p, tg);
-                    e.sample((int) Math.floor(a[0]), (int) Math.floor(a[1]), c);
+                    e.sample((int) Math.round(a[0]), (int) Math.round(a[1]), c);
                     if (!wet(c)) {
                         if (tg > p.coastTg - 10 / len && !gap) {
                             gaps.add(seed + " " + (int) a[0] + "," + (int) a[1]);

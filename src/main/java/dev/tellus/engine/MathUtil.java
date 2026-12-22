@@ -7,7 +7,11 @@ final class MathUtil {
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
-    static double lerp(double t, double a, double b) {
+    static double sq(double v) {
+        return v * v;
+    }
+
+    public static double lerp(double t, double a, double b) {
         return a + (b - a) * t;
     }
 

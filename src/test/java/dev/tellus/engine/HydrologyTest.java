@@ -12,8 +12,8 @@ class HydrologyTest {
     void waterNeverFlowsUphillAndAlwaysEnds() {
         Hydrology h = new TerrainEngine(SEED, EngineSettings.defaults()).hydrology();
         int rivers = 0;
-        for (int i = -60; i < 60; i += 3) {
-            for (int j = -60; j < 60; j += 3) {
+        for (int i = -90; i < 90; i += 3) {
+            for (int j = -90; j < 90; j += 3) {
                 long n = Hydrology.id(i, j);
                 if (h.ocean(n)) continue;
                 if (h.acc(n) >= Hydrology.RIVER_MIN_ACC) rivers++;
