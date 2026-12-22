@@ -11,12 +11,16 @@ import dev.tellus.engine.TerrainEngine;
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.data.worldgen.placement.MiscOverworldPlacements;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Blocks;
@@ -32,10 +36,14 @@ import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.RandomSupport;
 import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.NaturalSpawner;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -108,7 +116,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private final ThreadLocal<TerrainEngine.Column> scratch = ThreadLocal.withInitial(TerrainEngine.Column::new);
 
     public TellusChunkGenerator(BiomeSource biomeSource, EngineSettings settings, int algorithmVersion, int pregenRadius) {
-        super(biomeSource);
+        super(biomeSource, TellusChunkGenerator::features);
         this.settings = settings;
         this.algorithmVersion = algorithmVersion;
         this.pregenRadius = pregenRadius;
@@ -153,8 +161,34 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                                  net.minecraft.world.level.chunk.ChunkGeneratorStructureState state,
                                  StructureManager structures, ChunkAccess chunk,
                                  net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates) {
-        engine(state.randomState()); // biomes come from the engine: bind it before structures look
+        TerrainEngine engine = engine(state.randomState()); // biomes come from the engine: bind it before structures look
         super.createStructures(registries, state, structures, chunk, templates);
+        StructureGround.keepDry(chunk, engine);
+    }
+
+    /** By the biome's own settings; the values hold no reference to their keys. */
+    private static final Map<BiomeGenerationSettings, BiomeGenerationSettings> FEATURES = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Set<ResourceKey<PlacedFeature>> DISKS = Set.of(MiscOverworldPlacements.DISK_SAND,
+            MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL);
+
+    /**
+     * What a biome grows, without the game's round patches of sand, gravel and clay: they are made
+     * for wide rivers, and around a brook they lay on the meadow. Tellus makes its own river and
+     * lake beds. (The sea floor keeps them.)
+     */
+    private static BiomeGenerationSettings features(Holder<Biome> biome) {
+        BiomeGenerationSettings own = biome.value().getGenerationSettings();
+        if (biome.is(BiomeTags.IS_OCEAN)) return own;
+        return FEATURES.computeIfAbsent(own, all -> {
+            BiomeGenerationSettings.PlainBuilder b = new BiomeGenerationSettings.PlainBuilder();
+            for (GenerationStep.Carving step : all.getCarvingStages()) all.getCarvers(step).forEach(c -> b.addCarver(step, c));
+            for (int step = 0; step < all.features().size(); step++) {
+                for (Holder<PlacedFeature> f : all.features().get(step)) {
+                    if (f.unwrapKey().filter(DISKS::contains).isEmpty()) b.addFeature(step, f);
+                }
+            }
+            return b.build();
+        });
     }
 
     @Override
@@ -170,14 +204,14 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             LevelChunkSection[] sections = chunk.getSections();
             for (LevelChunkSection section : sections) section.acquire();
             try {
-                return doFill(random, chunk);
+                return doFill(random, structures, chunk);
             } finally {
                 for (LevelChunkSection section : sections) section.release();
             }
         }), Util.backgroundExecutor());
     }
 
-    private ChunkAccess doFill(RandomState random, ChunkAccess chunk) {
+    private ChunkAccess doFill(RandomState random, StructureManager structures, ChunkAccess chunk) {
         TerrainEngine engine = engine(random);
         TerrainEngine.Column col = scratch.get();
         ChunkPos pos = chunk.getPos();
@@ -200,6 +234,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) biome[k] = (byte) engine.biome(bx + dx, bz + dz, col);
             }
         }
+        StructureGround.level(structures, pos, h, water);
 
         Heightmap ocean = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
         Heightmap surface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);

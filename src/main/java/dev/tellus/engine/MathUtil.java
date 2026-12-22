@@ -1,6 +1,6 @@
 package dev.tellus.engine;
 
-final class MathUtil {
+public final class MathUtil {
     private MathUtil() {}
 
     static double clamp(double v, double lo, double hi) {
@@ -15,7 +15,7 @@ final class MathUtil {
         return a + (b - a) * t;
     }
 
-    static double smoothstep(double edge0, double edge1, double v) {
+    public static double smoothstep(double edge0, double edge1, double v) {
         double t = clamp((v - edge0) / (edge1 - edge0), 0, 1);
         return t * t * (3 - 2 * t);
     }

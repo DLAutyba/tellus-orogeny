@@ -59,11 +59,25 @@ public final class Biomes {
         double t = Climate.at(t0, y);
         double h = c.humidity + 0.07 * wobble;
 
-        if (c.riverWidth >= RIVER_WIDTH && !c.offshore) return t < -1.5 ? FROZEN_RIVER : RIVER;
-        if (!c.lake && !c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
+        boolean river = c.riverWidth >= RIVER_WIDTH && !c.offshore;
+        if (river || c.lake) {
+            // Fish live here, and nothing is built on it. Frozen exactly where the land around it
+            // lies under snow, or a river in a snowy plain would be ice and open water by turns.
+            y = Math.max(y, c.waterTop);
+            int land = land(climate, c, x, z, t0, Climate.at(t0, y), h, y);
+            if (snowy(land)) return FROZEN_RIVER;
+            return !river && (land == SWAMP || land == MANGROVE) ? land : RIVER;
+        }
+        if (!c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
         if (Surface.isBeach(c)) {
             return t < 0.5 ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
         }
+        return land(climate, c, x, z, t0, t, h, y);
+    }
+
+    /** What grows on dry land with temperature t (t0 at sea level) and humidity h, at height y. */
+    private static int land(Climate climate, TerrainEngine.Column c, double x, double z, double t0, double t, double h, double y) {
+        int sea = EngineSettings.SEA_LEVEL;
         double variety = climate.variety(x, z);
         if (t < TREELINE) return cold(c, t0, t, h, y, variety);
         boolean lowland = y < sea + 9 && c.hillSize < 26;

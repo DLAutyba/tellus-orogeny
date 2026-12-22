@@ -22,7 +22,7 @@ public final class Surface {
     public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2, LILY_PAD = 3;
 
     // Kinds of water a column belongs to.
-    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7;
+    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -31,7 +31,7 @@ public final class Surface {
     static final double BROOK_WIDTH = 2.9;
 
     public static byte kind(TerrainEngine.Column c) {
-        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? DRY_BED
+        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? DRY_BED : c.shore ? SHORE
                 : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : LAND;
     }
 
@@ -121,6 +121,8 @@ public final class Surface {
         long rnd = Hash.cell(0x7E11A5L, x, z);
         // Patches of a few blocks, so beds and banks are not speckled.
         double v = patches(0x5ED1L, x, z);
+        // The kind of loose ground changes along a river, not from block to block.
+        double stretch = blob(0x5ED7L, x / 31.0, z / 31.0);
         int waterTop = water[k];
         boolean wet = waterTop > top;
 
@@ -138,7 +140,7 @@ public final class Surface {
         }
         // A dry corner one or two blocks below the water next to it is raised to the water line,
         // so a stream turning on a slope does not spill over its bank.
-        if (!wet && nextWet > top && nextWet - top <= 2 && (kind[k] == LAND || kind[k] == DRY_BED) && top >= sea) top = nextWet;
+        if (!wet && nextWet > top && nextWet - top <= 2 && (kind[k] == LAND || kind[k] == DRY_BED || kind[k] == SHORE) && top >= sea) top = nextWet;
         // By the lip of a fall a column at the side can end up on the fall face, below the river
         // above it: it becomes rock at the water line, the side of the lip.
         boolean lipRock = false;
@@ -158,7 +160,10 @@ public final class Surface {
                 topBlock = GRAVEL;
             } else if (kind[k] == LAKE) {
                 // Lake floors: sand and gravel by the shore, then clay, gravel, mud and sand.
-                topBlock = depth <= 2 ? (v < 0.4 ? GRAVEL : SAND) : v < 0.38 ? CLAY : v < 0.58 ? GRAVEL : v < 0.66 ? MUD : SAND;
+                // (Mountain lakes have a stony edge.)
+                boolean stony = top >= sea + 45 && !sandy(b);
+                topBlock = depth <= 2 && stony ? (v < 0.62 ? GRAVEL : v < 0.74 ? STONE : SAND)
+                        : depth <= 2 ? (v < 0.4 ? GRAVEL : SAND) : v < 0.38 ? CLAY : v < 0.58 ? GRAVEL : v < 0.66 ? MUD : SAND;
             } else if (kind[k] == RIVER) {
                 // Big rivers: sandy, with gravel bars, clay in places and mud in the shallows.
                 topBlock = v > 0.6 ? GRAVEL : v < 0.32 ? CLAY : depth <= 1 && v < 0.44 ? MUD : SAND;
@@ -172,7 +177,7 @@ public final class Surface {
                 // Streams: gravel, sandy where they slow down, coarse dirt in places.
                 topBlock = pour > waterTop + 2 ? MOSSY : v > 0.63 ? SAND : v < 0.34 ? COARSE : GRAVEL;
             } else if (kind[k] == BROOK) {
-                topBlock = pour > waterTop + 2 ? MOSSY : brookBed(b, v, top >= sea + 80 || slope > 0.7);
+                topBlock = pour > waterTop + 2 ? MOSSY : brookBed(b, v, stretch, top >= sea + 80 || slope > 0.7);
             } else {
                 boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.STONY_SHORE;
                 topBlock = top >= sea && (rnd & 6) != 0 || cold && v < 0.6 ? GRAVEL : SAND;
@@ -194,9 +199,15 @@ public final class Surface {
         } else if (kind[k] == DRY_BED) {
             // The bed of a stream that only runs after rain: sand, gravel and stones.
             boolean red = b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS;
-            boolean sandy = red || b == Biomes.DESERT || b == Biomes.SAVANNA || b == Biomes.SAVANNA_PLATEAU;
-            topBlock = (rnd >>> 20) % 1000 < 35 ? COBBLE : v < (sandy ? 0.32 : 0.2) ? (red ? RED_SAND : SAND) : v < 0.74 ? GRAVEL : COARSE;
+            boolean sandy = sandy(b) || b == Biomes.SAVANNA || b == Biomes.SAVANNA_PLATEAU;
+            topBlock = (rnd >>> 20) % 1000 < 25 ? COBBLE : v < (sandy ? 0.24 : 0.2) ? (red ? RED_SAND : SAND)
+                    : !sandy && stretch > 0.62 && v > 0.45 ? COARSE : GRAVEL;
             filler = topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
+        } else if (kind[k] == SHORE && (slope > 1 || v > 0.33) && beachStones(b)) {
+            // Along a mountain lake: pebbles washed out by the waves, rock where it is steep, here
+            // and there grass down to the water.
+            topBlock = slope > 1 ? rock(x, z, top) : (rnd >>> 20) % 100 < 3 ? COBBLE : stretch < 0.3 && v < 0.6 && b != Biomes.DESERT ? COARSE : GRAVEL;
+            filler = slope > 1 ? STONE : topBlock == COARSE ? DIRT : GRAVEL;
         } else if (kind[k] == DELTA) {
             // Delta islands: low marsh of grass and mud.
             topBlock = v < 0.27 ? MUD : GRASS;
@@ -209,14 +220,12 @@ public final class Surface {
             topBlock = STONE;
             filler = STONE;
             fillerDepth = 0;
-        } else if (nearKind != LAND && brook && top <= nextWet + 1 && v > 0.64 && b != Biomes.SWAMP && b != Biomes.MANGROVE) {
-            // A brook has grass right up to the water, with a few bare places.
-            topBlock = v < 0.74 ? COARSE : GRAVEL;
-            filler = topBlock == COARSE ? DIRT : GRAVEL;
-        } else if (nearKind != LAND && !brook && top <= nextWet + 1 && v > 0.38) {
-            // Banks: sand by lakes and big rivers, gravel by streams, coarse dirt in places,
-            // with grassy gaps.
-            topBlock = v < 0.47 ? COARSE : nearKind == STREAM ? GRAVEL : SAND;
+        } else if (nearKind != LAND && top <= nextWet + 1 && !sandy(b) && b != Biomes.SWAMP && b != Biomes.MANGROVE
+                && v > (brook ? 0.68 : nearKind == STREAM ? 0.5 : 0.4)) {
+            // Bare places on the banks, one material per stretch: sand by lakes and big rivers,
+            // gravel or bare soil by streams. A brook has grass right up to the water, almost
+            // everywhere. (Desert banks are the sand that is there anyway.)
+            topBlock = !brook && nearKind != STREAM ? SAND : stretch < 0.42 ? COARSE : GRAVEL;
             filler = topBlock == COARSE ? DIRT : topBlock;
         } else {
             topBlock = ground(b, slope, v, x, z, top, r);
@@ -246,8 +255,18 @@ public final class Surface {
         r.rnd = rnd;
     }
 
+    /** Biomes where the shore of a mountain lake is pebbles (elsewhere it is snow, mud or coloured clay). */
+    private static boolean beachStones(int b) {
+        return b != Biomes.SWAMP && b != Biomes.MANGROVE && b != Biomes.BADLANDS && b != Biomes.WOODED_BADLANDS;
+    }
+
+    /** Biomes whose ground is loose sand. */
+    private static boolean sandy(int b) {
+        return b == Biomes.DESERT || b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS;
+    }
+
     /** What the bed of a brook is made of: the soil around it, washed out; bare rock on mountains. */
-    private static int brookBed(int b, double v, boolean rocky) {
+    private static int brookBed(int b, double v, double stretch, boolean rocky) {
         switch (b) {
             case Biomes.SWAMP, Biomes.MANGROVE -> {
                 return v < 0.55 ? MUD : v < 0.75 ? DIRT : CLAY;
@@ -256,11 +275,11 @@ public final class Surface {
                 return v < 0.6 ? RED_SAND : GRAVEL;
             }
             case Biomes.DESERT, Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> {
-                return v < 0.55 ? SAND : v < 0.72 ? COARSE : GRAVEL;
+                return v < 0.64 ? SAND : GRAVEL;
             }
             default -> {
                 if (rocky) return v < 0.34 ? STONE : v < 0.46 ? COBBLE : v < 0.68 ? GRAVEL : MOSSY;
-                return v < 0.45 ? GRAVEL : v < 0.6 ? COARSE : v < 0.74 ? DIRT : SAND;
+                return stretch < 0.4 ? (v < 0.55 ? DIRT : GRAVEL) : v < 0.68 ? GRAVEL : SAND;
             }
         }
     }

@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 11;
+    public static final int ALGORITHM_VERSION = 12;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -31,6 +31,8 @@ public final class TerrainEngine {
         public boolean flood;
         /** The bed of a gully or seasonal stream, without water. */
         public boolean dryBed;
+        /** The strip of dry ground along a mountain lake: pebbles and rock. */
+        public boolean shore;
         /** The fine-detail part of the height (bumps of a few blocks). */
         public double detail;
         /**
@@ -135,6 +137,7 @@ public final class TerrainEngine {
         out.offshore = false;
         out.flood = false;
         out.dryBed = false;
+        out.shore = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
     }
 
@@ -154,6 +157,7 @@ public final class TerrainEngine {
         out.offshore = false;
         out.flood = false;
         out.dryBed = false;
+        out.shore = false;
         int sea = EngineSettings.SEA_LEVEL;
         // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta.
         if (out.height < sea - 32) {
@@ -182,6 +186,7 @@ public final class TerrainEngine {
         out.offshore = w.offshore;
         out.flood = w.flood;
         out.dryBed = w.dryBed;
+        out.shore = w.shore;
         int top = Integer.MIN_VALUE;
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);

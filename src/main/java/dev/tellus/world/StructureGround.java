@@ -1,0 +1,155 @@
+package dev.tellus.world;
+
+import dev.tellus.engine.MathUtil;
+import dev.tellus.engine.Surface;
+import dev.tellus.engine.TerrainEngine;
+import net.minecraft.tags.BiomeTags;
+import net.minecraft.core.Holder;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Buildings and the ground: villages and outposts get level ground under each house (the game does
+ * this in its own noise terrain, which Tellus does not use), and nothing is built in a lake or
+ * river.
+ */
+final class StructureGround {
+    private StructureGround() {}
+
+    /** The ground is shaped up to this many blocks around a house. */
+    private static final int REACH = 11;
+    /** A house whose floor is further than this from the ground is under it or over it on purpose. */
+    private static final double NEAR = 10, FAR = 20;
+    /** A building goes when more of it than this would stand in water. */
+    private static final double WET = 0.3;
+
+    /** Level ground of one house: its box seen from above and the height of the ground under it. */
+    private record Pad(int x0, int z0, int x1, int z1, double ground) {}
+
+    /**
+     * Levels the ground of a chunk under the houses that stand on it. The grid holds the chunk plus
+     * a border of one column; columns with water stay as they are, and none next to one sinks
+     * below that water.
+     */
+    static void level(StructureManager structures, ChunkPos pos, double[] h, int[] water) {
+        List<Pad> pads = null;
+        for (StructureStart start : structures.startsForStructure(pos, StructureGround::levels)) {
+            for (StructurePiece piece : start.getPieces()) {
+                if (!piece.isCloseToChunk(pos, REACH + 1)) continue;
+                BoundingBox b = piece.getBoundingBox();
+                int floor = b.minY();
+                if (piece instanceof PoolElementStructurePiece p) {
+                    // (Streets follow the ground instead.)
+                    if (p.getElement().getProjection() != StructureTemplatePool.Projection.RIGID) continue;
+                    floor += p.getGroundLevelDelta();
+                }
+                if (pads == null) pads = new ArrayList<>();
+                pads.add(new Pad(b.minX(), b.minZ(), b.maxX(), b.maxZ(), floor - 0.5));
+            }
+        }
+        if (pads == null) return;
+        double[] was = h.clone();
+        int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ();
+        for (int dz = -1; dz <= 16; dz++) {
+            for (int dx = -1; dx <= 16; dx++) {
+                int k = (dz + 1) * 18 + dx + 1, x = bx + dx, z = bz + dz;
+                if (water[k] > Math.floor(was[k])) continue;
+                double most = 0, all = 0, sum = 0;
+                for (Pad p : pads) {
+                    int ox = Math.max(0, Math.max(p.x0 - x, x - p.x1)), oz = Math.max(0, Math.max(p.z0 - z, z - p.z1));
+                    if (ox > REACH || oz > REACH) continue;
+                    double w = MathUtil.smoothstep(REACH, 1, Math.sqrt(ox * ox + oz * oz))
+                            * MathUtil.smoothstep(FAR, NEAR, Math.abs(p.ground - was[k]));
+                    most = Math.max(most, w);
+                    all += w * w;
+                    sum += w * w * p.ground;
+                }
+                if (most <= 0) continue;
+                double level = MathUtil.lerp(most, was[k], sum / all);
+                int wet = water[k];
+                for (int q = 0; q < 4; q++) {
+                    int nx = dx + (q == 0 ? 1 : q == 1 ? -1 : 0), nz = dz + (q == 2 ? 1 : q == 3 ? -1 : 0);
+                    if (nx < -1 || nz < -1 || nx > 16 || nz > 16) continue;
+                    int m = (nz + 1) * 18 + nx + 1;
+                    if (water[m] > Math.floor(was[m])) wet = Math.max(wet, water[m]);
+                }
+                h[k] = Math.max(level, Math.min(was[k], wet + 0.05));
+            }
+        }
+    }
+
+    private static boolean levels(Structure s) {
+        TerrainAdjustment a = s.terrainAdaptation();
+        return s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES
+                && (a == TerrainAdjustment.BEARD_THIN || a == TerrainAdjustment.BEARD_BOX);
+    }
+
+    /**
+     * Takes back the buildings of a chunk that would stand in a lake or river: single houses of a
+     * village, or the whole structure when its middle is in the water. Structures that may be in
+     * rivers, swamps or the sea anyway are left alone.
+     */
+    static void keepDry(ChunkAccess chunk, TerrainEngine engine) {
+        Map<Structure, StructureStart> starts = chunk.getAllStarts(), kept = null;
+        if (starts.isEmpty()) return;
+        TerrainEngine.Column c = new TerrainEngine.Column();
+        for (Map.Entry<Structure, StructureStart> e : starts.entrySet()) {
+            Structure s = e.getKey();
+            StructureStart start = e.getValue();
+            if (!start.isValid() || s.step() != GenerationStep.Decoration.SURFACE_STRUCTURES || likesWater(s)) continue;
+            List<StructurePiece> pieces = start.getPieces(), dry = new ArrayList<>();
+            boolean gone = inWater(pieces.get(0), engine, c) > WET;
+            for (StructurePiece piece : pieces) {
+                if (gone) break;
+                boolean street = piece instanceof PoolElementStructurePiece p
+                        && p.getElement().getProjection() != StructureTemplatePool.Projection.RIGID;
+                if (street || inWater(piece, engine, c) <= WET) dry.add(piece);
+            }
+            if (!gone && dry.size() == pieces.size()) continue;
+            if (kept == null) kept = new HashMap<>(starts);
+            if (gone) kept.remove(s);
+            else kept.put(s, new StructureStart(s, start.getChunkPos(), start.getReferences(), new PiecesContainer(dry)));
+        }
+        if (kept != null) chunk.setAllStarts(kept);
+    }
+
+    private static boolean likesWater(Structure s) {
+        for (Holder<Biome> b : s.biomes()) {
+            if (b.is(BiomeTags.IS_RIVER) || b.is(BiomeTags.IS_OCEAN) || b.is(Biomes.SWAMP) || b.is(Biomes.MANGROVE_SWAMP)) return true;
+        }
+        return false;
+    }
+
+    /** Which part of a building's ground is under the water of a lake or river, 0..1. */
+    private static double inWater(StructurePiece piece, TerrainEngine engine, TerrainEngine.Column c) {
+        BoundingBox b = piece.getBoundingBox();
+        int stepX = Math.max(1, (b.maxX() - b.minX() + 1) / 5), stepZ = Math.max(1, (b.maxZ() - b.minZ() + 1) / 5);
+        int all = 0, wet = 0;
+        for (int x = b.minX(); x <= b.maxX(); x += stepX) {
+            for (int z = b.minZ(); z <= b.maxZ(); z += stepZ) {
+                all++;
+                engine.sample(x, z, c);
+                byte kind = Surface.kind(c);
+                if (kind != Surface.LAND && kind != Surface.DRY_BED && c.waterTop > Math.floor(c.height)) wet++;
+            }
+        }
+        return (double) wet / all;
+    }
+}
