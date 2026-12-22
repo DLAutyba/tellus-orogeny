@@ -3,3 +3,9 @@
 # are changed when only line endings change.
 src/generated/**/.cache/* text eol=lf
 src/generated/**/*.json text eol=lf
+
+# The wrapper script must keep Unix line endings, or it does not start on Linux (GitHub Actions).
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
