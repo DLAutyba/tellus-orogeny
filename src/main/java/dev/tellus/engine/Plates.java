@@ -168,7 +168,8 @@ final class Plates {
                     uplift = Math.max(uplift, u);
                 } else if (conv < -0.15) {
                     double strength = MathUtil.smoothstep(0.15, 0.7, -conv) * gate;
-                    rift = Math.max(rift, strength * MathUtil.bump(d0 / (belt * 0.35)));
+                    // The same side counts as positive whichever of the two plates is nearer.
+                    rift = Math.max(rift, strength * graben(x, z, (hi < hj ? sgn : -sgn) / belt));
                 }
             }
         }
@@ -185,6 +186,23 @@ final class Plates {
     private static double range(double t, double twin) {
         double wide = MathUtil.bump(Math.max(0, Math.abs(t) - 0.62) / 0.45);
         return MathUtil.lerp(twin, MathUtil.bump(t), wide);
+    }
+
+    /**
+     * Rift floor depth (0..1) at the signed distance t (in belt widths) from the plate edge. As in
+     * East Africa a rift is a string of basins: each is deep in its middle and shallow at the ends,
+     * swells and narrows, lies a little to one side of the edge, and is steeper on one side.
+     */
+    private double graben(double x, double z, double t) {
+        if (Math.abs(t) > 0.85) return 0;
+        double deep = MathUtil.smoothstep(-0.3, 0.22, breadth.fbm(x + 60_000, z + 5000, 1.0 / 3100, 2));
+        double wide = 0.33 + 0.24 * breadth.fbm(x - 9000, z - 52_000, 1.0 / 2300, 2);
+        double off = 0.3 * breadth.fbm(x - 21_000, z + 44_000, 1.0 / 2600, 3);
+        double cut = 0.055 * breadth.fbm(x + 4000, z + 71_000, 1.0 / 520, 3);
+        double lean = 0.75 * breadth.fbm(x + 33_000, z - 6000, 1.0 / 5200, 2);
+        double u = (t + off + cut) / Math.max(0.16, wide * (0.6 + 0.4 * deep));
+        u *= 1 + (u > 0 ? lean : -lean);
+        return (0.3 + 0.7 * deep) * MathUtil.bump(u) * (1 - MathUtil.smoothstep(0.65, 0.85, Math.abs(t)));
     }
 
     /** The middle of a belt, inside its outer ranges. */

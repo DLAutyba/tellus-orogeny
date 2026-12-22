@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 12;
+    public static final int ALGORITHM_VERSION = 13;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -263,13 +263,19 @@ public final class TerrainEngine {
         // Old mountains, long worn down (Urals, Appalachians): long winding belts inside the
         // continents, lower and with rounder ridges than the young ranges at the plate edges.
         double inland = MathUtil.smoothstep(0.06, 0.4, c);
-        double line = Math.abs(relief.fbm(x + 40_000, z - 40_000, 1.0 / 15_000, 3));
-        double old = (1 - MathUtil.smoothstep(0.02, 0.14, line)) * MathUtil.smoothstep(-0.12, 0.2, regions.fbm(x - 70_000, z, 1.0 / 10_000, 2))
+        double line = relief.fbm(x + 40_000, z - 40_000, 1.0 / 15_000, 3);
+        double old = Math.abs(line) >= 0.24 ? 0 : MathUtil.smoothstep(-0.12, 0.2, regions.fbm(x - 70_000, z, 1.0 / 10_000, 2))
                 * inland * (1 - up) * (1 - 0.8 * foreland);
         double oldH = 0;
         if (old > 0) {
-            double r = mountains.ridged(mx - 21_000, mz + 13_000, 1.0 / 2300, 4);
-            oldH = 0.62 * s.mountainHeight() * old * (0.16 + 0.84 * (1 - (1 - r) * Math.sqrt(1 - r))) * (1 - 0.7 * valley);
+            // Distance from the axis in blocks, so that a belt is as wide where the noise is steep.
+            double lx = (relief.fbm(x + 40_096, z - 40_000, 1.0 / 15_000, 3) - line) / 96;
+            double lz = (relief.fbm(x + 40_000, z - 39_904, 1.0 / 15_000, 3) - line) / 96;
+            double axis = line / Math.sqrt(lx * lx + lz * lz + 2.5e-9);
+            // A belt narrows and sinks towards its ends.
+            double half = MathUtil.lerp(0.5 + 0.8 * relief.fbm(x - 15_000, z + 52_000, 1.0 / 5200, 2), 1400, 2600) * (0.35 + 0.65 * old);
+            old *= (1 - MathUtil.smoothstep(0.05, 1, Math.abs(axis) / half)) * (1 - MathUtil.smoothstep(0.16, 0.24, Math.abs(line)));
+            if (old > 0) oldH = 0.62 * s.mountainHeight() * old * oldRidges(x, z, mx, mz, axis) * (1 - 0.7 * valley);
         }
         // Where a belt is broad, its middle is a high plain between the outer ranges.
         double tableland = MathUtil.smoothstep(0.25, 0.6, ps.beltCore) * land * (1 - 0.8 * valley);
@@ -346,7 +352,7 @@ public final class TerrainEngine {
             out.hills = 0;
         }
         // Rock ridges and gullies on the flanks of the mountains, sharp on the young ranges.
-        double crag = s.mountainHeight() / 390 * Math.max(up * MathUtil.smoothstep(0.02, 0.35, ridge), 0.45 * old) * land * noRift
+        double crag = s.mountainHeight() / 390 * Math.max(up * MathUtil.smoothstep(0.02, 0.35, ridge), 0.55 * old) * land * noRift
                 * (1 - 0.75 * valley) * (1 - 0.9 * tableland);
         if (crag > 0.02) {
             double gx = x + 0.5 * (mx - x) + 30 * warp.fbm(x + 700, z - 300, 1.0 / 220, 2);
@@ -364,6 +370,23 @@ public final class TerrainEngine {
         out.plateId = ps.plateId;
         out.boundaryDistance = ps.boundaryDistance;
         out.convergence = ps.convergence;
+    }
+
+    /**
+     * Ridges of old mountains, 0..1, as the Urals show them from above: several long ridges side by
+     * side along the belt with valleys between them. Each rises and dies out on its own, winds a
+     * little, and has saddles.
+     */
+    private double oldRidges(int x, int z, double mx, double mz, double axis) {
+        double q = axis / 960 + 0.55 * mountains.fbm(x - 21_000, z + 13_000, 1.0 / 2900, 2) + 0.35 * mountains.fbm(mx + 8000, mz, 1.0 / 900, 2);
+        // Spurs and side valleys: the flanks run out and draw back every few hundred blocks.
+        double flank = 1 - 2 * Math.abs(q - Math.floor(q + 0.5));
+        q += 0.8 * flank * (1 - flank) * mountains.fbm(mx + 3000, mz - 6000, 1.0 / 420, 2);
+        double k = Math.floor(q + 0.5), crest = 1 - 2 * Math.abs(q - k);
+        double grow = MathUtil.smoothstep(-0.45, 0.3, mountains.fbm(x + 7919 * k, z - 3571 * k, 1.0 / 3300, 2));
+        double saddle = 0.72 + 0.28 * mountains.ridged(mx - 5000, mz + 5000, 1.0 / 1100, 3);
+        // Long gentle foot, steeper towards a narrow crest.
+        return 0.14 + 0.86 * crest * (0.45 + 0.55 * crest) * (0.15 + 0.85 * grow) * saddle;
     }
 
     /**
