@@ -51,6 +51,13 @@ base {
     archivesName = mod_id
 }
 
+// The licences travel with the mod.
+tasks.named('jar', Jar) {
+    from(['LICENSE', 'TEMPLATE_LICENSE.txt']) {
+        into 'META-INF'
+    }
+}
+
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 

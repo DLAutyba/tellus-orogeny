@@ -1,10 +1,12 @@
 # Tellus Orogeny
 
+[![Build](https://github.com/DLAutyba/tellus-orogeny/actions/workflows/build.yml/badge.svg)](https://github.com/DLAutyba/tellus-orogeny/actions/workflows/build.yml)
+
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
-rivers with real hydrology, and caves. Successor to Orogeny.
+and rivers with real hydrology. Successor to Orogeny.
 
 > Status: early development (0.4.0). Its own terrain engine: tectonic plates, mountain belts,
-> plateaus, rivers, lakes and deltas. Climate and caves are in progress. See [DESIGN.md](DESIGN.md)
+> plateaus, rivers, lakes, climate and biomes. There are no caves yet. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
 ## Features (current)
@@ -13,11 +15,29 @@ rivers with real hydrology, and caves. Successor to Orogeny.
 - One world type, **Tellus Orogeny**, with a settings screen (Customize): presets (Standard,
   Archipelago, Supercontinent, Highlands, Plains), sliders for plate size, land share, coasts and
   relief heights, and a live map of the world for its seed
+- Climate by height, wind and distance to the sea, with about 45 biomes and height belts on mountains
 - Optional pregeneration of the chunks around spawn, in the background after the first start
 - Rivers with meanders, waterfalls, lakes, estuaries, river mouths with sand bars, and rare deltas
 - Cliff vines
 
 Only for new worlds. Optional compatibility targets: C2ME, Distant Horizons, Voxy/Roxy.
+
+## Download
+
+Jars are in [Releases](https://github.com/DLAutyba/tellus-orogeny/releases). You need Minecraft 1.21.1 with
+NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choose the world type
+**Tellus Orogeny**.
+
+## How it developed
+
+| Version | What changed |
+|---|---|
+| 0.4.0 | Hills and high mountains, climate, about 45 biomes, fix for worlds stuck at 97% |
+| 0.3.0 | Rivers follow smooth curves, asymmetric bends, natural confluences |
+| 0.2.0 | One world type with a settings screen and a live map, pregeneration |
+| 0.1.0 | Own terrain engine: plates, mountains, plateaus, rivers, lakes, waterfalls, rare deltas |
+
+Details (in Russian): [CHANGELOG.md](CHANGELOG.md).
 
 ## Building
 
@@ -35,9 +55,11 @@ gradlew runClient    # start the game with the mod
   **lenentwin** (MPL-2.0). Tellus Orogeny does not contain StrataFront code. All rights to StrataFront
   belong to its author.
 
+- Monolith WorldGen was looked at for ideas only; none of its code is used.
+
 ## License
 
-[MIT](LICENSE). Contains template files from the NeoForge MDK, MIT, see
+[MIT](LICENSE): use, change and share the mod freely, keep the copyright notice. Contains template files from the NeoForge MDK, MIT, see
 [TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt). The Gradle wrapper is Apache-2.0.
 
 Minecraft is a trademark of Mojang AB. This project is not affiliated with Mojang or Microsoft.

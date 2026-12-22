@@ -8,9 +8,10 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 authors="DLAutyba"
+credits="Architecture inspired by the analysis of StrataFront by lenentwin (MPL-2.0); no StrataFront code is included"
 displayURL="https://github.com/DLAutyba/tellus-orogeny"
 description='''
-Realistic terrain generation: continents, mountain belts, plateaus, rivers with real hydrology, and caves.
+Realistic terrain generation: continents, mountain belts, plateaus, climate and rivers with real hydrology.
 Successor to Orogeny.
 '''
 
