@@ -42,7 +42,7 @@ public final class MapColors {
 
     /** Colour of the ground cover (grass, snow, sand) of a biome. */
     public static int ground(int biome) {
-        return BIOME[biome][0];
+        return BIOME[biome == dev.tellus.engine.Biomes.RIVER ? dev.tellus.engine.Biomes.PLAINS : biome][0]; // (a bar in a river)
     }
 
     /** Colour of the tree crowns of a biome. */
@@ -57,6 +57,7 @@ public final class MapColors {
 
     /** A biome on a map, seen from above: ground cover with the trees over it. */
     public static int biome(int b) {
+        if (b == dev.tellus.engine.Biomes.RIVER) return 0xBDB59A; // (pebbles and sand of its bars)
         int g = BIOME[b][0], l = BIOME[b][1];
         double t = BIOME[b][2] / 100.0;
         return rgb(lerp(t, g >> 16 & 255, l >> 16 & 255), lerp(t, g >> 8 & 255, l >> 8 & 255), lerp(t, g & 255, l & 255));

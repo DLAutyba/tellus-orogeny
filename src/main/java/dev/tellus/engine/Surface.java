@@ -23,7 +23,7 @@ public final class Surface {
 
     // Kinds of water a column belongs to.
     public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
-            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15;
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -156,7 +156,8 @@ public final class Surface {
         }
 
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
-        int b = biome[k], soaked = wet || slope > 1.6 ? -1 : kind[k] == BAR ? barSoil(b, v, stretch)
+        int b = biome[k], soaked = wet || slope > 1.6 ? -1 : kind[k] == BAR ? barSoil(b, v, stretch, rnd)
+                : kind[k] == CUT ? cutSoil(b, v, rnd) : kind[k] == SCAR ? scarSoil(b, rnd)
                 : kind[k] == EDGE || kind[k] == HIGH_EDGE ? edgeSoil(b, v, stretch, top >= sea + 100, kind[k] == HIGH_EDGE) : kind[k] == DAMP && slope < 1.3 ? dampSoil(b, patches(0x5ED9L, x, z), stretch) : -1;
         boolean dryBed = kind[k] == DRY_BED || kind[k] == DRY_SIDE || kind[k] == DRY_BIG;
         int dry = -1;
@@ -216,8 +217,12 @@ public final class Surface {
             filler = topBlock == STONE ? STONE : topBlock == CLAY || topBlock == MOSSY || topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
         } else if ((kind[k] == RIVER || kind[k] == STREAM) && top <= nextWet + 1) {
             // A bar in the river, just above the water: sand and gravel, no grass.
-            topBlock = kind[k] == RIVER ? (v > 0.6 ? GRAVEL : SAND) : GRAVEL;
-            filler = topBlock;
+            topBlock = kind[k] == RIVER ? riverBar(v, stretch, rnd) : GRAVEL;
+            filler = topBlock == SAND ? SAND : GRAVEL;
+        } else if (kind[k] == RIVER && slope < 1.5 && top >= sea - 1) {
+            // The back of a wide bar, away from the water: grass begins to grow over it.
+            topBlock = 0.6 * blob(0xBA25L, x / 17.0, z / 17.0) + 0.4 * v > 0.6 ? GRASS : riverBar(v, stretch, rnd);
+            filler = topBlock == GRASS ? DIRT : topBlock == SAND ? SAND : GRAVEL;
         } else if (dry >= 0) {
             // The bed of a stream that only runs after rain.
             topBlock = dry;
@@ -250,7 +255,7 @@ public final class Surface {
         } else if (soaked >= 0) {
             topBlock = soaked;
             filler = soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
-        } else if (nearKind != LAND && kind[k] != EDGE && kind[k] != HIGH_EDGE && kind[k] != BAR && top <= nextWet && !sandy(b) && b != Biomes.SWAMP && b != Biomes.MANGROVE
+        } else if (nearKind != LAND && kind[k] != EDGE && kind[k] != HIGH_EDGE && kind[k] != BAR && kind[k] != CUT && kind[k] != SCAR && top <= nextWet && !sandy(b) && b != Biomes.SWAMP && b != Biomes.MANGROVE
                 && v > (brook ? 0.68 : nearKind == STREAM ? 0.5 : 0.4)) {
             // Bare places on the banks, level with the water (a strip of gravel on top of a bank
             // looked like a kerb), one material per stretch: sand by lakes and big rivers,
@@ -303,8 +308,37 @@ public final class Surface {
      * What a river leaves on the inside of its bends: pebbles, sand or silt, by the country it comes
      * through; -1 where grass has grown over it.
      */
-    private static int barSoil(int b, double v, double stretch) {
+    private static int barSoil(int b, double v, double stretch, long rnd) {
         if (v > 0.8) return -1;
+        int soil = barSoil(b, v, stretch);
+        // (Washed pebbles: lighter than the gravel of the bed, all sorts of stone.)
+        if (soil != GRAVEL || stretch < 0.42 || b == Biomes.DESERT) return soil;
+        int pick = (int) (rnd >>> 9 & 15);
+        return pick < 2 ? DIORITE : pick < 3 ? CALCITE : pick < 5 ? ANDESITE : GRAVEL;
+    }
+
+    /** Bars of a big river: sweeps of pebbles and of sand. */
+    private static int riverBar(double v, double stretch, long rnd) {
+        if (0.4 * v + 0.6 * stretch < 0.56) return SAND;
+        int pick = (int) (rnd >>> 9 & 15);
+        return pick < 1 ? DIORITE : pick < 3 ? ANDESITE : GRAVEL;
+    }
+
+    /** The foot of a bank the river cuts into: bare soil, stones and grass by turns. */
+    private static int cutSoil(int b, double v, long rnd) {
+        if (sandy(b) || v > 0.62) return -1;
+        int pick = (int) (rnd >>> 9 & 15);
+        return pick < 3 ? STONE : pick < 5 ? ANDESITE : pick < 7 ? COBBLE : pick < 11 ? COARSE : pick < 13 ? GRAVEL : pick < 14 ? MOSSY : -1;
+    }
+
+    /** Soil laid bare on the slope over a river. (No plain dirt: grass would grow over it in a day.) */
+    private static int scarSoil(int b, long rnd) {
+        if (sandy(b) || b == Biomes.SWAMP || b == Biomes.MANGROVE) return -1;
+        int pick = (int) (rnd >>> 9 & 15);
+        return pick < 11 ? COARSE : pick < 14 ? ROOTED : -1;
+    }
+
+    private static int barSoil(int b, double v, double stretch) {
         return switch (b) {
             case Biomes.DESERT -> v < 0.58 ? SAND : GRAVEL;
             case Biomes.BADLANDS, Biomes.WOODED_BADLANDS -> v < 0.58 ? RED_SAND : GRAVEL;

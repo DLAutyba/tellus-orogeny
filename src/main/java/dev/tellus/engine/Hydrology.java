@@ -1349,7 +1349,8 @@ final class Hydrology {
                 k[segs] = k[segs - 1];
             }
             double[] tmp = new double[segs + 1];
-            for (int pass = 0; pass < 2; pass++) {
+            // (On a big river the points lie closer together than its bends need.)
+            for (int pass = 0; pass < (bar == null ? 2 : 12); pass++) {
                 for (int i = 0; i <= segs; i++) {
                     double l = k[Math.max(0, i - 1)], r = k[Math.min(segs, i + 1)];
                     tmp[i] = 0.25 * l + 0.5 * k[i] + 0.25 * r;
@@ -1365,6 +1366,8 @@ final class Hydrology {
         boolean spring;
         /** How far the valley sides stray from their even distance (steep ones less). */
         double spurs;
+        /** Big rivers: how much of a point bar lies in the bend at each point, 0..1, negative where the river turns the other way (as {@link #k}); or null. */
+        double[] bar;
         /** With a pool at that source, wider than the brook. */
         boolean pool;
         /** How much each point belongs to the wet hollow around that source, 0..1, or null. */
@@ -1976,6 +1979,8 @@ final class Hydrology {
         if (kinky) halfA = Math.max(halfA, 10); // room for its small kinks
         // And for a river's long bends. (Not along falls: there it runs straight, and each point is dear.)
         if (!brook && pb.at.length == 0 && (pa == null || pa.at.length == 0) && room(n, true) + room(n, false) > 0) halfA = Math.max(halfA, (int) Math.ceil(17 * Math.max(lenA, lenB) / bendLength(wN)));
+        // A big one bends as a curve, not as a chain of straight reaches: its bars would show the corners.
+        if (!dry && Math.max(wA, Math.max(wN, isMain ? wB : 0)) > BAR_WIDTH) halfA = Math.max(halfA, (int) Math.ceil(Math.max(lenA, lenB) / 8));
         int halfB = halfA;
 
         Piece p = new Piece(halfA + halfB);
@@ -2040,6 +2045,7 @@ final class Hydrology {
             p.maxZ = Math.max(p.maxZ, p.z[k]);
         }
         p.bends();
+        if (p.bar != null) widen(p, t, isMain, intoSea);
         if (main == NONE && !intoSea && p.pb.at.length == 0) rise(p, head);
         if (main == NONE) source(p, n, a, halfA, head, hash);
         if (!dry) {
@@ -2332,9 +2338,10 @@ final class Hydrology {
             double sp = Math.hypot(vx, vz), cross = Math.abs(vx * uz - vz * ux);
             if (cross > 1e-9) radius = Math.min(radius, sp * sp * sp / cross);
         }
-        double need = 1.6 * width(acc(n));
+        double w = width(acc(n)), big = MathUtil.smoothstep(BAR_WIDTH, 24, w), need = MathUtil.lerp(big, 1.6, 2.6) * w;
         if (radius < need) {
-            double s = Math.min(0.7, 1 - radius / need);
+            // (A big river cuts such a corner off: the chord of the nodes themselves, twice as far.)
+            double s = Math.min(0.7, 1 - radius / need) * (1 + big);
             out[0] += s * ((ax + bx) * 0.5 - x);
             out[1] += s * ((az + bz) * 0.5 - z);
         }
@@ -2567,7 +2574,11 @@ final class Hydrology {
         double lN = room(n, true), rN = room(n, false);
         double lA = main == NONE ? 0 : 0.5 * (lN + room(main, true)), rA = main == NONE ? 0 : 0.5 * (rN + room(main, false));
         double lB = down == NONE ? 0 : 0.5 * (lN + room(down, true)), rB = down == NONE ? 0 : 0.5 * (rN + room(down, false));
-        if (lN + rN + lA + rA + lB + rB == 0) return;
+        if (!p.dry && !p.spring && Math.max(wA, wB) > BAR_WIDTH) p.bar = new double[p.segs + 1];
+        if (lN + rN + lA + rA + lB + rB == 0) {
+            if (p.bar != null) loosen(p, t, wA, wN, wB);
+            return;
+        }
         for (int k = 0; k <= p.segs; k++) {
             double s = t[k], f = MathUtil.smoothstep(0, 1, s < 0.5 ? 2 * s : 2 * s - 1);
             double w = s < 0.5 ? MathUtil.lerp(2 * s, wA, wN) : MathUtil.lerp(2 * s - 1, wN, wB);
@@ -2580,19 +2591,53 @@ final class Hydrology {
             double side = bendAt(x, z, w), length = bendLength(w), e = length / 40;
             double room = side > 0 ? s < 0.5 ? MathUtil.lerp(f, lA, lN) : MathUtil.lerp(f, lN, lB) : s < 0.5 ? MathUtil.lerp(f, rA, rN) : MathUtil.lerp(f, rN, rB);
             double off = room * side * bendSize(length, w);
+            if (p.bar != null) p.bar[k] = -Math.signum(side) * MathUtil.smoothstep(0.35, 0.8, room * Math.abs(side));
             double rise = MathUtil.clamp((bendAt(x + e * vx, z + e * vz, w) - bendAt(x - e * vx, z - e * vz, w)) / (2 * e) * length / (2 * Math.PI), -1, 1);
             double back = 0.4 * room * room * side * rise * length / (2 * Math.PI);
             p.x[k] += -vz * off - vx * back;
             p.z[k] += vx * off - vz * back;
         }
-        // No bend much tighter than one and a third widths, or its inner bank would fold.
-        for (int tries = 0; tries < 24; tries++) {
+        loosen(p, t, wA, wN, wB);
+    }
+
+    /** Rivers narrower than this have no bars that stand out of the water. */
+    private static final double BAR_WIDTH = 12;
+
+    /**
+     * A big river is wider in its bends than between them, and on the inside of each lies a bar of
+     * pebbles that takes up the room. By how sharply the river bends; where two pieces meet, by the
+     * bends of the land (see {@link #sway}), which are the same for both.
+     */
+    private static void widen(Piece p, double[] t, boolean isMain, boolean intoSea) {
+        double[] land = p.bar, bar = p.bar = new double[p.segs + 1];
+        for (int k = 0; k <= p.segs; k++) {
+            double turn = p.k[k] * p.w[k], ends = MathUtil.smoothstep(0.25, 0, Math.min(t[k], 1 - t[k]));
+            bar[k] = MathUtil.lerp(ends, Math.signum(turn) * MathUtil.smoothstep(0.1, 0.34, Math.abs(turn)), land[k]) * MathUtil.smoothstep(BAR_WIDTH, BAR_WIDTH + 7, p.w[k])
+                    * (1 - 0.35 * MathUtil.smoothstep(40, 75, p.w[k]));
+            if (!isMain) bar[k] *= 1 - MathUtil.smoothstep(intoSea ? 0.5 : 0.65, intoSea ? 0.7 : 0.9, t[k]);
+        }
+        for (int pass = 0; pass < 4; pass++) {
+            double last = bar[0];
+            for (int k = 1; k < p.segs; k++) {
+                double here = bar[k];
+                bar[k] = 0.25 * last + 0.5 * here + 0.25 * bar[k + 1];
+                last = here;
+            }
+        }
+        // (The widest rivers have no room for it between their neighbours.)
+        for (int k = 0; k <= p.segs; k++) p.w[k] *= 1 + 0.5 * Math.abs(bar[k]) * (1 - MathUtil.smoothstep(40, 75, p.w[k]));
+    }
+
+    /** No bend much tighter than one and a third widths, or its inner bank would fold; big rivers turn in wider bends still. */
+    private static void loosen(Piece p, double[] t, double wA, double wN, double wB) {
+        double wide = MathUtil.lerp(MathUtil.smoothstep(BAR_WIDTH, 22, wN), 1.3, 2.1);
+        for (int tries = 0; tries < (wide > 1.3 ? 160 : 24); tries++) {
             boolean tight = false;
             for (int k = 2; k < p.segs - 1; k++) {
                 double ux = p.x[k] - p.x[k - 1], uz = p.z[k] - p.z[k - 1], vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k];
                 double turn = Math.abs(Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz));
                 double w = t[k] < 0.5 ? MathUtil.lerp(2 * t[k], wA, wN) : MathUtil.lerp(2 * t[k] - 1, wN, wB);
-                if (turn * (1.3 * w + 1) <= 0.5 * (Math.hypot(ux, uz) + Math.hypot(vx, vz))) continue;
+                if (turn * (wide * w + 1) <= 0.5 * (Math.hypot(ux, uz) + Math.hypot(vx, vz))) continue;
                 p.x[k] += 0.5 * (0.5 * (p.x[k - 1] + p.x[k + 1]) - p.x[k]);
                 p.z[k] += 0.5 * (0.5 * (p.z[k - 1] + p.z[k + 1]) - p.z[k]);
                 tight = true;
@@ -2642,6 +2687,10 @@ final class Hydrology {
             double inner = Math.max(0, 0.3 * Math.min(inA, outB) / Math.max(0.05, Math.abs(turn)) - 0.5 * w);
             if (turn > 0) l = Math.min(l, inner);
             else r = Math.min(r, inner);
+            // A bend on the outer side would draw the turn of a big river out into a point.
+            double calm = 1 - 0.9 * MathUtil.smoothstep(BAR_WIDTH, 24, w) * MathUtil.smoothstep(0.3, 1, Math.abs(turn));
+            l *= calm;
+            r *= calm;
             for (int s = 0; s < 8; s++) {
                 long o = step(n, s);
                 if (o == m || o == d || ocean(o) || !runs(o)) continue;
@@ -3399,13 +3448,19 @@ final class Hydrology {
         // Nor has the level strip by the water one width: here the slope begins right at the edge,
         // there a small meadow lies between them.
         double broad = 1;
+        // Some stretches run in a hollow: the slope begins at the water and rounds off into the meadow.
+        double open = 0;
         if (riverDist < 170) {
+            open = MathUtil.smoothstep(-0.12, 0.22, bedNoise.sample(x / 390 + 52.4, z / 390 - 71.6));
             spur = (9 * bedNoise.sample(x / 71 - 23.6, z / 71 + 15.8) + 3 * bedNoise.sample(x / 33 + 8.8, z / 33 - 37.3) + 1.8 * bedNoise.sample(x / 13 - 4.4, z / 13 + 27.9))
                     * MathUtil.smoothstep(170, 120, riverDist) * MathUtil.smoothstep(0.5, 6, riverDist);
             broad = 1 + MathUtil.clamp(2.6 * bedNoise.sample(x / 52 - 14.2, z / 52 + 63.7) + 1.2 * bedNoise.sample(x / 21 + 39.9, z / 21 - 5.6), -0.9, 1.6)
                     * MathUtil.smoothstep(170, 120, riverDist);
-            lie = (2.2 * bedNoise.sample(x / 210 + 31.3, z / 210 - 12.9) + 1.2 * bedNoise.sample(x / 63 - 7.1, z / 63 + 44.4))
+            double low = 2.2 * bedNoise.sample(x / 210 + 31.3, z / 210 - 12.9);
+            lie = (low + 1.2 * bedNoise.sample(x / 63 - 7.1, z / 63 + 44.4))
                     * MathUtil.smoothstep(170, 90, riverDist);
+            // (Not where the land lies so low that the river floods it. By the large waves of the land alone: over a short way the side would stand up as a fold.)
+            open *= MathUtil.smoothstep(-1.5, -0.2, low);
         }
         // (Its river's level, and the lowest wall of a river at another level.)
         double wallLevel = 0, otherMin = Double.POSITIVE_INFINITY, otherLevel = 0;
@@ -3513,17 +3568,7 @@ final class Hydrology {
                     // (Always under the water's block: with a fractional level the 0.6 alone could
                     // leave the channel's edge level with the water, a dry strip inside it.)
                     bk = Math.min(bk, Math.min(bs - 0.6, Math.floor(bs) - 0.05)) - p.pool(tg, d);
-                    if (!falls && (bw >= 14 || (bw >= 6 && Math.abs(bend) > 0.25))) {
-                        // Sand and gravel bars on the inner side, here and there above the water;
-                        // in a real bend always (a point bar), on small rivers just under it.
-                        double patch = MathUtil.smoothstep(0.25, 0.6, bedNoise.sample(x / (1.5 * bw) + 5.5, z / (1.5 * bw) - 7.7));
-                        double bar = Math.max(patch, MathUtil.smoothstep(0.25, 0.6, Math.abs(bend)))
-                                * MathUtil.smoothstep(0.3, 0.75, sk >= 0 ? -u : u)
-                                // only where the deep line is clearly on one side: no bar
-                                // jumping across the channel where it changes sides
-                                * MathUtil.smoothstep(0.06, 0.18, Math.abs(sk));
-                        bk = Math.max(bk, MathUtil.lerp(bar, bk, bw >= 14 ? bs + 0.5 : bs - 1.1));
-                    }
+                    if (!falls && (bw >= 14 || (bw >= 6 && Math.abs(bend) > 0.25))) bk = bars(x, z, bk, bs, bw, bend, sk, u, p.bar == null ? 0 : MathUtil.lerp(t, p.bar[k], p.bar[k + 1]));
                     bed = Math.min(bed, bk);
                     shape = Math.min(shape, bk);
                     if (d < pieceDist) {
@@ -3546,6 +3591,9 @@ final class Hydrology {
                     }
                     flood *= broadness(broad, bw);
                     double seep = p.seep == null ? 0 : MathUtil.lerp(t, p.seep[k], p.seep[k + 1]);
+                    double green = MathUtil.lerp(t, p.green[k], p.green[k + 1]);
+                    double hollow = falls || p.dry || open == 0 ? 0 : open * hollow(bw, green, p.steep) * (1 - seep);
+                    flood *= 1 - 0.85 * hollow;
                     flood += SEEP * (1 + p.niche) * seep;
                     double edge = Math.max(0, d - (p.reach - p.rim));
                     if (falls) {
@@ -3568,10 +3616,12 @@ final class Hydrology {
                     double calm = MathUtil.lerp(t, p.calm[k], p.calm[k + 1]);
                     double water = Math.floor(bank + 1e-4);
                     double across = (vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
-                    double green = MathUtil.lerp(t, p.green[k], p.green[k + 1]), rise = bankRise(green, lie, across, p.steep);
+                    double rise = bankRise(green, lie, across, p.steep);
                     // (Brooks and land that lies no higher than the water stay dry.)
                     double under = MathUtil.smoothstep(3.5, 7, bw) * MathUtil.smoothstep(0.4, 1.6, preRiver - water)
-                            * (1 - MathUtil.smoothstep(0.35, 0.6, p.steep));
+                            * (1 - MathUtil.smoothstep(0.35, 0.6, p.steep)) * (1 - hollow);
+                    // (Nor behind the bar of a big river: it would be a dam between two waters.)
+                    if (p.bar != null) under *= 1 - MathUtil.smoothstep(0.05, 0.3, Math.abs(MathUtil.lerp(t, p.bar[k], p.bar[k + 1])));
                     if (p.dry) {
                         // Gullies are shallow, with clear but sloping sides (not a crack in the ground).
                         under = 0;
@@ -3585,7 +3635,10 @@ final class Hydrology {
                         nearRise = rise;
                         nearCalm = calm;
                     }
-                    double wall = MathUtil.lerp(calm, bank, water) + rise + Math.max(0, d - half - flood + spur * p.spurs * (1 - seep)) * climb + 0.03 * edge * edge;
+                    double foot = Math.max(0, d - half - flood + spur * p.spurs * (1 - seep));
+                    double wall = MathUtil.lerp(calm, bank, water) + rise + foot * climb + 0.03 * edge * edge;
+                    // (Lower over an undercut bank, which is steep as it is.)
+                    if (hollow > 0) wall += hollow * (1 - 0.6 * Math.max(0, across)) * rounded(foot, h - detail - water - 1.5);
                     if (wall < wallMin) {
                         if (water != wallLevel) {
                             otherMin = wallMin;
@@ -3730,23 +3783,31 @@ final class Hydrology {
         for (int i = 0; i < count; i++) {
             Piece p = pieces.get(i);
             double d = near[i * 3], half = near[i * 3 + 2], gap = d - half;
-            if (p.dry != dryBed || gap > 8 || half < 0.72) continue;
+            if (p.dry != dryBed || gap > 14 || half < 0.72) continue;
             double rough = bedNoise.sample(x / 11 + 27.4, z / 11 - 61.9);
             if (dryBed) {
                 if (gap > 1) continue;
                 return d > half * (0.55 + 0.5 * rough) ? Surface.DRY_SIDE : half > 3 ? Surface.DRY_BIG : 0;
             }
             double level = Math.floor(near[i * 3 + 1] + 1e-4);
-            if (p.falls() || ground >= level + 2) continue;
-            if (ground < level + 1) {
+            if (p.falls()) continue;
+            double inside = 0;
+            if (ground < level + 1 || half > 1.6) {
                 int k = nearK[i];
                 double vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], len2 = vx * vx + vz * vz;
                 double t = len2 == 0 ? 0 : MathUtil.clamp(((x - p.x[k]) * vx + (z - p.z[k]) * vz) / len2, 0, 1);
                 double qx = p.x[k] + t * vx - x, qz = p.z[k] + t * vz - z;
                 double bend = MathUtil.clamp(MathUtil.lerp(t, p.k[k], p.k[k + 1]) * half * 3.2, -1, 1) * MathUtil.smoothstep(0.8, 2, half);
-                double inside = -(vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
-                if (inside > 0.2 && gap < Math.min(7, 1.5 + 0.55 * half) * Math.min(1, 1.5 * inside) * (1 + 0.9 * rough)) return Surface.BAR;
+                inside = -(vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
+                if (ground < level + 1 && inside > 0.2 && gap < Math.min(7, 1.5 + 0.55 * half) * Math.min(1, 1.5 * inside) * (1 + 0.9 * rough)) return Surface.BAR;
             }
+            // Where the current pushes against the bank it washes out the stones and bares the soil
+            // of the slope above, a strip here and there.
+            if (gap < 1.4 + rough && inside < -0.3 && bedNoise.sample(x / 37 - 44.1, z / 37 + 9.3) > 0) return Surface.CUT;
+            double up = ground - level;
+            if (half > 1.6 && up >= 1.2 && up < 7 && up > 0.34 * gap && p.steep < 0.7
+                    && bedNoise.sample(x / 26 + 14.8, z / 26 + 83.5) + 0.3 * rough > 0.36 + 0.35 * Math.max(-0.6, Math.min(0.6, inside))) return Surface.SCAR;
+            if (up >= 2 || gap > 8) continue;
             if (gap < 1.5 + 1.6 * rough) return ground < level + 1 ? Surface.EDGE : Surface.HIGH_EDGE;
         }
         return 0;
@@ -4271,6 +4332,46 @@ final class Hydrology {
                 + (across > 0 ? 3.4 * Math.max(0, across - 0.22) : 0.6 * across) + 0.4 * MathUtil.smoothstep(0.4, 1.1, steep);
         // (Only where all of this is very low does the land beside the river stand under water.)
         return rise >= 0.1 ? rise : Math.min(0.1, rise + 0.7);
+    }
+
+    /**
+     * The bed of a river with its bars, where it is {@code bk} without them under water at {@code bs}.
+     * {@code u} runs across the channel from -1 to 1, {@code sk} is its deepest line, {@code turn}
+     * how much of a point bar lies here (see {@link Piece#bar}).
+     */
+    private double bars(double x, double z, double bk, double bs, double bw, double bend, double sk, double u, double turn) {
+        // Sand and gravel bars on the inner side, here and there above the water;
+        // in a real bend always (a point bar), on small rivers just under it.
+        double patch = MathUtil.smoothstep(0.25, 0.6, bedNoise.sample(x / (1.5 * bw) + 5.5, z / (1.5 * bw) - 7.7));
+        double bar = Math.max(patch, MathUtil.smoothstep(0.25, 0.6, Math.abs(bend)))
+                * MathUtil.smoothstep(0.3, 0.75, sk >= 0 ? -u : u)
+                // only where the deep line is clearly on one side: no bar
+                // jumping across the channel where it changes sides
+                * MathUtil.smoothstep(0.06, 0.18, Math.abs(sk));
+        bk = Math.max(bk, MathUtil.lerp(bar, bk, bw >= 14 ? bs + 0.5 : bs - 1.1));
+        double size = Math.abs(turn);
+        if (size < 0.08) return bk;
+        // The point bar of a big river: a crescent as wide as a good part of the channel, low and
+        // bare at the water, a little higher behind; here and there the high water has cut a small
+        // channel through behind it, by the bank.
+        double in = turn > 0 ? -u : u, edge = 1.02 - 1.0 * Math.pow(size, 0.8)
+                + 0.13 * bedNoise.sample(x / (0.8 * bw + 6) - 17.1, z / (0.8 * bw + 6) + 40.9) + 0.05 * bedNoise.sample(x / 7 + 3.9, z / 7 - 25.2);
+        double on = MathUtil.smoothstep(edge - 0.16, edge + 0.1, in);
+        if (on == 0) return bk;
+        double top = bs + 0.45 + 1.1 * MathUtil.clamp((in - edge) / Math.max(0.3, 1 - edge), 0, 1) + 0.35 * bedNoise.sample(x / 13 - 60.3, z / 13 + 18.6);
+        double chute = MathUtil.smoothstep(0.12, 0.3, bedNoise.sample(x / 120 + 71.4, z / 120 + 5.8)) * MathUtil.smoothstep(0.45, 0.7, size)
+                * MathUtil.smoothstep(0.17, 0.05, Math.abs(in - 0.8 - 0.06 * bedNoise.sample(x / 19 + 2.2, z / 19 - 9.6)));
+        return Math.max(bk, MathUtil.lerp(on, bk, top - 2.6 * chute));
+    }
+
+    /** How far a river of width w may run in a hollow with sides of grass (see {@link #rounded}), 0..1: small and middle ones in green, gentle country. */
+    private static double hollow(double w, double green, double steep) {
+        return MathUtil.smoothstep(3.2, 5.5, w) * (1 - MathUtil.smoothstep(18, 30, w)) * MathUtil.smoothstep(0.3, 0.6, green) * (1 - MathUtil.smoothstep(0.35, 0.7, steep));
+    }
+
+    /** The side of such a hollow, {@code foot} blocks up from its foot: steepest there, rounding off into land {@code high} blocks above. */
+    private static double rounded(double foot, double high) {
+        return high <= 0 ? 0 : Math.min(5, 0.8 * high) * (1 - Math.exp(-foot / 6));
     }
 
     /** Width of the level ground on either side of a river: wide in wet lowlands. */
