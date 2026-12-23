@@ -67,8 +67,8 @@ class OutflowTest {
         Hydrology h = engine.hydrology();
         TerrainEngine.Column c = new TerrainEngine.Column();
         Set<Long> closed = new HashSet<>();
-        for (int i = -7000 / Hydrology.G; i <= 7000 / Hydrology.G; i++) {
-            for (int j = -7000 / Hydrology.G; j <= 7000 / Hydrology.G; j++) {
+        for (int i = -8000 / Hydrology.G; i <= 8000 / Hydrology.G; i++) {
+            for (int j = -8000 / Hydrology.G; j <= 8000 / Hydrology.G; j++) {
                 long n = Hydrology.id(i, j);
                 if (h.ocean(n)) continue;
                 Hydrology.Lake lake = h.wetLakeAt(n);

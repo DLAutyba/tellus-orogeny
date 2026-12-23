@@ -54,7 +54,7 @@ class MountainTest {
         IntStream.range(0, side).parallel().forEach(i -> {
             TerrainEngine.Column c = new TerrainEngine.Column();
             for (int j = 0; j < side; j++) {
-                engine.sampleBase(3000 + i * step, -500 + j * step, c);
+                engine.sampleBase(2000 + i * step, -2000 + j * step, c);
                 h[i][j] = c.height + c.hills;
             }
         });

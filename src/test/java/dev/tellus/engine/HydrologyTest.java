@@ -48,6 +48,34 @@ class HydrologyTest {
         }
     }
 
+    /** Wide rivers wind, as in nature, and the pieces of a river meet exactly. */
+    @Test
+    void riversWindInOnePiece() {
+        double along = 0, straight = 0;
+        for (long seed : new long[]{42, 5687426555557897696L}) {
+            Hydrology h = new TerrainEngine(seed, EngineSettings.defaults()).hydrology();
+            for (int i = -60; i <= 60; i++) {
+                for (int j = -60; j <= 60; j++) {
+                    long n = Hydrology.id(i, j);
+                    if (h.ocean(n) || Hydrology.width(h.acc(n)) < 8) continue;
+                    Hydrology.Piece p = h.cachedPiece(n);
+                    if (p == null || p.dry) continue;
+                    double len = 0;
+                    for (int k = 0; k < p.segs; k++) len += Math.hypot(p.x[k + 1] - p.x[k], p.z[k + 1] - p.z[k]);
+                    along += len;
+                    straight += Math.hypot(p.x[p.segs] - p.x[0], p.z[p.segs] - p.z[0]);
+                    long d = h.next(n);
+                    Hydrology.Piece q = p.trib || d == Hydrology.NONE || h.ocean(d) ? null : h.cachedPiece(d);
+                    if (q == null) continue;
+                    assertEquals(0, Math.hypot(q.x[0] - p.x[p.segs], q.z[0] - p.z[p.segs]), 0.01, "gap in a river at " + i + "," + j);
+                }
+            }
+        }
+        assertTrue(along > 20000, "too few wide rivers: " + along);
+        System.out.printf("wide rivers: %.0f blocks, %.3f of the straight way%n", along, along / straight);
+        assertTrue(along / straight > 1.105, "wide rivers run too straight: " + along / straight);
+    }
+
     @Test
     void riverColumnsHoldWater() {
         TerrainEngine e = new TerrainEngine(SEED, EngineSettings.defaults());

@@ -57,9 +57,10 @@ public final class RenderTool {
             lin(0.53, 0.42, 0.38), // light gray
             lin(0.56, 0.24, 0.18), // red
             lin(0.30, 0.20, 0.14), // brown
+            lin(0.36, 0.45, 0.17), // moss
             lin(0.30, 0.48, 0.18), // leaves (coloured by biome)
     };
-    private static final int LEAVES = 27;
+    private static final int LEAVES = 28;
     private static final double[] WATER = lin(0.20, 0.40, 0.78);
     private static final double[] FOAM = lin(0.82, 0.88, 0.95);
     private static final double[] SKY_TOP = lin(0.38, 0.58, 0.92), SKY_HORIZON = lin(0.78, 0.86, 0.95);

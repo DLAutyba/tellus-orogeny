@@ -116,7 +116,9 @@ public final class Biomes {
         if (lowland && h > 0.6 && y < sea + 6) return MANGROVE;
         if (h < 0.34) {
             // Deserts: sand on the low ground, bare layered rock on tables and in dry mountains.
-            if (c.plateau > 0.35 || c.rugged > 0.3 || c.hillSize > 80) {
+            // (With a ragged border: the mountains' own field is so smooth that it drew an ellipse.)
+            double edge = 0.12 * climate.wobble(x, z) + 0.1 * variety;
+            if (c.plateau > 0.35 + edge || c.rugged > 0.3 + edge || c.hillSize > 80 * (1 + edge)) {
                 return h > 0.2 && y > 190 ? WOODED_BADLANDS : BADLANDS;
             }
             return DESERT;

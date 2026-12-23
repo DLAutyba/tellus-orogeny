@@ -9,7 +9,9 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * see {@link #at}. Humidity: wet and dry regions, wetter by the sea and on slopes that face the
  * wind, dry far inland and behind mountains (a rain shadow). One wind blows over a whole world.
  *
- * <p>Both change slowly, so they are worked out on a coarse grid and interpolated. A grid tile
+ * <p>Both change slowly, so they are worked out on a coarse grid and interpolated. The land that
+ * makes the weather is the average of a square 384 blocks wide around each grid point: a single
+ * peak or gorge that happens to lie right at the point decides nothing. A grid tile
  * depends only on the seed and its place, never on which chunk asked first.
  */
 final class Climate {
@@ -17,6 +19,8 @@ final class Climate {
     static final double LAPSE = 0.058;
 
     private static final int STEP = 256;
+    /** The land around a grid point is looked at in its middle and at four corners this far away: a square of 384 blocks. */
+    private static final int PART = STEP / 2;
     private static final int TILE = 16;
     /** Nodes upwind a mountain can keep the rain from: about 3500 blocks. */
     private static final int FETCH = 14;
@@ -92,12 +96,32 @@ final class Climate {
         int ni = n + (windI != 0 ? FETCH : 0), nj = n + (windJ != 0 ? FETCH : 0);
         float[] height = new float[ni * nj], inland = new float[ni * nj];
         TerrainEngine.Column c = new TerrainEngine.Column();
-        Lines.Near[] around = engine.around(i0 * (double) STEP, j0 * (double) STEP, Math.max(ni, nj) * (double) STEP);
+        // How high the land stands in the way of the wind: ridges count more than the valleys between.
+        float[] wall = new float[ni * nj];
+        Lines.Near[] around = engine.around(i0 * (double) STEP - PART, j0 * (double) STEP - PART, Math.max(ni, nj) * (double) STEP + PART);
+        // Two points per grid step, and one more on every side.
+        int pi = 2 * ni + 1, pj = 2 * nj + 1;
+        float[] ground = new float[pi * pj], away = new float[pi * pj];
+        for (int a = 0; a < pi; a++) {
+            for (int b = 0; b < pj; b++) {
+                if ((a + b & 1) != 0) continue; // the grid points and the middles between four of them
+                engine.rough(i0 * STEP + (a - 1) * PART, j0 * STEP + (b - 1) * PART, around, c);
+                ground[a * pj + b] = (float) Math.max(EngineSettings.SEA_LEVEL, c.height + 0.5 * c.hillSize);
+                away[a * pj + b] = (float) c.continent;
+            }
+        }
         for (int a = 0; a < ni; a++) {
             for (int b = 0; b < nj; b++) {
-                engine.rough((i0 + a) * STEP, (j0 + b) * STEP, around, c);
-                height[a * nj + b] = (float) Math.max(EngineSettings.SEA_LEVEL, c.height + 0.5 * c.hillSize);
-                inland[a * nj + b] = (float) c.continent;
+                double sum = 0, far = 0, top = 0;
+                for (int q = 0; q < 9; q += 2) {
+                    int at = (2 * a + q / 3) * pj + 2 * b + q % 3;
+                    sum += ground[at] / 5;
+                    far += away[at] / 5;
+                    top = Math.max(top, ground[at]);
+                }
+                height[a * nj + b] = (float) sum;
+                wall[a * nj + b] = (float) (0.5 * (sum + top));
+                inland[a * nj + b] = (float) far;
             }
         }
         float[] temperature = new float[n * n], humidity = new float[n * n];
@@ -112,8 +136,9 @@ final class Climate {
                 double shadow = 0, before = 0;
                 for (int s = 1; s <= FETCH; s++) {
                     double up = height[(ha - s * windI) * nj + hb - s * windJ];
+                    double over = wall[(ha - s * windI) * nj + hb - s * windJ];
                     // Mountains upwind catch the rain; the further behind them, the less it matters.
-                    shadow = Math.max(shadow, MathUtil.clamp((up - Math.max(here, 90) - 45) / 150, 0, 1) * (1 - (s - 1.0) / FETCH));
+                    shadow = Math.max(shadow, MathUtil.clamp((over - Math.max(here, 90) - 45) / 150, 0, 1) * (1 - (s - 1.0) / FETCH));
                     if (s <= 4) before += up / 4;
                 }
                 double windward = MathUtil.clamp((here - before) / 130, 0, 1);

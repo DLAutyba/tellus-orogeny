@@ -27,6 +27,6 @@ public record EngineSettings(
     public static final int SEA_LEVEL = 63;
 
     public static EngineSettings defaults() {
-        return new EngineSettings(12000, 0.5, 2300, 390, 220, 60, 90, 0.55);
+        return new EngineSettings(15000, 0.5, 2300, 390, 220, 60, 90, 0.55);
     }
 }
