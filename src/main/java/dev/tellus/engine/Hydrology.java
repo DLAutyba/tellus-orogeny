@@ -2370,13 +2370,13 @@ final class Hydrology {
      * everywhere looked like noise, and every bank the same.)
      */
     private double raggedAt(double x, double z) {
-        double v = bedNoise.sample(x / 47 - 71.3, z / 47 + 8.9) + 0.25 * bedNoise.sample(x / 15 + 14.6, z / 15 - 52.2);
+        double v = bedNoise.sample(x / 47 - 71.3, z / 47 + 8.9) + 0.12 * bedNoise.sample(x / 15 + 14.6, z / 15 - 52.2);
         return Math.signum(v) * MathUtil.smoothstep(0.26, 0.62, Math.abs(v));
     }
 
     /** The most that the edge of a river of this half width leaves its smooth line, in blocks. */
     private static double ragSize(double half) {
-        return Math.min(0.5 + 0.28 * half, 5);
+        return Math.min(0.46 + 0.26 * half, 4.6);
     }
 
     /** How far a point of land reaches into the water here, beyond its smooth edge. */
@@ -3756,7 +3756,7 @@ final class Hydrology {
                             + 0.6 * bend, -0.7, 0.7);
                     double rr = u < sk ? (u - sk) / (1 + sk) : (u - sk) / (1 - sk);
                     double riffle = 1 + 0.3 * bedNoise.sample(x / (3 * bw + 14) + 91.7, z / (3 * bw + 14) - 33.1);
-                    double grain = 0.55 * bedNoise.sample(x * 0.31 + 17.3, z * 0.31 - 5.1) * Math.min(1, bw / 6) * (1 - r * r);
+                    double grain = 0.3 * bedNoise.sample(x * 0.09 + 17.3, z * 0.09 - 5.1) * Math.min(1, bw / 6) * (1 - r * r);
                     // A channel running out into the sea gets shallower towards its end, so it
                     // merges into the sea floor instead of ending in a rounded pit.
                     // (Only offshore: on land the river keeps its depth to the coast.)
@@ -4003,7 +4003,9 @@ final class Hydrology {
                 double qx = p.x[k] + t * vx - x, qz = p.z[k] + t * vz - z;
                 double bend = MathUtil.clamp(MathUtil.lerp(t, p.k[k], p.k[k + 1]) * half * 3.2, -1, 1) * MathUtil.smoothstep(0.8, 2, half);
                 inside = -(vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
-                if (ground < level + 1 && inside > 0.2 && gap < Math.min(7, 1.5 + 0.55 * half) * Math.min(1, 1.5 * inside) * (1 + 0.9 * rough)) return Surface.BAR;
+                double wide = Math.min(7, 1.5 + 0.55 * half) * Math.min(1, 1.5 * inside) * (1 + 0.4 * rough);
+                // (Behind the bar in a big river, and further from the water, soil: the belts go outwards.)
+                if (ground < level + 1 && inside > 0.2 && gap < wide) return half < 7 && gap < 0.6 * wide ? Surface.BAR : Surface.VERGE;
             }
             // Where the current pushes against the bank it washes out the stones and bares the soil
             // of the slope above, a strip here and there.
@@ -4012,7 +4014,9 @@ final class Hydrology {
             if (half > 1.6 && up >= 1.2 && up < 7 && up > 0.34 * gap && p.steep < 0.7
                     && bedNoise.sample(x / 26 + 14.8, z / 26 + 83.5) + 0.3 * rough > 0.36 + 0.35 * Math.max(-0.6, Math.min(0.6, inside))) return Surface.SCAR;
             if (up >= 2 || gap > 8) continue;
-            if (gap < 1.5 + 1.6 * rough) return ground < level + 1 ? Surface.EDGE : Surface.HIGH_EDGE;
+            // Belts: the wet edge, a strip of bare soil behind it, then the ground of the country.
+            if (gap < 1.5 + 0.6 * rough) return ground < level + 1 ? Surface.EDGE : Surface.HIGH_EDGE;
+            if (half > 1.6 && gap < 3 + Math.min(2.5, 0.12 * half) + 1.6 * rough) return Surface.VERGE;
         }
         return 0;
     }
@@ -4559,13 +4563,14 @@ final class Hydrology {
         // bare at the water, a little higher behind; here and there the high water has cut a small
         // channel through behind it, by the bank.
         double in = turn > 0 ? -u : u, edge = 1.02 - 1.0 * Math.pow(size, 0.8)
-                + 0.13 * bedNoise.sample(x / (0.8 * bw + 6) - 17.1, z / (0.8 * bw + 6) + 40.9) + 0.05 * bedNoise.sample(x / 7 + 3.9, z / 7 - 25.2);
-        double on = MathUtil.smoothstep(edge - 0.16, edge + 0.1, in);
-        if (on == 0) return bk;
-        double top = bs + 0.45 + 1.1 * MathUtil.clamp((in - edge) / Math.max(0.3, 1 - edge), 0, 1) + 0.35 * bedNoise.sample(x / 13 - 60.3, z / 13 + 18.6);
+                + 0.13 * bedNoise.sample(x / (0.8 * bw + 6) - 17.1, z / (0.8 * bw + 6) + 40.9);
+        // From its water line it goes down under the water one block in three, and up to the bank one in five.
+        double up = (in - edge) * 0.5 * bw;
+        double top = Math.floor(bs + 1e-4) + 0.35 + (up > 0 ? Math.min(1.1, 0.2 * up * (1 + 0.6 * bedNoise.sample(x / 29 - 60.3, z / 29 + 18.6))) : 0.34 * up);
+        if (top <= bk) return bk;
         double chute = MathUtil.smoothstep(0.12, 0.3, bedNoise.sample(x / 120 + 71.4, z / 120 + 5.8)) * MathUtil.smoothstep(0.45, 0.7, size)
                 * MathUtil.smoothstep(0.17, 0.05, Math.abs(in - 0.8 - 0.06 * bedNoise.sample(x / 19 + 2.2, z / 19 - 9.6)));
-        return Math.max(bk, MathUtil.lerp(on, bk, top - 2.6 * chute));
+        return Math.max(bk, top - 2.6 * chute);
     }
 
     /** How far a river of width w may run in a hollow with sides of grass (see {@link #rounded}), 0..1: small and middle ones in green, gentle country. */

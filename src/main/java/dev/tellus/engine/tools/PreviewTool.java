@@ -71,7 +71,7 @@ public final class PreviewTool {
                 biomes.incrementAndGet(biome);
                 biomeRgb[i] = MapColors.biome(biome);
                 engine.plateInfo(x, z, col);
-                plateRgb[i] = plateColor(col);
+                plateRgb[i] = MapColors.plate(col, 40);
             }
         });
         long ms = (System.nanoTime() - t0) / 1_000_000;
@@ -158,34 +158,11 @@ public final class PreviewTool {
         System.out.println("written to " + dir.getAbsolutePath());
     }
 
-    /** (Needs plateInfo to have been called for the column.) */
-    private static int plateColor(TerrainEngine.Column c) {
-        long id = c.plateId;
-        int r = 90 + (int) ((id >>> 8) & 63), g = 90 + (int) ((id >>> 16) & 63), b = 90 + (int) ((id >>> 24) & 63);
-        if (c.continent < 0) {
-            r /= 2;
-            g /= 2;
-            b = Math.min(255, b + 60);
-        }
-        double u = Math.min(1, c.uplift);
-        r = (int) lerp(u, r, 230);
-        g = (int) lerp(u, g, 60);
-        b = (int) lerp(u, b, 40);
-        double rf = Math.min(1, c.rift);
-        g = (int) lerp(rf, g, 220);
-        if (c.boundaryDistance < 40) return rgb(255, 255, 255);
-        return rgb(r, g, b);
-    }
-
     private static int shadeRgb(int rgb, double k) {
         int r = (int) Math.min(255, ((rgb >> 16) & 255) * k);
         int g = (int) Math.min(255, ((rgb >> 8) & 255) * k);
         int b = (int) Math.min(255, (rgb & 255) * k);
         return rgb(r, g, b);
-    }
-
-    private static double lerp(double t, double a, double b) {
-        return a + (b - a) * t;
     }
 
     private static int rgb(double r, double g, double b) {

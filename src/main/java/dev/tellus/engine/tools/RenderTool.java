@@ -105,6 +105,7 @@ public final class RenderTool {
         byte[] kind = new byte[n * n];
         boolean[] beach = new boolean[n * n];
         biome = new byte[n * n];
+        byte[] country = new byte[n * n];
         IntStream.range(0, n).parallel().forEach(j -> {
             TerrainEngine.Column c = new TerrainEngine.Column();
             for (int i = 0; i < n; i++) {
@@ -115,6 +116,7 @@ public final class RenderTool {
                 kind[k] = Surface.kind(c);
                 beach[k] = Surface.isBeach(c);
                 biome[k] = (byte) e.biome(x0 + i, z0 + j, c);
+                country[k] = (byte) c.country;
             }
         });
         top = new int[n * n];
@@ -134,7 +136,7 @@ public final class RenderTool {
                     wtop[k] = fluid[k] = Math.max(water[k], top[k]);
                     continue;
                 }
-                Surface.decide(h, water, kind, beach, biome, k, n, x0 + i, z0 + j, r);
+                Surface.decide(h, water, kind, beach, country, k, n, x0 + i, z0 + j, r);
                 top[k] = ground[k] = r.top;
                 wtop[k] = Math.max(r.waterTop, r.top);
                 fluid[k] = Math.max(wtop[k], r.pour);

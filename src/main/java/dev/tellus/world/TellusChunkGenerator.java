@@ -17,6 +17,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.NoiseColumn;
@@ -25,12 +26,14 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
@@ -171,6 +174,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     /** By the biome's own settings; the values hold no reference to their keys. */
     private static final Map<BiomeGenerationSettings, BiomeGenerationSettings> FEATURES = Collections.synchronizedMap(new WeakHashMap<>());
+    /** Ores with {@link OreReach}, one and the same for all biomes: the game sorts features by what they equal. */
+    private static final Map<PlacedFeature, Holder<PlacedFeature>> ORES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Set<ResourceKey<PlacedFeature>> LEFT_OUT = Set.of(MiscOverworldPlacements.DISK_SAND,
             MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL, MiscOverworldPlacements.SPRING_WATER,
             MiscOverworldPlacements.SPRING_LAVA, MiscOverworldPlacements.SPRING_LAVA_FROZEN);
@@ -183,13 +188,15 @@ public final class TellusChunkGenerator extends ChunkGenerator {
      */
     private static BiomeGenerationSettings features(Holder<Biome> biome) {
         BiomeGenerationSettings own = biome.value().getGenerationSettings();
-        if (biome.is(BiomeTags.IS_OCEAN)) return own;
+        boolean ocean = biome.is(BiomeTags.IS_OCEAN);
         return FEATURES.computeIfAbsent(own, all -> {
             BiomeGenerationSettings.PlainBuilder b = new BiomeGenerationSettings.PlainBuilder();
             for (GenerationStep.Carving step : all.getCarvingStages()) all.getCarvers(step).forEach(c -> b.addCarver(step, c));
             for (int step = 0; step < all.features().size(); step++) {
                 for (Holder<PlacedFeature> f : all.features().get(step)) {
-                    if (f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) b.addFeature(step, f);
+                    if (ocean || f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) {
+                        b.addFeature(step, OreReach.isOre(f.value()) ? ORES.computeIfAbsent(f.value(), OreReach::on) : f);
+                    }
                 }
             }
             return b.build();
@@ -206,7 +213,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState random, StructureManager structures, ChunkAccess chunk) {
         // Like vanilla: fill on the background pool (all cores) and hold the section locks meanwhile.
         return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("tellus_fill", () -> {
-            LevelChunkSection[] sections = chunk.getSections();
+            // (A copy: doFill puts whole sections of stone in place of the empty ones locked here.)
+            LevelChunkSection[] sections = chunk.getSections().clone();
             for (LevelChunkSection section : sections) section.acquire();
             try {
                 return doFill(random, structures, chunk);
@@ -236,7 +244,10 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 water[k] = col.waterTop;
                 kind[k] = Surface.kind(col);
                 beach[k] = Surface.isBeach(col);
-                if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) biome[k] = (byte) engine.biome(bx + dx, bz + dz, col);
+                if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
+                    engine.biome(bx + dx, bz + dz, col);
+                    biome[k] = (byte) col.country;
+                }
             }
         }
         engine.sample(bx + 8, bz + 8, col);
@@ -249,27 +260,37 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         int minY = chunk.getMinBuildHeight();
         int sea = EngineSettings.SEA_LEVEL;
         BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
-        Surface.Result res = new Surface.Result();
+        Surface.Result[] columns = new Surface.Result[256];
+        int lowest = Integer.MAX_VALUE;
+        for (int lz = 0; lz < 16; lz++) {
+            for (int lx = 0; lx < 16; lx++) {
+                Surface.Result res = columns[lz * 16 + lx] = new Surface.Result();
+                Surface.decide(h, water, kind, beach, biome, (lz + 1) * 18 + lx + 1, 18, bx + lx, bz + lz, res);
+                lowest = Math.min(lowest, res.top);
+            }
+        }
+        int filled = fillStone(chunk, lowest);
 
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
-                int k = (lz + 1) * 18 + lx + 1;
-                Surface.decide(h, water, kind, beach, biome, k, 18, bx + lx, bz + lz, res);
+                Surface.Result res = columns[lz * 16 + lx];
                 int top = res.top, waterTop = res.waterTop, pour = res.pour;
                 long rnd = res.rnd;
                 BlockState topBlock = BLOCKS[res.topBlock];
 
                 int bedrockTop = minY + (int) ((rnd >>> 8) % 4);
-                for (int y = minY; y <= top; y++) {
-                    BlockState state;
-                    if (y <= bedrockTop) state = BEDROCK;
-                    else if (y == top) state = topBlock;
-                    else if (y < top - Surface.MAX_LAYERS) state = y < 0 ? DEEPSLATE : STONE;
+                for (int y = minY; y <= Math.min(bedrockTop, top); y++) setBlock(chunk, lx, y, lz, BEDROCK);
+                // Plain stone is there already up to filled: only what differs from it is set.
+                int layers = top - res.layers();
+                for (int y = Math.max(bedrockTop + 1, Math.min(filled, layers + 1)); y <= top; y++) {
+                    BlockState plain = y < 0 ? DEEPSLATE : STONE, state;
+                    if (y == top) state = topBlock;
+                    else if (y <= layers) state = plain;
                     else {
                         int m = Surface.below(res, bx + lx, bz + lz, y);
-                        state = m == Surface.STONE && y < 0 ? DEEPSLATE : BLOCKS[m];
+                        state = m == Surface.STONE ? plain : BLOCKS[m];
                     }
-                    setBlock(chunk, lx, y, lz, state);
+                    if (y >= filled || state != plain) setBlock(chunk, lx, y, lz, state);
                 }
                 if (cut != null && waterTop <= top) {
                     for (Grotto g : grottoes) {
@@ -313,6 +334,24 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             }
         }
         return chunk;
+    }
+
+    /**
+     * Puts ready sections of plain stone wherever the whole section is under the ground (lowest: the
+     * lowest top of the chunk); block by block this took a fifth of all the time. Returns the height
+     * up to which (not including it) the chunk is filled.
+     */
+    private static int fillStone(ChunkAccess chunk, int lowest) {
+        LevelChunkSection[] sections = chunk.getSections();
+        int y = chunk.getMinBuildHeight();
+        for (int i = 0; i < sections.length && y + 15 <= lowest; i++, y += 16) {
+            // (With room for more kinds of blocks, 4 bits each: or the first ore would rebuild the section,
+            // and ores are placed one chunk after another.)
+            sections[i] = new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, PalettedContainer.Strategy.SECTION_STATES,
+                    PalettedContainer.Strategy.SECTION_STATES.getConfiguration(Block.BLOCK_STATE_REGISTRY, 4),
+                    new SimpleBitStorage(4, 4096), List.of(y < 0 ? DEEPSLATE : STONE)), sections[i].getBiomes());
+        }
+        return y;
     }
 
     private static void setBlock(ChunkAccess chunk, int lx, int y, int lz, BlockState state) {

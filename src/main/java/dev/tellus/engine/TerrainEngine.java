@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 24;
+    public static final int ALGORITHM_VERSION = 25;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -39,6 +39,8 @@ public final class TerrainEngine {
         public boolean damp;
         /** Fast water above and below a waterfall, and the ground right by it: never frozen. */
         public boolean rush;
+        /** The biome, but for rivers and lakes the one of the land around them (filled in with the biome). */
+        public int country;
         /** The kind of ground by a river or in a dry bed ({@link Surface#BAR} and others), or 0. */
         public byte bank;
         /** The fine-detail part of the height (bumps of a few blocks). */
@@ -138,7 +140,10 @@ public final class TerrainEngine {
     /** The biome ({@link Biomes} number) of a column just sampled into {@code c}; fills in its climate. */
     public int biome(int x, int z, Column c) {
         climate.sample(x, z, c);
-        return Biomes.pick(climate, c, x, z);
+        c.country = -1;
+        int b = Biomes.pick(climate, c, x, z);
+        if (c.country < 0) c.country = b;
+        return b;
     }
 
     /** Temperature at the ground of a column whose climate is filled in. */

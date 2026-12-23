@@ -83,4 +83,26 @@ public final class MapColors {
     private static int rgb(double r, double g, double b) {
         return ((int) r << 16) | ((int) g << 8) | (int) b;
     }
+
+    /**
+     * Plates: each in a colour of its own (bluer under the sea), white borders of this half width in
+     * blocks; red where they push up mountains, green where they pull apart. (Needs plateInfo to
+     * have been called for the column.)
+     */
+    public static int plate(dev.tellus.engine.TerrainEngine.Column c, double border) {
+        if (c.boundaryDistance < border) return 0xFFFFFF;
+        long id = c.plateId;
+        double r = 90 + ((id >>> 8) & 63), g = 90 + ((id >>> 16) & 63), b = 90 + ((id >>> 24) & 63);
+        if (c.continent < 0) {
+            r /= 2;
+            g /= 2;
+            b = Math.min(255, b + 60);
+        }
+        double up = Math.max(0, Math.min(1, c.uplift)), rift = Math.max(0, Math.min(1, c.rift));
+        r += (230 - r) * up;
+        g += (60 - g) * up;
+        b += (40 - b) * up;
+        g += (220 - g) * rift;
+        return (int) r << 16 | (int) g << 8 | (int) b;
+    }
 }

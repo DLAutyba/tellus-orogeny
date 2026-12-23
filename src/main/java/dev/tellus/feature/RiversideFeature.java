@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
@@ -220,7 +221,10 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         if (rnd.nextInt(3) == 0 && level.isEmptyBlock(root.above())) level.setBlock(root.above(), state, 2);
     }
 
-    /** A fallen trunk: lying on the bank, or from the bank into the water, half sunk in it. */
+    /**
+     * A fallen trunk: lying on the bank, or in the shallows by it, half sunk. It rests on the ground
+     * with both ends and all but one block of its length, and not where it would roll away.
+     */
     private static boolean trunk(WorldGenLevel level, RandomSource rnd, int x0, int z0, int k, int[] ground, int[] water, Block log, boolean moss) {
         BlockPos start = new BlockPos(x0 + k % SIZE, ground[k], z0 + k / SIZE);
         Direction dir = Direction.Plane.HORIZONTAL.getRandomDirection(rnd);
@@ -232,7 +236,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 sunk = true;
             }
         }
-        int length = 3 + rnd.nextInt(4), held = 0, y = sunk ? start.getY() - 1 : start.getY();
+        int length = 3 + rnd.nextInt(4), y = sunk ? start.getY() - 1 : start.getY();
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         // (A trunk in the water starts beside the bank; it needs open water ahead, not the other bank.)
         for (int n = sunk ? 1 : 0; n < length; n++) {
@@ -241,9 +245,23 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 length = n;
                 break;
             }
-            if (!level.isEmptyBlock(p.below())) held++;
         }
-        if (length < 3 || !sunk && held * 5 < length * 4) return false;
+        // (Shorter, if the far end hangs over a hollow.)
+        int from = sunk ? 1 : 0;
+        while (length - from >= 3 && !firm(level, p.set(start.getX() + (length - 1) * dir.getStepX(), y - 1, start.getZ() + (length - 1) * dir.getStepZ()))) length--;
+        if (length - from < 3) return false;
+        int hanging = 0, left = 0, right = 0;
+        Direction side = dir.getClockWise();
+        for (int n = from; n < length; n++) {
+            int x = start.getX() + n * dir.getStepX(), z = start.getZ() + n * dir.getStepZ();
+            if (!firm(level, p.set(x, y - 1, z))) {
+                if (n == from || ++hanging > 1) return false;
+            }
+            if (!firm(level, p.set(x + side.getStepX(), y - 1, z + side.getStepZ()))) left++;
+            if (!firm(level, p.set(x - side.getStepX(), y - 1, z - side.getStepZ()))) right++;
+        }
+        // On a slope along its side it would not stay.
+        if (2 * Math.max(left, right) > length - from) return false;
         BlockState state = log.defaultBlockState().setValue(RotatedPillarBlock.AXIS, dir.getAxis());
         for (int n = sunk ? 1 : 0; n < length; n++) {
             p.set(start.getX() + n * dir.getStepX(), y, start.getZ() + n * dir.getStepZ());
@@ -253,6 +271,12 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
             if (moss && level.isEmptyBlock(up) && rnd.nextInt(4) == 0) level.setBlock(up, Blocks.MOSS_CARPET.defaultBlockState(), 2);
         }
         return true;
+    }
+
+    /** Ground that carries a trunk: no plant, leaves or water. */
+    private static boolean firm(WorldGenLevel level, BlockPos p) {
+        BlockState s = level.getBlockState(p);
+        return s.blocksMotion() && !s.is(BlockTags.LEAVES);
     }
 
     /** Air, or a plant that a stone or a trunk may lie on. */

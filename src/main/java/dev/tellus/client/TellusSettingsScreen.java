@@ -57,6 +57,8 @@ public final class TellusSettingsScreen extends Screen {
     private static final List<Integer> PREGEN = List.of(0, 16, 32, 48, 64, 96, 128);
 
     private static final int MAP = 192;
+    /** The map does not leave the world. */
+    private static final double MAP_EDGE = 29_000_000;
     private static final ResourceLocation MAP_TEXTURE = Tellus.id("settings_map");
 
     private final CreateWorldScreen parent;
@@ -72,7 +74,20 @@ public final class TellusSettingsScreen extends Screen {
     private long redrawAt;
     private CompletableFuture<int[]> drawing;
     private int drawingFor;
-    private double area;
+
+    /** What the map shows: its centre, how many blocks it is wide, and land or plates. */
+    private record View(double x, double z, double area, int kind) {}
+
+    private static final String[] KINDS = {"land", "plates"};
+    /** How far the wheel can zoom, against the whole view. */
+    private static final double CLOSEST = 1 / 16.0, FARTHEST = 4;
+    private double centreX, centreZ, zoom = 1;
+    private int kind;
+    private boolean panning;
+    /** What is being drawn now, and what the picture on the screen shows. */
+    private View drawingView, shownView;
+    /** Kept while the numbers stay the same: moving the map is much faster then. */
+    private TerrainEngine engine;
 
     private CycleButton<Integer> presetButton;
 
@@ -125,6 +140,16 @@ public final class TellusSettingsScreen extends Screen {
                     changed(0);
                     rebuildWidgets();
                 }));
+        CycleButton<Integer> kinds = addRenderableWidget(CycleButton.<Integer>builder(
+                        i -> Component.translatable("tellus_orogeny.settings.map." + KINDS[i]))
+                .withValues(IntStream.range(0, KINDS.length).boxed().toList())
+                .withInitialValue(kind)
+                .displayOnlyValue()
+                .create(20 + size - 62, 30, 60, 16, Component.translatable("tellus_orogeny.settings.map.kind"), (b, i) -> {
+                    kind = i;
+                    changed(0);
+                }));
+        kinds.setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.map.tooltip")));
         y += step;
         for (int i = 0; i < PARAMS.length; i++, y += step) addRenderableWidget(new ParamSlider(x, y, w, i));
         CycleButton<Integer> pre = addRenderableWidget(CycleButton.<Integer>builder(
@@ -179,23 +204,68 @@ public final class TellusSettingsScreen extends Screen {
                 }
                 map.upload();
                 shown = drawingFor;
+                shownView = drawingView;
             }
             drawing = null;
         }
         if (drawing == null && shown != wanted && Util.getMillis() >= redrawAt) {
             EngineSettings s = settings();
             drawingFor = wanted;
-            // Enough to see several continents: at least 40,000 blocks, more for big plates.
-            area = Math.max(40_000, 3.5 * s.plateSize());
-            double a = area;
-            drawing = CompletableFuture.supplyAsync(() -> draw(engineSeed, s, a), Util.backgroundExecutor());
+            if (engine == null || !engine.settings().equals(s)) engine = new TerrainEngine(engineSeed, s);
+            TerrainEngine e = engine;
+            View v = drawingView = new View(centreX, centreZ, area(), kind);
+            drawing = CompletableFuture.supplyAsync(() -> draw(e, v), Util.backgroundExecutor());
         }
     }
 
-    /** The relief map around (0, 0): sea and land, shaded, MAP x MAP pixels. */
-    private static int[] draw(long seed, EngineSettings s, double area) {
-        TerrainEngine engine = new TerrainEngine(seed, s);
-        double step = area / MAP, x0 = -area / 2, z0 = -area / 2;
+    /** Width of the map in blocks. Unzoomed enough to see several continents: at least 40,000, more for big plates. */
+    private double area() {
+        return zoom * Math.max(40_000, 3.5 * settings().plateSize());
+    }
+
+    private boolean onMap(double mouseX, double mouseY) {
+        int size = mapSize();
+        return mouseX >= 20 && mouseY >= 28 && mouseX < 20 + size && mouseY < 28 + size;
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (super.mouseClicked(mouseX, mouseY, button)) return true;
+        panning = button == 0 && onMap(mouseX, mouseY);
+        return panning;
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        panning = false;
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (!panning) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        centreX = Mth.clamp(centreX - dragX / mapSize() * area(), -MAP_EDGE, MAP_EDGE);
+        centreZ = Mth.clamp(centreZ - dragY / mapSize() * area(), -MAP_EDGE, MAP_EDGE);
+        changed(120);
+        return true;
+    }
+
+    /** The wheel zooms, and the place under the mouse stays where it is. */
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY == 0 || !onMap(mouseX, mouseY)) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        double u = (mouseX - 20) / mapSize() - 0.5, v = (mouseY - 28) / mapSize() - 0.5, before = area();
+        zoom = Mth.clamp(zoom * Math.pow(0.8, scrollY), CLOSEST, FARTHEST);
+        centreX = Mth.clamp(centreX + u * (before - area()), -MAP_EDGE, MAP_EDGE);
+        centreZ = Mth.clamp(centreZ + v * (before - area()), -MAP_EDGE, MAP_EDGE);
+        changed(200);
+        return true;
+    }
+
+    /** The map: sea and land with their biomes, or the plates; shaded, MAP x MAP pixels. */
+    private static int[] draw(TerrainEngine engine, View view) {
+        double step = view.area / MAP, x0 = view.x - view.area / 2, z0 = view.z - view.area / 2;
+        boolean plates = view.kind == 1;
         double[] h = new double[MAP * MAP];
         int[] biome = new int[MAP * MAP];
         IntStream.range(0, MAP).parallel().forEach(py -> {
@@ -204,7 +274,8 @@ public final class TellusSettingsScreen extends Screen {
                 int x = (int) (x0 + px * step), z = (int) (z0 + py * step);
                 engine.sampleMap(x, z, c);
                 h[py * MAP + px] = c.height;
-                biome[py * MAP + px] = engine.biome(x, z, c);
+                if (plates) engine.plateInfo(x, z, c);
+                biome[py * MAP + px] = plates ? MapColors.plate(c, Math.max(40, 0.7 * step)) : engine.biome(x, z, c);
             }
         });
         int[] out = new int[MAP * MAP];
@@ -213,26 +284,39 @@ public final class TellusSettingsScreen extends Screen {
                 double v = h[py * MAP + px];
                 double hx = h[py * MAP + Math.min(MAP - 1, px + 1)] - h[py * MAP + Math.max(0, px - 1)];
                 double hz = h[Math.min(MAP - 1, py + 1) * MAP + px] - h[Math.max(0, py - 1) * MAP + px];
-                out[py * MAP + px] = v < EngineSettings.SEA_LEVEL ? MapColors.height(v)
+                out[py * MAP + px] = plates ? MapColors.shade(biome[py * MAP + px], 0.6 + 0.4 * MapColors.light(hx, hz, step)) : v < EngineSettings.SEA_LEVEL ? MapColors.height(v)
                         : MapColors.shade(MapColors.biome(biome[py * MAP + px]), MapColors.light(hx, hz, step));
             }
         }
         return out;
     }
 
+    /** The map lies under the buttons, one of which stands on it. */
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(g, mouseX, mouseY, partialTick);
         g.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
         int size = mapSize(), x = 20, y = 28;
         g.fill(x - 1, y - 1, x + size + 1, y + size + 1, 0xFF000000);
-        if (shown >= 0) {
-            g.blit(MAP_TEXTURE, x, y, size, size, 0, 0, MAP, MAP, MAP, MAP);
-            // Spawn is searched for from the centre outwards.
-            g.fill(x + size / 2 - 1, y + size / 2 - 1, x + size / 2 + 2, y + size / 2 + 2, 0xFFFF3030);
+        double area = area(), scale = size / area;
+        g.enableScissor(x, y, x + size, y + size);
+        if (shownView != null) {
+            // Until the new map is ready the old one moves and stretches with the mouse.
+            int wide = (int) Math.round(shownView.area * scale);
+            int mx = (int) Math.round(x + size / 2.0 + (shownView.x - centreX) * scale - wide / 2.0);
+            int my = (int) Math.round(y + size / 2.0 + (shownView.z - centreZ) * scale - wide / 2.0);
+            g.blit(MAP_TEXTURE, mx, my, wide, wide, 0, 0, MAP, MAP, MAP, MAP);
+            // Spawn is searched for from the middle of the world outwards.
+            int sx = (int) Math.round(x + size / 2.0 - centreX * scale), sy = (int) Math.round(y + size / 2.0 - centreZ * scale);
+            g.fill(sx - 1, sy - 1, sx + 2, sy + 2, 0xFFFF3030);
         }
+        if (onMap(mouseX, mouseY)) {
+            long wx = Math.round(centreX + (mouseX - x - size / 2.0) / scale), wz = Math.round(centreZ + (mouseY - y - size / 2.0) / scale);
+            g.drawString(font, wx + " " + wz, x + 4, y + size - 12, 0xFFFFFF);
+        }
+        g.disableScissor();
         if (shown != wanted) g.drawString(font, Component.translatable("tellus_orogeny.settings.map.loading"), x + 4, y + 4, 0xFFFFFF);
-        int km = (int) Math.round(area / 1000);
+        String km = area < 10_000 ? String.format(java.util.Locale.ROOT, "%.1f", area / 1000) : Long.toString(Math.round(area / 1000));
         g.drawString(font, Component.translatable("tellus_orogeny.settings.map", worldSeed, km, km), x, y + size + 5, 0xA0A0A0);
     }
 

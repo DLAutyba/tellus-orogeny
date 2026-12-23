@@ -64,14 +64,14 @@ public final class Biomes {
             // Fish live here, and nothing is built on it. Frozen exactly where the land around it
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.
             y = Math.max(y, c.waterTop);
-            int land = land(climate, c, x, z, t0, Climate.at(t0, y), h, y);
+            int land = c.country = land(climate, c, x, z, t0, Climate.at(t0, y), h, y);
             if (snowy(land)) return c.rush ? RIVER : FROZEN_RIVER;
             return !river && (land == SWAMP || land == MANGROVE) ? land : RIVER;
         }
         // (By a waterfall the water is too fast for ice, and its spray melts the snow.)
-        if (c.rush && y >= sea - 1 && snowy(land(climate, c, x, z, t0, t, h, y))) return RIVER;
+        if (c.rush && y >= sea - 1 && snowy(c.country = land(climate, c, x, z, t0, t, h, y))) return RIVER;
         // (Low ground far from the coast is a pond, not a piece of ocean.)
-        if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(land(climate, c, x, z, t0, Climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
+        if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(c.country = land(climate, c, x, z, t0, Climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
         if (!c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
         if (Surface.isBeach(c)) {
             // (Snow lies on the beach exactly where it lies on the land behind it.)
