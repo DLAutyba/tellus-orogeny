@@ -105,7 +105,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             Blocks.TERRACOTTA.defaultBlockState(), Blocks.ORANGE_TERRACOTTA.defaultBlockState(),
             Blocks.YELLOW_TERRACOTTA.defaultBlockState(), Blocks.WHITE_TERRACOTTA.defaultBlockState(),
             Blocks.LIGHT_GRAY_TERRACOTTA.defaultBlockState(), Blocks.RED_TERRACOTTA.defaultBlockState(),
-            Blocks.BROWN_TERRACOTTA.defaultBlockState(), Blocks.MOSS_BLOCK.defaultBlockState()};
+            Blocks.BROWN_TERRACOTTA.defaultBlockState(), Blocks.MOSS_BLOCK.defaultBlockState(),
+            Blocks.ROOTED_DIRT.defaultBlockState(), Blocks.PACKED_MUD.defaultBlockState()};
 
     private final EngineSettings settings;
     private final int algorithmVersion;

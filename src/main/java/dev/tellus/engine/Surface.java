@@ -15,14 +15,15 @@ public final class Surface {
             MOSSY = 8, COARSE = 9, COBBLE = 10, SANDSTONE = 11, RED_SAND = 12, PODZOL = 13, PACKED_ICE = 14,
             ANDESITE = 15, GRANITE = 16, DIORITE = 17, CALCITE = 18, TUFF = 19, TERRACOTTA = 20,
             ORANGE_TERRACOTTA = 21, YELLOW_TERRACOTTA = 22, WHITE_TERRACOTTA = 23, GRAY_TERRACOTTA = 24,
-            RED_TERRACOTTA = 25, BROWN_TERRACOTTA = 26, MOSS = 27;
+            RED_TERRACOTTA = 25, BROWN_TERRACOTTA = 26, MOSS = 27, ROOTED = 28, PACKED_MUD = 29;
     // What lies under the filler, down to strataDepth.
     private static final int PLAIN = 0, BANDS = 1, ROCK = 2, SAND_ROCK = 3;
     // Water plants on beds.
     public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2, LILY_PAD = 3;
 
     // Kinds of water a column belongs to.
-    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10;
+    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -31,8 +32,8 @@ public final class Surface {
     static final double BROOK_WIDTH = 2.9;
 
     public static byte kind(TerrainEngine.Column c) {
-        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
-                : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.damp ? DAMP : LAND;
+        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? c.bank != 0 ? c.bank : DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
+                : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 ? c.bank : c.damp ? DAMP : LAND;
     }
 
     /** Beaches lie within about this much continent value of the coast (0.01 is ~13 blocks). */
@@ -62,7 +63,7 @@ public final class Surface {
     }
 
     /** Smooth value noise in 0..1 with features about one unit across. */
-    static double blob(long salt, double x, double z) {
+    public static double blob(long salt, double x, double z) {
         int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
         double fx = x - ix, fz = z - iz;
         fx = fx * fx * (3 - 2 * fx);
@@ -140,7 +141,7 @@ public final class Surface {
         }
         // A dry corner one or two blocks below the water next to it is raised to the water line,
         // so a stream turning on a slope does not spill over its bank.
-        if (!wet && nextWet > top && nextWet - top <= 2 && (kind[k] == LAND || kind[k] == DAMP || kind[k] == DRY_BED || kind[k] == SHORE || kind[k] == SALT) && top >= sea) top = nextWet;
+        if (!wet && nextWet > top && nextWet - top <= 2 && (kind[k] == LAND || kind[k] >= DRY_BED) && top >= sea) top = nextWet;
         // By the lip of a fall a column at the side can end up on the fall face, below the river
         // above it: it becomes rock at the water line, the side of the lip.
         boolean lipRock = false;
@@ -151,13 +152,30 @@ public final class Surface {
         }
 
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
-        int b = biome[k], soaked = kind[k] == DAMP && !wet && slope < 1.3 ? dampSoil(b, patches(0x5ED9L, x, z), stretch) : -1;
+        int b = biome[k], soaked = wet || slope > 1.6 ? -1 : kind[k] == BAR ? barSoil(b, v, stretch)
+                : kind[k] == EDGE || kind[k] == HIGH_EDGE ? edgeSoil(b, v, stretch, top >= sea + 100, kind[k] == HIGH_EDGE) : kind[k] == DAMP && slope < 1.3 ? dampSoil(b, patches(0x5ED9L, x, z), stretch) : -1;
+        boolean dryBed = kind[k] == DRY_BED || kind[k] == DRY_SIDE || kind[k] == DRY_BIG;
+        int dry = -1;
+        if (dryBed && !wet) {
+            dry = dryBed(b, kind[k], x, z, v, stretch, rnd, top >= sea + 70);
+            // A puddle left in the bed of a big river, where the ground around holds it.
+            if (dry == MUD) {
+                if (kind[k] == DRY_BIG && h[k + 1] >= top && h[k - 1] >= top && h[k + stride] >= top && h[k - stride] >= top) {
+                    waterTop = top--;
+                    wet = true;
+                } else {
+                    dry = PACKED_MUD;
+                }
+            }
+        }
         r.strata = PLAIN;
         r.strataDepth = 0;
         if (wet) {
             int depth = waterTop - top;
             if (top < sea - 18) {
                 topBlock = GRAVEL;
+            } else if (dryBed) {
+                topBlock = MUD;
             } else if (kind[k] == LAKE) {
                 // Lake floors: sand and gravel by the shore, then clay, gravel, mud and sand.
                 // (Mountain lakes have a stony edge.)
@@ -196,13 +214,10 @@ public final class Surface {
             // A bar in the river, just above the water: sand and gravel, no grass.
             topBlock = kind[k] == RIVER ? (v > 0.6 ? GRAVEL : SAND) : GRAVEL;
             filler = topBlock;
-        } else if (kind[k] == DRY_BED) {
-            // The bed of a stream that only runs after rain: sand, gravel and stones.
-            boolean red = b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS;
-            boolean sandy = sandy(b) || b == Biomes.SAVANNA || b == Biomes.SAVANNA_PLATEAU;
-            topBlock = (rnd >>> 20) % 1000 < 25 ? COBBLE : v < (sandy ? 0.24 : 0.2) ? (red ? RED_SAND : SAND)
-                    : !sandy && stretch > 0.62 && v > 0.45 ? COARSE : GRAVEL;
-            filler = topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
+        } else if (dry >= 0) {
+            // The bed of a stream that only runs after rain.
+            topBlock = dry;
+            filler = dry == COBBLE || dry == COARSE || dry == PACKED_MUD || dry == ANDESITE ? GRAVEL : dry == GRASS ? DIRT : dry;
         } else if (kind[k] == SALT && slope < 1.1) {
             // The bed of a lake that dried up, or the edge of one without a way out: one white crust
             // of salt. Sand blows over it in drifts and bare clay shows, each in places of its own
@@ -230,17 +245,20 @@ public final class Surface {
             fillerDepth = 0;
         } else if (soaked >= 0) {
             topBlock = soaked;
-            filler = soaked == CLAY ? CLAY : DIRT;
-        } else if (nearKind != LAND && top <= nextWet && !sandy(b) && b != Biomes.SWAMP && b != Biomes.MANGROVE
+            filler = soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
+        } else if (nearKind != LAND && kind[k] != EDGE && kind[k] != HIGH_EDGE && kind[k] != BAR && top <= nextWet && !sandy(b) && b != Biomes.SWAMP && b != Biomes.MANGROVE
                 && v > (brook ? 0.68 : nearKind == STREAM ? 0.5 : 0.4)) {
             // Bare places on the banks, level with the water (a strip of gravel on top of a bank
             // looked like a kerb), one material per stretch: sand by lakes and big rivers,
             // gravel or bare soil by streams. A brook has grass right up to the water, almost
             // everywhere. (Desert banks are the sand that is there anyway.)
-            topBlock = !brook && nearKind != STREAM ? SAND : stretch < 0.42 ? COARSE : GRAVEL;
+            // (Around lakes it changes along the shore: sand, pebbles, bare soil.)
+            topBlock = nearKind == LAKE ? (stretch < 0.36 ? COARSE : stretch < 0.56 ? GRAVEL : SAND) : !brook && nearKind != STREAM ? SAND : stretch < 0.42 ? COARSE : GRAVEL;
             filler = topBlock == COARSE ? DIRT : topBlock;
         } else {
             topBlock = ground(b, slope, v, x, z, top, r);
+            // (The bank of a river in the desert is the sand it cut into, not a kerb of sandstone.)
+            if (topBlock == SANDSTONE && nearKind != LAND && top <= nextWet + 3) topBlock = v < 0.62 ? SAND : v < 0.8 ? PACKED_MUD : COARSE;
             filler = topBlock == GRASS || topBlock == PODZOL || topBlock == COARSE ? DIRT : topBlock;
             if (r.strata == ROCK || r.strata == BANDS && topBlock != RED_SAND && filler != DIRT) fillerDepth = 0;
         }
@@ -278,8 +296,85 @@ public final class Surface {
     }
 
     /**
-     * What shows here and there in the damp soil by the water, by how wet the country is: mud and
-     * moss in forests, mud and clay in open grassland; -1 where the ground stays as it is.
+     * What a river leaves on the inside of its bends: pebbles, sand or silt, by the country it comes
+     * through; -1 where grass has grown over it.
+     */
+    private static int barSoil(int b, double v, double stretch) {
+        if (v > 0.8) return -1;
+        return switch (b) {
+            case Biomes.DESERT -> v < 0.58 ? SAND : GRAVEL;
+            case Biomes.BADLANDS, Biomes.WOODED_BADLANDS -> v < 0.58 ? RED_SAND : GRAVEL;
+            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA -> v < 0.56 ? SAND : COARSE;
+            case Biomes.SWAMP, Biomes.MANGROVE, Biomes.DARK_FOREST, Biomes.JUNGLE, Biomes.SPARSE_JUNGLE, Biomes.BAMBOO ->
+                    stretch < 0.68 ? (v < 0.6 ? MUD : CLAY) : v < 0.5 ? SAND : MUD;
+            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.FOREST, Biomes.FLOWER_FOREST, Biomes.BIRCH_FOREST, Biomes.OLD_BIRCH, Biomes.CHERRY ->
+                    stretch < 0.5 ? (v < 0.56 ? SAND : GRAVEL) : v < 0.6 ? GRAVEL : SAND;
+            default -> v < 0.62 ? GRAVEL : v < 0.7 ? COBBLE : COARSE;
+        };
+    }
+
+    /**
+     * The ground right at the edge of a river, one kind of place after another along it: grass down
+     * to the water, bare soil with roots, moss, mud, pebbles, by biome. -1 where it is the ground
+     * of the biome. A bank that stands above the water is too dry for mud and clay: bare soil shows.
+     */
+    private static int edgeSoil(int b, double v, double stretch, boolean high, boolean above) {
+        int soil = edgeSoil(b, v, stretch, high);
+        return !above || soil != MUD && soil != CLAY ? soil : v < 0.3 ? ROOTED : v < 0.55 ? COARSE : -1;
+    }
+
+    private static int edgeSoil(int b, double v, double stretch, boolean high) {
+        if (v > 0.74) return -1;
+        boolean one = v < 0.5;
+        if (high && !sandy(b)) return stretch < 0.35 ? -1 : stretch < 0.7 ? (one ? GRAVEL : COBBLE) : one ? MOSSY : GRAVEL;
+        return switch (b) {
+            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS ->
+                    stretch < 0.5 ? -1 : stretch < 0.64 ? (one ? MUD : ROOTED) : stretch < 0.8 ? (one ? COARSE : GRAVEL) : one ? CLAY : SAND;
+            case Biomes.FOREST, Biomes.FLOWER_FOREST, Biomes.BIRCH_FOREST, Biomes.OLD_BIRCH, Biomes.CHERRY ->
+                    stretch < 0.36 ? -1 : stretch < 0.52 ? (one ? ROOTED : MUD) : stretch < 0.68 ? (one ? MOSS : COARSE) : one ? GRAVEL : SAND;
+            case Biomes.TAIGA, Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.MONTANE_FOREST ->
+                    stretch < 0.36 ? (one ? PODZOL : -1) : stretch < 0.6 ? (one ? MOSS : COARSE) : stretch < 0.72 ? ROOTED : one ? GRAVEL : MOSSY;
+            case Biomes.SWAMP, Biomes.MANGROVE, Biomes.DARK_FOREST, Biomes.JUNGLE, Biomes.SPARSE_JUNGLE, Biomes.BAMBOO ->
+                    stretch < 0.3 ? -1 : stretch < 0.62 ? (one ? MUD : ROOTED) : stretch < 0.8 ? MOSS : one ? CLAY : MUD;
+            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA ->
+                    stretch < 0.42 ? -1 : stretch < 0.68 ? (one ? COARSE : PACKED_MUD) : one ? SAND : CLAY;
+            // (The only green in a desert is a strip by the water.)
+            case Biomes.DESERT -> stretch < 0.5 ? GRASS : stretch < 0.7 ? -1 : one ? CLAY : PACKED_MUD;
+            case Biomes.BADLANDS, Biomes.WOODED_BADLANDS -> stretch < 0.55 ? -1 : one ? COARSE : CLAY;
+            case Biomes.ALPINE_MEADOW -> stretch < 0.45 ? -1 : one ? GRAVEL : COARSE;
+            default -> stretch < 0.6 ? -1 : one ? GRAVEL : -1;
+        };
+    }
+
+    /**
+     * The bed of a river that dried up, by how long ago (one age for a whole river, from a noise as
+     * large as a country). Young: cracked mud, gravel and stones, in a big one now and then a
+     * puddle (MUD). Later sand and gravel; old ones are almost filled in by sand, or grown over by
+     * grass where there is a little rain. -1 for the ground of the biome.
+     */
+    private static int dryBed(int b, byte kind, int x, int z, double v, double stretch, long rnd, boolean high) {
+        double age = 0.85 * blob(0xD21A6EL, x / 1500.0, z / 1500.0) + 0.15 * blob(0xD21A6FL, x / 70.0, z / 70.0);
+        boolean red = b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS, grassy = !red && b != Biomes.DESERT;
+        int sand = red ? RED_SAND : SAND, roll = (int) ((rnd >>> 20) % 1000);
+        boolean side = kind == DRY_SIDE;
+        // Stones: more in a big bed and in the mountains, fewer as they are buried.
+        if (roll < (age < 0.62 ? (kind == DRY_BIG ? 45 : 22) : 8) + (high ? 60 : 0)) return high && (rnd >>> 41 & 1) == 0 ? ANDESITE : COBBLE;
+        if (age < 0.4) {
+            if (kind == DRY_BIG && blob(0xD21A70L, x / 5.0, z / 5.0) > 0.9 && blob(0xD21A71L, x / 60.0, z / 60.0) > 0.6) return MUD;
+            if (side) return v < 0.34 ? PACKED_MUD : v < 0.62 ? COARSE : v < 0.72 ? GRAVEL : -1;
+            return v < 0.4 ? PACKED_MUD : v < 0.66 ? GRAVEL : v < 0.76 ? COARSE : sand;
+        }
+        if (age < 0.62) {
+            if (side) return v < 0.4 ? sand : v < 0.58 ? COARSE : -1;
+            return v < 0.42 ? GRAVEL : v < 0.68 ? sand : v < 0.78 ? COARSE : PACKED_MUD;
+        }
+        if (side) return grassy || v > 0.4 ? -1 : COARSE;
+        return grassy ? (v < 0.4 ? COARSE : v < 0.52 ? GRAVEL : -1) : v < 0.62 ? sand : v < 0.74 ? GRAVEL : COARSE;
+    }
+
+    /**
+     * What shows here and there in the damp soil by the water, by how wet the country is: mud, roots
+     * and moss in forests, a little bare soil in open grassland; -1 where the ground stays as it is.
      */
     private static int dampSoil(int b, double u, double stretch) {
         return switch (b) {
@@ -287,9 +382,9 @@ public final class Surface {
                     u < 0.34 ? MUD : u > 0.66 ? MOSS : -1;
             case Biomes.FOREST, Biomes.FLOWER_FOREST, Biomes.BIRCH_FOREST, Biomes.OLD_BIRCH, Biomes.CHERRY, Biomes.TAIGA,
                  Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.MONTANE_FOREST ->
-                    u < 0.3 ? (stretch < 0.6 ? MUD : COARSE) : u > 0.7 ? MOSS : -1;
+                    u < 0.3 ? (stretch < 0.42 ? MUD : stretch < 0.62 ? ROOTED : COARSE) : u > 0.7 ? MOSS : -1;
             case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.ALPINE_MEADOW ->
-                    u < 0.27 ? MUD : u > 0.73 && stretch > 0.45 ? CLAY : -1;
+                    u < 0.24 && stretch > 0.5 ? COARSE : -1;
             case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> u < 0.27 ? CLAY : u > 0.73 ? COARSE : -1;
             default -> -1;
         };

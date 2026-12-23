@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 18;
+    public static final int ALGORITHM_VERSION = 19;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -37,6 +37,8 @@ public final class TerrainEngine {
         public boolean salt;
         /** Soil right by a river or a lake, hardly above its water: always damp. */
         public boolean damp;
+        /** The kind of ground by a river or in a dry bed ({@link Surface#BAR} and others), or 0. */
+        public byte bank;
         /** The fine-detail part of the height (bumps of a few blocks). */
         public double detail;
         /**
@@ -155,6 +157,7 @@ public final class TerrainEngine {
         out.shore = false;
         out.salt = false;
         out.damp = false;
+        out.bank = 0;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
     }
 
@@ -177,6 +180,7 @@ public final class TerrainEngine {
         out.shore = false;
         out.salt = false;
         out.damp = false;
+        out.bank = 0;
         int sea = EngineSettings.SEA_LEVEL;
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
         // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta. (A deep hollow
@@ -217,6 +221,7 @@ public final class TerrainEngine {
         out.shore = w.shore;
         out.salt = w.salt;
         out.damp = w.damp;
+        out.bank = w.bank;
         int top = Integer.MIN_VALUE;
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);

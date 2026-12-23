@@ -3,6 +3,7 @@ package dev.tellus;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.MapCodec;
 import dev.tellus.feature.CliffVinesFeature;
+import dev.tellus.feature.RiversideFeature;
 import dev.tellus.world.Pregen;
 import dev.tellus.world.SpawnFinder;
 import dev.tellus.world.TellusBiomeSource;
@@ -28,6 +29,8 @@ public final class Tellus {
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(Registries.FEATURE, MOD_ID);
     public static final DeferredHolder<Feature<?>, CliffVinesFeature> CLIFF_VINES =
             FEATURES.register("cliff_vines", CliffVinesFeature::new);
+    public static final DeferredHolder<Feature<?>, RiversideFeature> RIVERSIDE =
+            FEATURES.register("riverside", RiversideFeature::new);
 
     public static final DeferredRegister<MapCodec<? extends ChunkGenerator>> CHUNK_GENERATORS =
             DeferredRegister.create(Registries.CHUNK_GENERATOR, MOD_ID);

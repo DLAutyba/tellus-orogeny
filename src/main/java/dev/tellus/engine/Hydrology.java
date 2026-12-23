@@ -1027,6 +1027,11 @@ final class Hydrology {
         return MathUtil.smoothstep(0.2, 0.9, rain(n));
     }
 
+    /** From 0 in a desert to 1 in meadows and forests: how well the banks here are held by grass. */
+    private double green(long n) {
+        return MathUtil.smoothstep(0.16, 0.56, moist(n));
+    }
+
     /** How deep a river may run below its land here to keep its level. */
     private double incision(long n, double w) {
         Tile t = tile(n);
@@ -1214,6 +1219,8 @@ final class Hydrology {
         static final int K = 8;
         /** Banks keep the level of the water this many blocks upstream, so a drop never leaks. */
         static final double LAG = 3;
+        /** Height of the bank over the water in rapids (over the water {@link #LAG} blocks upstream, so it holds). */
+        static final double RAPIDS_BANK = 0.2;
         /** Number of segments; the node's half point is always at segs / 2. */
         final int segs;
         final double[] x, z, w;
@@ -1230,6 +1237,7 @@ final class Hydrology {
             k = new double[segs + 1];
             calm = new double[segs + 1];
             damp = new double[segs + 1];
+            green = new double[segs + 1];
         }
 
         /** The water {@code off} blocks downstream of tg (upstream when negative), also past the node. */
@@ -1245,9 +1253,10 @@ final class Hydrology {
         }
 
         /** Fills calm and damp (wetness before, at and after the node). */
-        void country(double wetA, double wetN, double wetB) {
+        void country(double wetA, double wetN, double wetB, double greenA, double greenN, double greenB) {
             for (int i = 0; i <= segs; i++) {
                 double tg = i / (double) segs;
+                green[i] = tg < 0.5 ? MathUtil.lerp(tg * 2, greenA, greenN) : MathUtil.lerp((tg - 0.5) * 2, greenN, greenB);
                 damp[i] = tg < 0.5 ? MathUtil.lerp(tg * 2, wetA, wetN) : MathUtil.lerp((tg - 0.5) * 2, wetN, wetB);
                 calm[i] = falls() ? 0 : MathUtil.clamp(1.2 - 3 * (along(tg, -26) - along(tg, 26)), 0, 1);
             }
@@ -1257,6 +1266,8 @@ final class Hydrology {
         final double[] k;
         /** At each point: 1 where the water keeps one level, 0 in rapids; and how wet the country is. */
         final double[] calm, damp;
+        /** How green the country is at each point (see {@link Hydrology#green}): sets the height of the banks. */
+        final double[] green;
 
         /** Segments per block of the coarse index that lets a column skip far parts of a piece. */
         static final int B = 8;
@@ -1314,10 +1325,10 @@ final class Hydrology {
             for (int b = 0; b < nb; b++) {
                 int k0 = b * B, k1 = Math.min(segs, k0 + B);
                 // (Level water: its fraction is known; otherwise it may be anything below one.)
-                double frac = bankAt[k0] - bBank[b] < 1e-6 ? bBank[b] - Math.floor(bBank[b] + 1e-4) : 1, low = 0.6;
+                double frac = bankAt[k0] - bBank[b] < 1e-6 ? bBank[b] - Math.floor(bBank[b] + 1e-4) : 1, low = RAPIDS_BANK;
                 boolean marsh = bw[b] > 3.5 && steep < 0.6;
                 for (int i = k0; i <= k1; i++) {
-                    low = Math.min(low, 0.6 + calm[i] * ((marsh ? -0.95 : 0.1) - frac - 0.6));
+                    low = Math.min(low, RAPIDS_BANK + calm[i] * ((marsh ? -0.95 : 0.1) - frac - RAPIDS_BANK));
                     bDamp[b] = Math.max(bDamp[b], damp[i]);
                 }
                 bRise[b] = low - 1e-3;
@@ -2032,7 +2043,9 @@ final class Hydrology {
             }
         }
         double wetN = wetness(n);
-        p.country(main == NONE ? wetN : 0.5 * (wetness(main) + wetN), wetN, intoSea ? wetN : 0.5 * (wetN + wetness(down)));
+        double greenN = green(n);
+        p.country(main == NONE ? wetN : 0.5 * (wetness(main) + wetN), wetN, intoSea ? wetN : 0.5 * (wetN + wetness(down)),
+                main == NONE ? greenN : 0.5 * (green(main) + greenN), greenN, intoSea ? greenN : 0.5 * (greenN + green(down)));
         p.blocks();
         return p;
     }
@@ -2075,14 +2088,19 @@ final class Hydrology {
 
     private static final double POOL_SHORE = 0.32;
 
-    /** How the edge of the water leaves its smooth line here, -1..1: one value for every river near a column. */
+    /**
+     * How the edge of the water leaves its smooth line here, -1..1: one value for every river near a
+     * column. Mostly not at all; now and then a bay (positive) or a point of land. (Small bites
+     * everywhere looked like noise, and every bank the same.)
+     */
     private double raggedAt(double x, double z) {
-        return MathUtil.clamp(1.1 * bedNoise.sample(x / 17 - 71.3, z / 17 + 8.9) + 0.9 * bedNoise.sample(x / 6.7 + 14.6, z / 6.7 - 52.2), -1, 1);
+        double v = bedNoise.sample(x / 47 - 71.3, z / 47 + 8.9) + 0.25 * bedNoise.sample(x / 15 + 14.6, z / 15 - 52.2);
+        return Math.signum(v) * MathUtil.smoothstep(0.26, 0.62, Math.abs(v));
     }
 
     /** The most that the edge of a river of this half width leaves its smooth line, in blocks. */
     private static double ragSize(double half) {
-        return Math.min(0.35 + 0.2 * half, 2.8);
+        return Math.min(0.5 + 0.28 * half, 5);
     }
 
     /** How far a point of land reaches into the water here, beyond its smooth edge. */
@@ -2772,6 +2790,8 @@ final class Hydrology {
         boolean salt;
         /** Soil by the water that never dries: the strip along a river or a lake, hardly above it. */
         boolean damp;
+        /** What the ground by a river or in a dry bed is, as a kind of {@link Surface}, or 0 (see {@link #bankOf}). */
+        byte bank;
         /** Used by {@link #apply}: see {@link #lakeShore} and {@link #shoreLine}. */
         double smooth;
         final double[] line = new double[2];
@@ -3465,8 +3485,7 @@ final class Hydrology {
                     double calm = MathUtil.lerp(t, p.calm[k], p.calm[k + 1]);
                     double water = Math.floor(bank + 1e-4);
                     double across = (vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
-                    double rise = 1.75 - 0.95 * damp + lie + (across > 0 ? 1.7 : 0.8) * across
-                            + 0.5 * damp * Math.max(0, 1 - (d - half) / 6);
+                    double green = MathUtil.lerp(t, p.green[k], p.green[k + 1]), rise = bankRise(green, lie, across, p.steep);
                     // (Brooks and land that lies no higher than the water stay dry.)
                     double under = MathUtil.smoothstep(3.5, 7, bw) * MathUtil.smoothstep(0.4, 1.6, preRiver - water)
                             * (1 - MathUtil.smoothstep(0.35, 0.6, p.steep));
@@ -3477,8 +3496,8 @@ final class Hydrology {
                     }
                     // (A high bank slopes up from the water, steeply only where the river undercuts it.)
                     double slope = p.dry ? 0.5 : 0.4 + 0.45 * Math.max(0, across);
-                    rise = MathUtil.clamp(rise, 0.1 - 1.05 * under, Math.min(4, 0.95 + slope * (d - half)));
-                    rise = MathUtil.lerp(calm, 0.6, rise);
+                    rise = MathUtil.clamp(rise, 0.1 - 1.05 * under, Math.min(4, 0.95 + (p.dry ? 0 : 1.3 * (1 - green) + 2.2 * Math.max(0, across - 0.28)) + slope * (d - half)));
+                    rise = MathUtil.lerp(calm, Piece.RAPIDS_BANK, rise);
                     if (k == nearK[pieceIndex]) {
                         nearRise = rise;
                         nearCalm = calm;
@@ -3506,11 +3525,11 @@ final class Hydrology {
                 // A broad, low natural levee: the bank sinks gently away from the river (about a
                 // block in ten), not a narrow ridge with the land falling off right behind it.
                 // (From the smooth edge: where the land has a point into the water, the bank is wider.)
-                double e = Math.max(0, nearD - nearHalf - 1.5 - (falls ? 0 : point(rag, nearD, nearHalf)));
+                double e = Math.max(0, nearD - nearHalf - 4 - (falls ? 0 : point(rag, nearD, nearHalf)));
                 // and ends within a dozen blocks (the low bank of a brook sooner)
                 double wide = p.reach < REACH ? 4 : 10, past = Math.max(0, e - wide);
                 double water = Math.floor(nearS + 1e-4);
-                double crest = MathUtil.lerp(nearCalm, nearS + 0.6, water + MathUtil.clamp(nearRise, 0.6, 1));
+                double crest = MathUtil.lerp(nearCalm, nearS + 0.45, water + MathUtil.clamp(nearRise, 0.6, 1));
                 double low = Math.max(0, e - wide - 0.5);
                 levees[pieceIndex] = Math.max(crest - 0.1 * e - 0.004 * e * e - 0.15 * past * past,
                         MathUtil.lerp(nearCalm, crest - 1, water + 0.05) - 0.2 * low - 0.15 * low * low);
@@ -3617,6 +3636,37 @@ final class Hydrology {
         out.salt = salt && !lake && Double.isNaN(surface) && !dryBed;
         out.offshore = !lake && !Double.isNaN(channel) && preRiver < EngineSettings.SEA_LEVEL - 1;
         out.damp = !lake && Double.isNaN(surface) && !dryBed && !out.shore && !out.salt && (soaked || soaked(x, z, ground, pieces, near, pieceIndex + 1));
+        out.bank = lake || !Double.isNaN(surface) || delta ? 0 : bankOf(x, z, ground, dryBed, pieces, near, nearK, pieceIndex + 1);
+    }
+
+    /**
+     * What the ground by a river is made of, as a kind of {@link Surface}: the bar on the inside of
+     * a bend, or the edge of the water. In a dry bed: its side, or the middle of a wide one.
+     */
+    private byte bankOf(double x, double z, double ground, boolean dryBed, List<Piece> pieces, double[] near, int[] nearK, int count) {
+        for (int i = 0; i < count; i++) {
+            Piece p = pieces.get(i);
+            double d = near[i * 3], half = near[i * 3 + 2], gap = d - half;
+            if (p.dry != dryBed || gap > 8 || half < 0.72) continue;
+            double rough = bedNoise.sample(x / 11 + 27.4, z / 11 - 61.9);
+            if (dryBed) {
+                if (gap > 1) continue;
+                return d > half * (0.55 + 0.5 * rough) ? Surface.DRY_SIDE : half > 3 ? Surface.DRY_BIG : 0;
+            }
+            double level = Math.floor(near[i * 3 + 1] + 1e-4);
+            if (p.falls() || ground >= level + 2) continue;
+            if (ground < level + 1) {
+                int k = nearK[i];
+                double vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], len2 = vx * vx + vz * vz;
+                double t = len2 == 0 ? 0 : MathUtil.clamp(((x - p.x[k]) * vx + (z - p.z[k]) * vz) / len2, 0, 1);
+                double qx = p.x[k] + t * vx - x, qz = p.z[k] + t * vz - z;
+                double bend = MathUtil.clamp(MathUtil.lerp(t, p.k[k], p.k[k + 1]) * half * 3.2, -1, 1) * MathUtil.smoothstep(0.8, 2, half);
+                double inside = -(vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
+                if (inside > 0.2 && gap < Math.min(7, 1.5 + 0.55 * half) * Math.min(1, 1.5 * inside) * (1 + 0.9 * rough)) return Surface.BAR;
+            }
+            if (gap < 1.5 + 1.6 * rough) return ground < level + 1 ? Surface.EDGE : Surface.HIGH_EDGE;
+        }
+        return 0;
     }
 
     /**
@@ -4106,6 +4156,18 @@ final class Hydrology {
     /** That factor for a river of width w: the valley of a big one does not change so much. */
     private static double broadness(double broad, double w) {
         return 1 + (broad - 1) * MathUtil.lerp(MathUtil.smoothstep(7, 20, w), 1, 0.3);
+    }
+
+    /**
+     * How high the land stands over the water beside a river. In green country mostly level with it,
+     * in dry country a bank of a block or two; higher where a bend undercuts it ({@code across} near
+     * 1), low inside the bend (near -1); {@code lie} makes stretches of every river differ.
+     */
+    private static double bankRise(double green, double lie, double across, double steep) {
+        double rise = MathUtil.lerp(green, 1.9, 0.25) + MathUtil.lerp(green, 1.2, 0.75) * lie
+                + (across > 0 ? 3.4 * Math.max(0, across - 0.22) : 0.6 * across) + 0.4 * MathUtil.smoothstep(0.4, 1.1, steep);
+        // (Only where all of this is very low does the land beside the river stand under water.)
+        return rise >= 0.1 ? rise : Math.min(0.1, rise + 0.7);
     }
 
     /** Width of the level ground on either side of a river: wide in wet lowlands. */

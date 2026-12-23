@@ -91,6 +91,7 @@ class TerrainEngineTest {
             double worst = 0;
             double h0 = Double.NaN, h1 = Double.NaN, h2 = Double.NaN;
             boolean r1 = false, r2 = false;
+            int w1 = 0, w2 = 0;
             for (int t = l.from; t <= l.to; t++) {
                 int x = l.axis == 0 ? t : l.line, z = l.axis == 0 ? l.line : t;
                 engine.sample(x, z, c);
@@ -105,7 +106,10 @@ class TerrainEngineTest {
                             worst = Math.max(worst, mid);
                             if (mid > 3 * Math.max(a, b) + 1) {
                                 String s = "jump of " + mid + " (around: " + a + ", " + b + ") at " + x + "," + z;
-                                (r1 || r2 ? channelEdges : seams).add(s);
+                                // A river may cut a bank of up to three blocks over its water.
+                                int over = (int) Math.floor(Math.max(h1, h2)) - Math.max(h1 < h2 ? w1 : w2, (int) Math.floor(Math.min(h1, h2)));
+                                if (!r1 && !r2) seams.add(s);
+                                else if (over > 3) channelEdges.add(s + ", " + over + " over the water");
                             }
                         }
                     }
@@ -116,15 +120,17 @@ class TerrainEngineTest {
                 h2 = h3;
                 r1 = r2;
                 r2 = r3;
+                w1 = w2;
+                w2 = c.waterTop;
             }
             return worst;
         }).max().orElse(0);
         // A few lake edges and steep stream junctions remain; the waterfall stage turns those
         // junctions into cascades. Anything more means something broke.
         assertTrue(seams.size() <= 3, seams.size() + " seams, first: " + (seams.isEmpty() ? "" : seams.get(0)));
-        // (Counted per crossed channel edge, about 53 thousand here: a stream above a lower valley
+        // (Counted per crossed channel edge, about 70 thousand here: a stream above a lower valley
         // keeps its bank right by the water, so a few such edges are steep.)
-        assertTrue(channelEdges.size() <= edges.sum() * 0.0009, channelEdges.size() + " channel-edge jumps on " + edges.sum() + " edges, first: "
+        assertTrue(channelEdges.size() <= edges.sum() * 0.0003, channelEdges.size() + " channel-edge jumps on " + edges.sum() + " edges, first: "
                 + (channelEdges.isEmpty() ? "" : channelEdges.get(0)));
         assertTrue(worstStep < 16, "wall of (away from waterfalls) " + worstStep + " blocks between neighbouring columns");
     }
