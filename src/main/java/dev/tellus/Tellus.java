@@ -23,7 +23,7 @@ import org.slf4j.Logger;
 /** Entry point of Tellus Orogeny. */
 @Mod(Tellus.MOD_ID)
 public final class Tellus {
-    public static final String MOD_ID = "tellus";
+    public static final String MOD_ID = "tellus_orogeny";
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(Registries.FEATURE, MOD_ID);

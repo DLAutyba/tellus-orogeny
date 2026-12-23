@@ -77,7 +77,7 @@ public final class TellusSettingsScreen extends Screen {
     private CycleButton<Integer> presetButton;
 
     public TellusSettingsScreen(CreateWorldScreen parent, WorldCreationContext context, TellusChunkGenerator generator) {
-        super(Component.translatable("tellus.settings.title"));
+        super(Component.translatable("tellus_orogeny.settings.title"));
         this.parent = parent;
         this.generator = generator;
         this.worldSeed = context.options().seed();
@@ -115,10 +115,10 @@ public final class TellusSettingsScreen extends Screen {
         int x = 20 + size + 16, w = Math.min(230, width - x - 16), y = 28, step = 21;
 
         presetButton = addRenderableWidget(CycleButton.<Integer>builder(
-                        i -> Component.translatable("tellus.settings.preset." + (i == CUSTOM ? "custom" : PRESETS[i])))
+                        i -> Component.translatable("tellus_orogeny.settings.preset." + (i == CUSTOM ? "custom" : PRESETS[i])))
                 .withValues(IntStream.rangeClosed(0, CUSTOM).boxed().toList())
                 .withInitialValue(preset)
-                .create(x, y, w, 20, Component.translatable("tellus.settings.preset"), (b, i) -> {
+                .create(x, y, w, 20, Component.translatable("tellus_orogeny.settings.preset"), (b, i) -> {
                     if (i == CUSTOM) return;
                     preset = i;
                     load(PRESET_VALUES[i]);
@@ -128,17 +128,17 @@ public final class TellusSettingsScreen extends Screen {
         y += step;
         for (int i = 0; i < PARAMS.length; i++, y += step) addRenderableWidget(new ParamSlider(x, y, w, i));
         CycleButton<Integer> pre = addRenderableWidget(CycleButton.<Integer>builder(
-                        r -> r == 0 ? Component.translatable("tellus.settings.pregen.off")
-                                : Component.translatable("tellus.settings.pregen.radius", r, (2 * r + 1) * (2 * r + 1)))
+                        r -> r == 0 ? Component.translatable("tellus_orogeny.settings.pregen.off")
+                                : Component.translatable("tellus_orogeny.settings.pregen.radius", r, (2 * r + 1) * (2 * r + 1)))
                 .withValues(PREGEN.contains(pregen) ? PREGEN : withOwn(pregen))
                 .withInitialValue(pregen)
-                .create(x, y, w, 20, Component.translatable("tellus.settings.pregen"), (b, r) -> pregen = r));
-        pre.setTooltip(Tooltip.create(Component.translatable("tellus.settings.pregen.tooltip")));
+                .create(x, y, w, 20, Component.translatable("tellus_orogeny.settings.pregen"), (b, r) -> pregen = r));
+        pre.setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.pregen.tooltip")));
 
         int by = height - 26, bw = 100;
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> apply())
                 .bounds(width / 2 - bw * 3 / 2 - 6, by, bw, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("tellus.settings.reset"), b -> {
+        addRenderableWidget(Button.builder(Component.translatable("tellus_orogeny.settings.reset"), b -> {
             load(EngineSettings.defaults());
             preset = 0;
             pregen = 0;
@@ -231,9 +231,9 @@ public final class TellusSettingsScreen extends Screen {
             // Spawn is searched for from the centre outwards.
             g.fill(x + size / 2 - 1, y + size / 2 - 1, x + size / 2 + 2, y + size / 2 + 2, 0xFFFF3030);
         }
-        if (shown != wanted) g.drawString(font, Component.translatable("tellus.settings.map.loading"), x + 4, y + 4, 0xFFFFFF);
+        if (shown != wanted) g.drawString(font, Component.translatable("tellus_orogeny.settings.map.loading"), x + 4, y + 4, 0xFFFFFF);
         int km = (int) Math.round(area / 1000);
-        g.drawString(font, Component.translatable("tellus.settings.map", worldSeed, km, km), x, y + size + 5, 0xA0A0A0);
+        g.drawString(font, Component.translatable("tellus_orogeny.settings.map", worldSeed, km, km), x, y + size + 5, 0xA0A0A0);
     }
 
     private void apply() {
@@ -269,7 +269,7 @@ public final class TellusSettingsScreen extends Screen {
             Param p = PARAMS[index];
             double v = values[index];
             String shown = p.percent ? Math.round(v * 100) + "%" : Long.toString(Math.round(v));
-            setMessage(Component.translatable("tellus.settings." + p.key, shown));
+            setMessage(Component.translatable("tellus_orogeny.settings." + p.key, shown));
         }
 
         @Override

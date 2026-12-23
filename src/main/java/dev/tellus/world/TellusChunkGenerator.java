@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.data.worldgen.placement.MiscOverworldPlacements;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.ChunkPos;
@@ -148,7 +149,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     public TerrainEngine engine(RandomState random) {
         // Every world seed gives a different RandomState; derive a stable engine seed from it.
-        long seed = random.getOrCreateRandomFactory(Tellus.id("terrain")).at(0, 0, 0).nextLong();
+        long seed = random.getOrCreateRandomFactory(ResourceLocation.parse(EngineSeed.NAME)).at(0, 0, 0).nextLong();
         TerrainEngine engine = engines.computeIfAbsent(seed, s -> {
             Tellus.LOGGER.info("Tellus engine seed {}", s);
             return new TerrainEngine(s, settings);

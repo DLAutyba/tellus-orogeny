@@ -26,7 +26,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * after a restart; once done it never runs again. The radius is chosen on the settings screen.
  */
 public final class Pregen {
-    private static final TicketType<ChunkPos> TICKET = TicketType.create("tellus_pregen", Comparator.comparingLong(ChunkPos::toLong));
+    private static final TicketType<ChunkPos> TICKET = TicketType.create("tellus_orogeny_pregen", Comparator.comparingLong(ChunkPos::toLong));
     /** Ticks of 50 ms: slower than this, the server is busy and no new chunks are asked for. */
     private static final long BUSY_TICK_NANOS = 45_000_000L;
     private static Task task;
@@ -36,7 +36,7 @@ public final class Pregen {
     public static void onServerStarted(ServerStartedEvent event) {
         ServerLevel level = event.getServer().overworld();
         if (!(level.getChunkSource().getGenerator() instanceof TellusChunkGenerator gen) || gen.pregenRadius() <= 0) return;
-        State state = level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(State::new, State::load), "tellus_pregen");
+        State state = level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(State::new, State::load), "tellus_orogeny_pregen");
         int r = gen.pregenRadius();
         long total = (2L * r + 1) * (2L * r + 1);
         if (state.next >= total) return;
@@ -114,11 +114,11 @@ public final class Pregen {
         void report(MinecraftServer server, boolean end) {
             Component msg;
             if (end) {
-                msg = Component.translatable("tellus.pregen.done", total);
+                msg = Component.translatable("tellus_orogeny.pregen.done", total);
             } else {
                 double secs = Math.max(1e-3, (System.nanoTime() - startNanos) / 1e9);
                 long rate = Math.round((done - doneAtStart) / secs);
-                msg = Component.translatable("tellus.pregen.progress", done * 100 / total, done, total, rate);
+                msg = Component.translatable("tellus_orogeny.pregen.progress", done * 100 / total, done, total, rate);
             }
             for (ServerPlayer p : server.getPlayerList().getPlayers()) p.displayClientMessage(msg, true);
             if (ticks % 1200 == 0) Tellus.LOGGER.info("Tellus pregeneration: {}/{} chunks", done, total);

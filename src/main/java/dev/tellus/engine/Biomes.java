@@ -26,7 +26,7 @@ public final class Biomes {
             "dark_forest", "swamp", "mangrove_swamp", "taiga", "old_growth_spruce_taiga", "old_growth_pine_taiga",
             "snowy_plains", "snowy_taiga", "ice_spikes", "savanna", "savanna_plateau", "windswept_savanna",
             "sparse_jungle", "jungle", "bamboo_jungle", "desert", "badlands", "wooded_badlands", "cherry_grove",
-            "tellus:montane_forest", "tellus:alpine_meadow", "stony_peaks", "snowy_slopes", "frozen_peaks",
+            "tellus_orogeny:montane_forest", "tellus_orogeny:alpine_meadow", "stony_peaks", "snowy_slopes", "frozen_peaks",
             "jagged_peaks", "grove", "river", "frozen_river", "beach", "snowy_beach", "stony_shore", "ocean",
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
             "deep_lukewarm_ocean", "warm_ocean"};

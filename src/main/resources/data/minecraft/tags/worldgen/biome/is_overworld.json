@@ -1,6 +1,6 @@
 {
   "values": [
-    "tellus:montane_forest",
-    "tellus:alpine_meadow"
+    "tellus_orogeny:montane_forest",
+    "tellus_orogeny:alpine_meadow"
   ]
 }

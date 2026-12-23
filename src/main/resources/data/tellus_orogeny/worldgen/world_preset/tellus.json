@@ -1,11 +1,11 @@
 {
   "dimensions": {
     "minecraft:overworld": {
-      "type": "tellus:standard",
+      "type": "tellus_orogeny:standard",
       "generator": {
-        "type": "tellus:engine",
+        "type": "tellus_orogeny:engine",
         "biome_source": {
-          "type": "tellus:engine"
+          "type": "tellus_orogeny:engine"
         }
       }
     },

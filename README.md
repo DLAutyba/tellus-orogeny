@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.6.8). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.6.9). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -53,6 +53,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 |---|---|
 | 0.6.7 | Ragged river edges, livelier brooks, banks of changing height; in cool country some lakes are meltwater among drowned hills |
 | 0.6.8 | River banks by place: level with the water in green country, undercut on outer bends and in dry country; bank blocks and plants by biome, fallen trunks and boulders, dry beds of different age |
+| 0.6.9 | New mod id `tellus_orogeny` (was `tellus`), so the mod can be installed next to other mods; the same seeds give the same terrain, worlds of older versions do not open |
 | 0.6.6 | Dry beds only where it is hot, salt flats are rare, clean shores on big lakes, brooks no longer run on dams, damp soil by the water, bigger plates |
 | 0.6.5 | Rivers wind as real ones do, with bends about ten widths long where the valley has room; climate is averaged over 384-block squares |
 | 0.6.4 | Mountains are ranges with side ranges, spurs and foothills; rivers reach the sea, some lakes in dry country have no outlet; new worlds begin on dry land |
@@ -86,7 +87,8 @@ gradlew runClient    # start the game with the mod
 
 - The way valleys branch on mountain sides follows an idea from *Dendry: A Procedural Model for Dendritic
   Patterns* by M. Gaillard, B. Benes, E. Guérin, E. Galin, D. Rohmer and M.-P. Cani (I3D 2019). Own code.
-- Monolith WorldGen was looked at for ideas only; none of its code is used.
+- Some ideas from Monolith WorldGen (same author).
+- Not related to the mod [Tellus](https://modrinth.com/mod/tellus) by Yucareux, which recreates the real Earth.
 
 ## License
 
