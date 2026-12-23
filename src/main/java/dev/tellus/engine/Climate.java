@@ -92,10 +92,11 @@ final class Climate {
         int ni = n + (windI != 0 ? FETCH : 0), nj = n + (windJ != 0 ? FETCH : 0);
         float[] height = new float[ni * nj], inland = new float[ni * nj];
         TerrainEngine.Column c = new TerrainEngine.Column();
+        Lines.Near[] around = engine.around(i0 * (double) STEP, j0 * (double) STEP, Math.max(ni, nj) * (double) STEP);
         for (int a = 0; a < ni; a++) {
             for (int b = 0; b < nj; b++) {
-                engine.sampleBase((i0 + a) * STEP, (j0 + b) * STEP, c);
-                height[a * nj + b] = (float) Math.max(EngineSettings.SEA_LEVEL, c.height - c.detail + 0.5 * c.hillSize);
+                engine.rough((i0 + a) * STEP, (j0 + b) * STEP, around, c);
+                height[a * nj + b] = (float) Math.max(EngineSettings.SEA_LEVEL, c.height + 0.5 * c.hillSize);
                 inland[a * nj + b] = (float) c.continent;
             }
         }

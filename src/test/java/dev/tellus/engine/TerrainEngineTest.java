@@ -39,13 +39,17 @@ class TerrainEngineTest {
 
     @Test
     void heightStaysInsideTheWorld() {
-        IntStream.rangeClosed(0, 120_000 / 1499).parallel().forEach(row -> {
+        // Pieces of rows, those of one neighbourhood by one thread.
+        int rows = 120_000 / 1499 + 1, columns = 120_000 / 97 + 1;
+        IntStream.range(0, 11 * 11).parallel().forEach(part -> {
             TerrainEngine.Column c = new TerrainEngine.Column();
-            int z = -60_000 + 1499 * row;
-            for (int x = -60_000; x <= 60_000; x += 97) {
-                engine.sample(x, z, c);
-                assertTrue(c.height > EngineSettings.MIN_Y + 4 && c.height < EngineSettings.MAX_Y - 4,
-                        "height " + c.height + " at " + x + "," + z);
+            for (int row = part / 11 * rows / 11; row < (part / 11 + 1) * rows / 11; row++) {
+                for (int column = part % 11 * columns / 11; column < (part % 11 + 1) * columns / 11; column++) {
+                    int x = -60_000 + 97 * column, z = -60_000 + 1499 * row;
+                    engine.sample(x, z, c);
+                    assertTrue(c.height > EngineSettings.MIN_Y + 4 && c.height < EngineSettings.MAX_Y - 4,
+                            "height " + c.height + " at " + x + "," + z);
+                }
             }
         });
     }
@@ -57,23 +61,37 @@ class TerrainEngineTest {
     @Test
     void noSeamsBetweenNeighbouringColumns() {
         // Lines run in parallel; each has its own column scratch, as chunk threads do in game.
-        record Line(int axis, int line) {}
-        List<Line> lines = new ArrayList<>();
-        for (int axis = 0; axis < 2; axis++) {
-            for (int line = -40_000; line <= 40_000; line += 211) lines.add(new Line(axis, line));
+        // They are walked square by square, or the engine would have to work out the same
+        // surroundings again for every line.
+        record Line(int axis, int line, int from, int to) {}
+        int square = 8000;
+        List<List<Line>> squares = new ArrayList<>();
+        for (int sx = -40_000; sx < 40_000; sx += square) {
+            for (int sz = -40_000; sz < 40_000; sz += square) {
+                List<Line> lines = new ArrayList<>();
+                for (int line = -40_000; line <= 40_000; line += 211) {
+                    // (Three columns more, so that no pair of neighbours is left out between squares.)
+                    if (line >= sz && line < sz + square) lines.add(new Line(0, line, sx - 3, sx + square));
+                    if (line >= sx && line < sx + square) lines.add(new Line(1, line, sz - 3, sz + square));
+                }
+                squares.add(lines);
+            }
         }
         List<String> seams = Collections.synchronizedList(new ArrayList<>());
         List<String> channelEdges = Collections.synchronizedList(new ArrayList<>());
         // Waterfalls stand at cliffs on purpose: jumps around them are not seams.
-        List<double[]> falls = new ArrayList<>();
-        engine.forEachFall(-41_000, -41_000, 41_000, 41_000, (fx, fz, fh, tiers, w) -> falls.add(new double[]{fx, fz}));
+        List<double[]> falls = Collections.synchronizedList(new ArrayList<>());
+        IntStream.range(0, 100).parallel().forEach(q -> {
+            int x0 = -41_000 + q / 10 * 8200, z0 = -41_000 + q % 10 * 8200;
+            engine.forEachFall(x0, z0, x0 + 8200, z0 + 8200, (fx, fz, fh, tiers, w) -> falls.add(new double[]{fx, fz}));
+        });
         java.util.concurrent.atomic.LongAdder edges = new java.util.concurrent.atomic.LongAdder();
-        double worstStep = lines.parallelStream().mapToDouble(l -> {
+        double worstStep = squares.parallelStream().flatMap(List::stream).mapToDouble(l -> {
             TerrainEngine.Column c = new TerrainEngine.Column();
             double worst = 0;
             double h0 = Double.NaN, h1 = Double.NaN, h2 = Double.NaN;
             boolean r1 = false, r2 = false;
-            for (int t = -40_000; t <= 40_000; t++) {
+            for (int t = l.from; t <= l.to; t++) {
                 int x = l.axis == 0 ? t : l.line, z = l.axis == 0 ? l.line : t;
                 engine.sample(x, z, c);
                 double h3 = c.height;

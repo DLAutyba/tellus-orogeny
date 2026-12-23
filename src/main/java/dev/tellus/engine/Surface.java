@@ -22,7 +22,7 @@ public final class Surface {
     public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2, LILY_PAD = 3;
 
     // Kinds of water a column belongs to.
-    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8;
+    public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -31,7 +31,7 @@ public final class Surface {
     static final double BROOK_WIDTH = 2.9;
 
     public static byte kind(TerrainEngine.Column c) {
-        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? DRY_BED : c.shore ? SHORE
+        return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
                 : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : LAND;
     }
 
@@ -140,7 +140,7 @@ public final class Surface {
         }
         // A dry corner one or two blocks below the water next to it is raised to the water line,
         // so a stream turning on a slope does not spill over its bank.
-        if (!wet && nextWet > top && nextWet - top <= 2 && (kind[k] == LAND || kind[k] == DRY_BED || kind[k] == SHORE) && top >= sea) top = nextWet;
+        if (!wet && nextWet > top && nextWet - top <= 2 && (kind[k] == LAND || kind[k] == DRY_BED || kind[k] == SHORE || kind[k] == SALT) && top >= sea) top = nextWet;
         // By the lip of a fall a column at the side can end up on the fall face, below the river
         // above it: it becomes rock at the water line, the side of the lip.
         boolean lipRock = false;
@@ -203,6 +203,10 @@ public final class Surface {
             topBlock = (rnd >>> 20) % 1000 < 25 ? COBBLE : v < (sandy ? 0.24 : 0.2) ? (red ? RED_SAND : SAND)
                     : !sandy && stretch > 0.62 && v > 0.45 ? COARSE : GRAVEL;
             filler = topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
+        } else if (kind[k] == SALT && slope < 1.1) {
+            // A lake without a way out: a white crust of salt, clay and sand around it.
+            topBlock = v < 0.4 ? CALCITE : v < 0.56 ? CLAY : v < 0.86 ? (b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS ? RED_SAND : SAND) : COARSE;
+            filler = topBlock == COARSE ? DIRT : topBlock == CALCITE ? CLAY : topBlock;
         } else if (kind[k] == SHORE && (slope > 1 || v > 0.33) && beachStones(b)) {
             // Along a mountain lake: pebbles washed out by the waves, rock where it is steep, here
             // and there grass down to the water.

@@ -25,12 +25,14 @@ class SettingsTest {
     void everySettingMakesLandSeaAndAValidColumn() {
         for (EngineSettings s : CASES) {
             TerrainEngine e = new TerrainEngine(12345, s);
-            // Rows in parallel: land, columns, highest, lowest.
-            double[] all = IntStream.rangeClosed(-40, 40).parallel().mapToObj(row -> {
-                int x = row * 1500, land = 0, n = 0;
+            // Squares of 9 x 9 places in parallel (places far apart one after another would have
+            // the engine work out the same surroundings many times): land, columns, highest, lowest.
+            double[] all = IntStream.range(0, 81).parallel().mapToObj(square -> {
+                int land = 0, n = 0;
                 double top = -1e9, bottom = 1e9;
                 TerrainEngine.Column c = new TerrainEngine.Column();
-                for (int z = -60_000; z <= 60_000; z += 1500) {
+                for (int place = 0; place < 81; place++) {
+                    int x = ((square / 9) * 9 + place / 9 - 40) * 1500, z = ((square % 9) * 9 + place % 9 - 40) * 1500;
                     e.sample(x, z, c);
                     n++;
                     if (c.height >= EngineSettings.SEA_LEVEL) land++;

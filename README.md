@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.6.3). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.6.4). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -24,6 +24,8 @@ and rivers with real hydrology. Successor to Orogeny.
 - Climate by height, wind and distance to the sea, with about 45 biomes and height belts on mountains
 - Large landforms first: lowlands at the foot of mountain belts, high plains between ranges, broad valleys
   through the mountains, plateaus with cut-up edges
+- Mountain ranges with side ranges, spurs and branching valleys that run out into foothills; every world is
+  random, no real elevation data is used
 - A net of small streams that follows the climate and the relief: springs, brooks in their own small valleys,
   dry beds in deserts
 - Optional pregeneration of the chunks around spawn, in the background after the first start
@@ -49,6 +51,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.6.4 | Mountains are ranges with side ranges, spurs and foothills; rivers reach the sea, some lakes in dry country have no outlet; new worlds begin on dry land |
 | 0.6.3 | Rivers follow the valley floor; a lake stands at the lowest gap of its own shore instead of behind a built-up bank |
 | 0.6.2 | Old mountains are long parallel ridges with spurs, rift lakes come in chains; satellite-style world render tool |
 | 0.6.1 | Mountain lake shores after real photos; level ground under villages, no buildings in lakes, whole ice on snowy rivers, natural brook banks |
@@ -77,6 +80,8 @@ gradlew runClient    # start the game with the mod
   **lenentwin** (MPL-2.0). Tellus Orogeny does not contain StrataFront code. All rights to StrataFront
   belong to its author.
 
+- The way valleys branch on mountain sides follows an idea from *Dendry: A Procedural Model for Dendritic
+  Patterns* by M. Gaillard, B. Benes, E. Guérin, E. Galin, D. Rohmer and M.-P. Cani (I3D 2019). Own code.
 - Monolith WorldGen was looked at for ideas only; none of its code is used.
 
 ## License

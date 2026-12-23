@@ -70,6 +70,7 @@ public final class PreviewTool {
                 int biome = engine.biome(x, z, col);
                 biomes.incrementAndGet(biome);
                 biomeRgb[i] = MapColors.biome(biome);
+                engine.plateInfo(x, z, col);
                 plateRgb[i] = plateColor(col);
             }
         });
@@ -157,6 +158,7 @@ public final class PreviewTool {
         System.out.println("written to " + dir.getAbsolutePath());
     }
 
+    /** (Needs plateInfo to have been called for the column.) */
     private static int plateColor(TerrainEngine.Column c) {
         long id = c.plateId;
         int r = 90 + (int) ((id >>> 8) & 63), g = 90 + (int) ((id >>> 16) & 63), b = 90 + (int) ((id >>> 24) & 63);

@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 14;
+    public static final int ALGORITHM_VERSION = 15;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -33,6 +33,8 @@ public final class TerrainEngine {
         public boolean dryBed;
         /** The strip of dry ground along a mountain lake: pebbles and rock. */
         public boolean shore;
+        /** The bare flat of salt and clay along a lake that has no way out. */
+        public boolean salt;
         /** The fine-detail part of the height (bumps of a few blocks). */
         public double detail;
         /**
@@ -58,10 +60,16 @@ public final class TerrainEngine {
         public double boundaryDistance;
         public double convergence;
         final Plates.Sample plates = new Plates.Sample();
+        final Macro.Sample macro = new Macro.Sample();
+        final Valleys.State valleys = new Valleys.State(macro);
         // River pieces near the last sampled 64-block cell; columns are sampled in runs.
         final Hydrology.Water water = new Hydrology.Water();
         Hydrology riverOwner;
         long riverCell = Long.MIN_VALUE;
+        /** Whether far below sea level there may be a lake or sediment in the cell instead of the sea. */
+        private boolean deepFilled;
+        private Hydrology deepOwner;
+        private long deepCell;
         java.util.List<Hydrology.Piece> rivers;
         /** Lake nodes near that cell: x, z of each. */
         double[] lakes;
@@ -105,11 +113,15 @@ public final class TerrainEngine {
         this.shore = new Noise(Hash.derive(seed, 16));
         this.relief = new Noise(Hash.derive(seed, 17));
         this.regions = new Noise(Hash.derive(seed, 18));
+        this.macro = new Macro(plates, this::macroFields, new Lines(this::crestNoise), new Lines(this::branchNoise), new Lines(this::valleyNoise));
+        this.valleys = new Valleys(Hash.derive(seed, 19), this::mountainAt);
         this.climate = new Climate(seed, this);
         this.hydrology = new Hydrology(seed, this);
     }
 
     private final Climate climate;
+    private final Macro macro;
+    private final Valleys valleys;
 
     Climate climate() {
         return climate;
@@ -126,9 +138,10 @@ public final class TerrainEngine {
         return Climate.at(c.temperature, c.height);
     }
 
-    /** The land with its hills but without rivers and lakes: fast, for maps. */
+    /** The land with its hills but without rivers, lakes and the valleys on mountain sides: fast, for maps of wide areas. */
     public void sampleMap(int x, int z, Column out) {
-        sampleBase(x, z, out);
+        macro.single(x, z, out.plates, out.macro);
+        shape(x, z, out, MAP);
         out.height += out.hills;
         out.baseHeight = out.height;
         out.riverWidth = 0;
@@ -138,6 +151,7 @@ public final class TerrainEngine {
         out.flood = false;
         out.dryBed = false;
         out.shore = false;
+        out.salt = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
     }
 
@@ -158,13 +172,23 @@ public final class TerrainEngine {
         out.flood = false;
         out.dryBed = false;
         out.shore = false;
+        out.salt = false;
         int sea = EngineSettings.SEA_LEVEL;
-        // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta.
-        if (out.height < sea - 32) {
-            out.waterTop = sea - 1;
-            return;
-        }
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
+        // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta. (A deep hollow
+        // in the land is no sea: a lake stands there, or sediment has filled it up.)
+        if (out.height < sea - 32) {
+            if (out.deepOwner != hydrology || out.deepCell != cell) {
+                int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
+                out.deepFilled = hydrology.filled(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
+                out.deepOwner = hydrology;
+                out.deepCell = cell;
+            }
+            if (!out.deepFilled) {
+                out.waterTop = sea - 1;
+                return;
+            }
+        }
         if (out.riverOwner != hydrology || out.riverCell != cell) {
             int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
             out.rivers = hydrology.collect(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
@@ -187,6 +211,7 @@ public final class TerrainEngine {
         out.flood = w.flood;
         out.dryBed = w.dryBed;
         out.shore = w.shore;
+        out.salt = w.salt;
         int top = Integer.MIN_VALUE;
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
@@ -229,54 +254,95 @@ public final class TerrainEngine {
 
     /** Terrain before water: plates, mountains, hills, plateaus. Fast, for maps. */
     public void sampleBase(int x, int z, Column out) {
-        sampleBase(x, z, out, true);
+        macro.sample(x, z, out.macro);
+        shape(x, z, out, FULL);
     }
 
     /** The height alone, without hills and fine detail: what hydrology asks for at very many places. */
     double bare(int x, int z, Column out) {
-        sampleBase(x, z, out, false);
+        macro.sample(x, z, out.macro);
+        shape(x, z, out, BARE);
         return out.height;
     }
 
-    private void sampleBase(int x, int z, Column out, boolean all) {
-        Plates.Sample ps = out.plates;
-        plates.sample(x, z, ps);
+    /**
+     * Height, continentalness and size of the hills, without valleys and spurs in the mountains:
+     * for the climate and other questions about many places far apart. See {@link Macro#single}.
+     */
+    double rough(int x, int z, Lines.Near[] around, Column out) {
+        macro.single(x, z, around, out.plates, out.macro);
+        shape(x, z, out, ROUGH);
+        return out.height;
+    }
 
+    /** The same for a place that is not known beforehand. */
+    double rough(int x, int z, Column out) {
+        macro.single(x, z, out.plates, out.macro);
+        shape(x, z, out, ROUGH);
+        return out.height;
+    }
+
+    /** For {@link #rough}: what is around a square. */
+    Lines.Near[] around(double x0, double z0, double size) {
+        return macro.around(x0, z0, size);
+    }
+
+    /** Plate under a column and its nearest boundary, for debug screens and maps. */
+    public void plateInfo(int x, int z, Column out) {
+        plates.sample(x, z, out.plates);
+        out.plateId = out.plates.plateId;
+        out.boundaryDistance = out.plates.boundaryDistance;
+        out.convergence = out.plates.convergence;
+    }
+
+    /**
+     * The big shapes at one point: everything that changes little over a few dozen blocks. The
+     * plates there are already in ps. See {@link Macro}.
+     */
+    private void macroFields(double x, double z, Plates.Sample ps, Lines.Near[] lines, float[] out, int at) {
         // Coastline noise: bends coasts, makes bays, inland seas and offshore islands.
         double c = ps.continent + s.coastNoise() * coast.fbm(x, z, 1.0 / 5200, 5);
-        double base = c < 0 && c > -0.25 ? shoreFloor(x, z, c) : MathUtil.curve(c, CONT_X, CONT_Y);
         double land = MathUtil.smoothstep(-0.04, 0.2, c);
+        // Far out at sea; what only matters on land stays 0 there.
+        boolean far = c < -0.45;
 
         // Regions, thousands of blocks wide: great lowlands, plains, uplands. Along the inner foot
         // of a mountain belt the land is pressed down (Po, Ganges); most coasts have a coastal
         // plain, on some the high ground comes close to the sea.
-        double steepCoast = MathUtil.smoothstep(-0.05, 0.3, relief.fbm(x + 17_000, z + 17_000, 1.0 / 3400, 2));
+        double steepCoast = far ? 0 : MathUtil.smoothstep(-0.05, 0.3, relief.fbm(x + 17_000, z + 17_000, 1.0 / 3400, 2));
         double coastal = MathUtil.smoothstep(MathUtil.lerp(steepCoast, 0.16, 0.04), MathUtil.lerp(steepCoast, 0.97, 0.45), c);
         double foreland = ps.foreland * MathUtil.smoothstep(0.1, 0.5, c);
-        double high = MathUtil.smoothstep(-0.2, 0.5, regions.fbm(x, z, 1.0 / 11_500, 3)) * coastal * (1 - 0.9 * foreland);
+        double high = far ? 0 : MathUtil.smoothstep(-0.2, 0.5, regions.fbm(x, z, 1.0 / 11_500, 3)) * coastal * (1 - 0.9 * foreland);
         // Broad valleys: they join each other, run through mountains and uplands and open into the
         // lowlands, so the big rivers have somewhere to go.
-        double vn = Math.abs(regions.fbm(x + 50_000, z - 20_000, 1.0 / 7400, 3));
-        double valley = 1 - MathUtil.smoothstep(0.02, 0.13, vn);
-        base += UPLAND * high * (1 - 0.7 * valley);
+        double valley = far ? 0 : 1 - MathUtil.smoothstep(0.02, 0.13, Math.abs(valleyNoise(x, z)));
 
         // Medium warp gives mountains and hills twisting, non-grid shapes.
-        double mx = x + 260 * warp.fbm(x, z, 1.0 / 1400, 3);
-        double mz = z + 260 * warp.fbm(x + 9000, z - 5000, 1.0 / 1400, 3);
+        double mx = warpX(x, z), mz = warpZ(x, z);
 
-        // Mountains: plate uplift shaped by ridged noise. Uplift sets where, ridges set how.
+        // Where a belt is broad, its middle is a high plain between the outer ranges.
+        double tableland = MathUtil.smoothstep(0.2, 0.72, ps.beltCore) * land * (1 - 0.8 * valley);
         double up = MathUtil.smoothstep(0, 1, ps.uplift);
-        double ridge = mountains.ridged(mx, mz, 1.0 / 1800, 6);
-        double peak = 1 - (1 - ridge) * Math.sqrt(1 - ridge);
-        double mountainH = s.mountainHeight() * up * (0.2 + 0.8 * peak) * (0.35 + 0.65 * land) * (1 - 0.7 * valley);
+        double mountain = 0, crest = 0;
+        double[] range = new double[2];
+        if (up > 0) {
+            // Titans: rare giant ranges inside the strongest continent collisions.
+            double titan = ps.titanZone <= 0 ? 0 : ps.titanZone * MathUtil.smoothstep(0.35, 0.75, mountains.fbm(x, z, 1.0 / 6000, 2));
+            double open = openness(lines[2].distance(x, z));
+            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), range);
+            mountain = up * (0.1 + 1.25 * range[0]) * (0.35 + 0.65 * land) * open
+                    // The outer ranges stand higher than the high plain between them.
+                    * (1 + 0.35 * MathUtil.smoothstep(0.02, 0.25, ps.beltCore) * (1 - tableland))
+                    * (s.mountainHeight() + s.titanHeight() * titan);
+            crest = mountain * range[1] * open;
+        }
 
         // Old mountains, long worn down (Urals, Appalachians): long winding belts inside the
         // continents, lower and with rounder ridges than the young ranges at the plate edges.
         double inland = MathUtil.smoothstep(0.06, 0.4, c);
-        double line = relief.fbm(x + 40_000, z - 40_000, 1.0 / 15_000, 3);
+        double line = far ? 1 : relief.fbm(x + 40_000, z - 40_000, 1.0 / 15_000, 3);
         double old = Math.abs(line) >= 0.24 ? 0 : MathUtil.smoothstep(-0.12, 0.2, regions.fbm(x - 70_000, z, 1.0 / 10_000, 2))
                 * inland * (1 - up) * (1 - 0.8 * foreland);
-        double oldH = 0;
         if (old > 0) {
             // Distance from the axis in blocks, so that a belt is as wide where the noise is steep.
             double lx = (relief.fbm(x + 40_096, z - 40_000, 1.0 / 15_000, 3) - line) / 96;
@@ -285,113 +351,217 @@ public final class TerrainEngine {
             // A belt narrows and sinks towards its ends.
             double half = MathUtil.lerp(0.5 + 0.8 * relief.fbm(x - 15_000, z + 52_000, 1.0 / 5200, 2), 1400, 2600) * (0.35 + 0.65 * old);
             old *= (1 - MathUtil.smoothstep(0.05, 1, Math.abs(axis) / half)) * (1 - MathUtil.smoothstep(0.16, 0.24, Math.abs(line)));
-            if (old > 0) oldH = 0.62 * s.mountainHeight() * old * oldRidges(x, z, mx, mz, axis) * (1 - 0.7 * valley);
+            if (old > 0) {
+                double open = openness(lines[2].distance(x, z));
+                oldRidges(x, z, mx, mz, axis, range);
+                double height = 0.62 * s.mountainHeight() * old * range[0] * open;
+                mountain += height;
+                crest += height * range[1] * open;
+            }
         }
-        // Where a belt is broad, its middle is a high plain between the outer ranges.
-        double tableland = MathUtil.smoothstep(0.25, 0.6, ps.beltCore) * land * (1 - 0.8 * valley);
-        double rugged = Math.max(up * (1 - 0.8 * tableland), 0.7 * old);
-        // Those outer ranges stand higher than the plain between them.
-        mountainH *= 1 + 0.45 * MathUtil.smoothstep(0.02, 0.25, ps.beltCore) * (1 - tableland);
+        out[at + Macro.CREST] = (float) (mountain > 0 ? crest / mountain : 0);
 
-        // Titans: rare giant peaks inside the strongest continent collisions.
-        double titanMask = ps.titanZone * MathUtil.smoothstep(0.35, 0.75, mountains.fbm(x, z, 1.0 / 6000, 2));
-        double titanH = s.titanHeight() * titanMask * ridge * ridge;
+        out[at + Macro.CONTINENT] = (float) c;
+        out[at + Macro.UPLIFT] = (float) ps.uplift;
+        out[at + Macro.RIFT] = (float) ps.rift;
+        out[at + Macro.FORELAND] = (float) foreland;
+        out[at + Macro.HIGH] = (float) high;
+        out[at + Macro.VALLEY] = (float) valley;
+        out[at + Macro.WARP_X] = (float) (mx - x);
+        out[at + Macro.WARP_Z] = (float) (mz - z);
+        out[at + Macro.MOUNTAIN] = (float) mountain;
+        out[at + Macro.OLD] = (float) old;
+        out[at + Macro.TABLELAND] = (float) tableland;
+        out[at + Macro.STEEP_COAST] = (float) steepCoast;
+        if (far) {
+            // SWELL and what follows it, but not CREST.
+            java.util.Arrays.fill(out, at + Macro.ROUGH, at + Macro.CREST, 0);
+            out[at + Macro.SWELL] = 0;
+            return;
+        }
+        out[at + Macro.SWELL] = (float) relief.fbm(x - 8000, z + 8000, 1.0 / 2700, 2);
+        // Every area has its own character; lowlands are calm, uplands are rougher.
+        out[at + Macro.ROUGH] = (float) (0.5 + 0.5 * relief.fbm(x, z, 1.0 / 7000, 3) / 0.62 + 0.4 * (high - 0.5) - 0.3 * foreland);
+        out[at + Macro.PLATEAU] = (float) (plateaus.fbm(mx, mz, 1.0 / 8200, 4) + 0.14 * (high - 0.4) - 0.18 * foreland);
+        out[at + Macro.EDGE] = (float) (0.5 + 0.5 * plateaus.fbm(x, z, 1.0 / 3000, 2));
+        out[at + Macro.TABLE_TOP] = (float) (0.6 + 0.5 * plateaus.fbm(x, z, 1.0 / 9000, 2));
+        out[at + Macro.HILL_TOPS] = (float) (0.78 + 0.34 * relief.fbm(x + 3000, z - 9000, 1.0 / 1300, 2));
+    }
+
+    /** Zero along the main crests of the young ranges. */
+    private double crestNoise(double x, double z) {
+        return mountains.fbm(warpX(x, z), warpZ(x, z), 1.0 / 3500, 2);
+    }
+
+    /** Zero along the side ranges. */
+    private double branchNoise(double x, double z) {
+        return mountains.fbm(x - 83_000, z + 29_000, 1.0 / 2200, 3);
+    }
+
+    /** Zero along the axes of the great valleys. */
+    private double valleyNoise(double x, double z) {
+        return regions.fbm(x + 50_000, z - 20_000, 1.0 / 7400, 3);
+    }
+
+    /** How much of its height a range keeps near a great valley: it comes down to it over a long way. */
+    private static double openness(double away) {
+        return 0.3 + 0.7 * MathUtil.smoothstep(60, 1150, away);
+    }
+
+    private double warpX(double x, double z) {
+        return x + 260 * warp.fbm(x, z, 1.0 / 1400, 3);
+    }
+
+    private double warpZ(double x, double z) {
+        return z + 260 * warp.fbm(x + 9000, z - 5000, 1.0 / 1400, 3);
+    }
+
+    /**
+     * Young ranges, 0..1. The main crests are long winding lines from which side ranges branch
+     * off; along them summits and passes follow each other. The sides run out into a long gentle foot; the valleys
+     * and spurs on them come later, see {@link Valleys}. Gives the height and how close the nearest
+     * crest is (1 on it).
+     */
+    private void ranges(double x, double z, double mx, double mz, double away, double aside, double[] out) {
+        // Ranges are broad here and narrow there, and one side is steeper than the other.
+        double n = mountains.fbm(mx, mz, 1.0 / 3500, 2), side = n / Math.sqrt(n * n + 0.02);
+        double d = away / (1330 + 500 * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + 330 * side);
+        double crest = Math.exp(-2.3 * (Math.sqrt(d * d + 0.0009) - 0.03));
+        // Side ranges leave the main one and sink with the distance from it, as in the Caucasus.
+        double branch = (0.3 + 0.62 * crest) * Math.exp(-2.3 * (Math.sqrt(aside * aside + 1600) - 40) / 800);
+        double gap = crest - branch;
+        crest = 0.5 * (crest + branch + Math.sqrt(gap * gap + 0.0016)) - 0.02;
+        double summits = 0.76 + 0.3 * mountains.fbm(x + 31_000, z - 12_000, 1.0 / 2300, 2) + 0.18 * mountains.fbm(x + 7000, z - 3000, 1.0 / 640, 2);
+        out[0] = summits * crest;
+        out[1] = crest;
+    }
+
+    private static double steepness(double[] v, double land, double noRift) {
+        return Math.min(0.85, v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]) / 480) * land * noRift;
+    }
+
+    /** What the valleys ask for: see {@link Valleys.Range}. */
+    private void mountainAt(double x, double z, boolean alone, Valleys.State st) {
+        double[] v = st.macro.v;
+        if (alone) macro.single(x, z, st.plates, st.macro);
+        else macro.sample(x, z, st.macro);
+        double land = MathUtil.smoothstep(-0.04, 0.2, v[Macro.CONTINENT]);
+        st.steep = steepness(v, land, 1 - MathUtil.smoothstep(0, 0.5, v[Macro.RIFT] * land));
+        st.crest = v[Macro.CREST];
+        st.height = v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]);
+    }
+
+    /** How much of the land {@link #shape} works out. */
+    private static final int FULL = 0, BARE = 1, ROUGH = 2, MAP = 3;
+
+    /** The land at a column whose big shapes are already in out.macro. */
+    private void shape(int x, int z, Column out, int how) {
+        double[] v = out.macro.v;
+        double c = v[Macro.CONTINENT], uplift = v[Macro.UPLIFT], rift = v[Macro.RIFT], foreland = v[Macro.FORELAND], high = v[Macro.HIGH];
+        double valley = v[Macro.VALLEY], old = v[Macro.OLD], tableland = v[Macro.TABLELAND], steepCoast = v[Macro.STEEP_COAST];
+        double mx = x + v[Macro.WARP_X], mz = z + v[Macro.WARP_Z], mountain = v[Macro.MOUNTAIN];
+        double base = c < 0 && c > -0.25 ? shoreFloor(x, z, c) : MathUtil.curve(c, CONT_X, CONT_Y);
+        double land = MathUtil.smoothstep(-0.04, 0.2, c);
+        base += UPLAND * high * (1 - 0.7 * valley);
+        double up = MathUtil.smoothstep(0, 1, uplift);
+        double rugged = Math.max(up * (1 - 0.8 * tableland), 0.7 * old);
 
         // The land between is not level either: broad swells and hollows, a few thousand blocks wide.
-        double swell = 5 + 10 * high;
-        swell *= MathUtil.smoothstep(0.1, 0.6, c) * (1 - rugged) * relief.fbm(x - 8000, z + 8000, 1.0 / 2700, 2);
+        double swell = (5 + 10 * high) * MathUtil.smoothstep(0.1, 0.6, c) * (1 - rugged) * v[Macro.SWELL];
 
         // Rifts: long valleys where plates pull apart; under the sea they become ridges.
-        double riftH = ps.rift * MathUtil.lerp(land, 25, -45);
+        double riftH = rift * MathUtil.lerp(land, 25, -45);
+        double noRift = 1 - MathUtil.smoothstep(0, 0.5, rift * land);
 
-        double h = base + mountainH + titanH + oldH + swell + riftH;
-        if (tableland > 0) {
-            double top = base + 0.36 * s.mountainHeight() + 14 * relief.fbm(x - 8000, z + 8000, 1.0 / 2700, 2);
-            h = MathUtil.lerp(tableland, h, top + 0.12 * (mountainH + titanH));
+        // (The sides of a range are the steeper the higher it stands: see ranges.)
+        // The rivers see the big valleys and find their way through them. The smaller ones and the
+        // spurs between them stand back from the water like hills, see below.
+        double steep = steepness(v, land, noRift), cut = 0;
+        if (steep > Valleys.LEAST && (how == FULL || how == BARE)) {
+            for (int q = 0; q < Valleys.BIG; q++) cut += valleys.cut(q, x, z, steep, v[Macro.CREST], out.valleys);
         }
+
+        // The very crest is narrow; further down the sides flatten out more and more.
+        double narrow = v[Macro.CREST] * v[Macro.CREST];
+        narrow *= narrow;
+        double h = base + mountain * (0.9 + 0.3 * narrow * narrow) + swell + riftH;
+        if (tableland > 0) {
+            double top = base + 0.36 * s.mountainHeight() + 14 * v[Macro.SWELL];
+            h = MathUtil.lerp(tableland, h, top + 0.12 * mountain);
+        }
+        h -= cut;
 
         // Plateaus: raised flat tables with steep edges, away from mountain cores.
         // Rarer and larger than plain noise blobs; edges vary from sheer cliffs to gentle slopes.
-        double pn = plateaus.fbm(mx, mz, 1.0 / 8200, 4) + 0.14 * (high - 0.4) - 0.18 * foreland;
+        double pn = v[Macro.PLATEAU];
         // Edges are cut into spurs and side valleys, like real escarpments.
         if (pn > 0.12 && pn < 0.6) pn += 0.05 * MathUtil.smoothstep(0.12, 0.2, pn) * (1 - MathUtil.smoothstep(0.5, 0.6, pn)) * plateaus.fbm(mx - 900, mz + 400, 1.0 / 520, 3);
-        double edgeSoftness = MathUtil.lerp(0.5 + 0.5 * plateaus.fbm(x, z, 1.0 / 3000, 2), 0.025, 0.14);
+        double edgeSoftness = MathUtil.lerp(v[Macro.EDGE], 0.025, 0.14);
         double plateau = MathUtil.smoothstep(0.24, 0.24 + edgeSoftness, pn) * land * (1 - up) * (1 - 0.8 * valley);
         if (plateau > 0) {
             // Two levels of tables, like Orogeny: a second step rises on the biggest plateaus.
             double step2 = MathUtil.smoothstep(0.42, 0.42 + edgeSoftness, pn);
-            double top = base + s.plateauHeight() * (0.6 + 0.5 * plateaus.fbm(x, z, 1.0 / 9000, 2) + 0.55 * step2)
-                    + 6 * plateaus.fbm(x, z, 1.0 / 250, 3);
+            double top = base + s.plateauHeight() * (v[Macro.TABLE_TOP] + 0.55 * step2) + 6 * plateaus.fbm(x, z, 1.0 / 250, 3);
             h = MathUtil.lerp(plateau, h, Math.max(h, top));
         }
 
         // Fine detail so nothing is perfectly smooth; less on beaches and seabeds, least on
         // shallow flats (no speckle of tiny islands).
-        double fine = !all ? 0 : (2.5 + 5 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
+        double fine = how == BARE || how == ROUGH ? 0 : (2.5 - 0.9 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
         fine *= 0.3 + 0.7 * MathUtil.smoothstep(0, 5, Math.abs(h - EngineSettings.SEA_LEVEL + 0.5));
         h += fine;
         out.detail = fine;
 
         h = MathUtil.softCap(h, 560, EngineSettings.MAX_Y - 12);
         h = Math.max(h, EngineSettings.MIN_Y + 8);
-        if (!all) {
+        if (how == BARE) {
             out.height = h;
             return;
         }
 
         // Hills. Every area has its own character, from calm plains through rolling land to high
-        // hills; near and on mountains they are foothills and spurs.
-        // Lowlands are calm, uplands are rougher.
-        double rough = 0.5 + 0.5 * relief.fbm(x, z, 1.0 / 7000, 3) / 0.62 + 0.4 * (high - 0.5) - 0.3 * foreland;
-        double foot = MathUtil.smoothstep(0.03, 0.5, ps.uplift);
-        double size = s.hillHeight() / 60 * Math.max(MathUtil.curve(rough, HILL_X, HILL_Y), Math.max(70 * foot, 62 * old));
-        size *= (1 - 0.7 * valley) * (1 - 0.6 * tableland);
+        // hills; at the feet of the mountains they are foothills, on their sides the spurs stand.
+        double foot = MathUtil.smoothstep(0.03, 0.4, uplift);
+        double size = s.hillHeight() / 60 * Math.max(MathUtil.curve(v[Macro.ROUGH], HILL_X, HILL_Y), Math.max(66 * foot, 56 * old));
+        size *= (1 - 0.7 * valley) * (1 - 0.6 * tableland) * (1 - 0.9 * MathUtil.smoothstep(0.08, 0.3, steep));
         // On some coasts the hills come right down to the sea and end in slopes and cliffs, on
         // others the land rises slowly.
         size *= MathUtil.smoothstep(0.004, MathUtil.lerp(steepCoast, 0.24, 0.06), c) * (1 - 0.7 * plateau);
         // None on the floors of rifts, which may lie under the sea.
-        double noRift = 1 - MathUtil.smoothstep(0, 0.5, ps.rift * land);
         size *= noRift;
-        if (size > 0.5) {
+        if (size > 0.5 && how != ROUGH) {
             // A second, finer warp makes the valleys wind; tops differ in height from hill to hill.
             double hx = mx + 46 * warp.fbm(x - 3000, z + 7000, 1.0 / 310, 2);
             double hz = mz + 46 * warp.fbm(x + 5000, z + 1000, 1.0 / 310, 2);
-            double tops = 0.78 + 0.34 * relief.fbm(x + 3000, z - 9000, 1.0 / 1300, 2);
             // Low hills are also smaller and closer together, or they would read as flat ground.
             double large = MathUtil.smoothstep(26, 64, size);
             double shape = large > 0 ? hills.dissected(hx, hz, 1.0 / 980, 4) : 0;
             if (large < 1) shape = MathUtil.lerp(large, hills.dissected(hx + 7000, hz, 1.0 / 460, 3), shape);
-            out.hills = size * tops * shape;
+            out.hills = size * v[Macro.HILL_TOPS] * shape;
         } else {
             out.hills = 0;
         }
-        // Rock ridges and gullies on the flanks of the mountains, sharp on the young ranges.
-        double crag = s.mountainHeight() / 390 * Math.max(up * MathUtil.smoothstep(0.02, 0.35, ridge), 0.55 * old) * land * noRift
-                * (1 - 0.75 * valley) * (1 - 0.9 * tableland);
-        if (crag > 0.02) {
-            double gx = x + 0.5 * (mx - x) + 30 * warp.fbm(x + 700, z - 300, 1.0 / 220, 2);
-            double gz = z + 0.5 * (mz - z) + 30 * warp.fbm(x - 900, z + 400, 1.0 / 220, 2);
-            out.hills += 88 * crag * mountains.ridged(gx + 5000, gz - 9000, 1.0 / 430, 4);
+        // Smaller spurs and gullies on the sides of the mountains, running straight down them.
+        if (steep > Valleys.LEAST && how == FULL) {
+            double crest = v[Macro.CREST];
+            for (int q = Valleys.BIG; q < Valleys.SIZES; q++) out.hills += Valleys.depth(q, steep) * (Valleys.MOST - Valleys.OUT) - valleys.cut(q, x, z, steep, crest, out.valleys);
         }
-        out.hillSize = size + 40 * crag;
+        out.hillSize = size + 100 * steep;
         out.rugged = rugged;
 
         out.height = h;
         out.continent = c;
-        out.uplift = ps.uplift;
+        out.uplift = uplift;
         out.plateau = Math.max(plateau, tableland);
-        out.rift = ps.rift;
-        out.plateId = ps.plateId;
-        out.boundaryDistance = ps.boundaryDistance;
-        out.convergence = ps.convergence;
+        out.rift = rift;
     }
 
     /**
      * Ridges of old mountains, 0..1, as the Urals show them from above: several long ridges side by
      * side along the belt with valleys between them. Each rises and dies out on its own, winds a
-     * little, and has saddles.
+     * little, and has saddles. Gives the same as {@link #ranges}.
      */
-    private double oldRidges(int x, int z, double mx, double mz, double axis) {
+    private void oldRidges(double x, double z, double mx, double mz, double axis, double[] out) {
         double q = axis / 960 + 0.55 * mountains.fbm(x - 21_000, z + 13_000, 1.0 / 2900, 2) + 0.35 * mountains.fbm(mx + 8000, mz, 1.0 / 900, 2);
         // Spurs and side valleys: the flanks run out and draw back every few hundred blocks.
         double flank = 1 - 2 * Math.abs(q - Math.floor(q + 0.5));
@@ -400,7 +570,8 @@ public final class TerrainEngine {
         double grow = MathUtil.smoothstep(-0.45, 0.3, mountains.fbm(x + 7919 * k, z - 3571 * k, 1.0 / 3300, 2));
         double saddle = 0.72 + 0.28 * mountains.ridged(mx - 5000, mz + 5000, 1.0 / 1100, 3);
         // Long gentle foot, steeper towards a narrow crest.
-        return 0.14 + 0.86 * crest * (0.45 + 0.55 * crest) * (0.15 + 0.85 * grow) * saddle;
+        out[1] = crest;
+        out[0] = 0.14 + 0.86 * crest * (0.45 + 0.55 * crest) * (0.15 + 0.85 * grow) * saddle;
     }
 
     /**

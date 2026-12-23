@@ -52,6 +52,8 @@ final class Hydrology {
     private static final double LAKE_REACH = G * 1.33, LAKE_BANK = 40;
     /** Sediment floors fade out before this distance from their node. (The 4x4 window holds 1.65 G.) */
     private static final double FILL_REACH = G * 1.4;
+    /** No node farther than this is surely in the 4 x 4 window; no place is this far from every node. */
+    private static final double FILL_WIDE = G * 1.62;
 
     private static final int[] DI = {1, 1, 0, -1, -1, -1, 0, 1};
     private static final int[] DJ = {0, 1, 1, 1, 0, -1, -1, -1};
@@ -161,6 +163,8 @@ final class Hydrology {
         final Mouth[] mouth = new Mouth[TILE * TILE];
         /** Sediment floor at the node: NaN unknown, -inf none. */
         final float[] sedAt = new float[TILE * TILE];
+        /** For low ground: WATER when it is the sea, NOTHING when it is a hollow on land. */
+        final byte[] sea = new byte[TILE * TILE];
         /** What runs at the node, see {@link #stream}. */
         final byte[] stream = new byte[TILE * TILE];
         /** Water of the highest lake downstream of the node: NaN unknown, -inf none. */
@@ -360,8 +364,36 @@ final class Hydrology {
         return tile(n).steep[idx(n)];
     }
 
+    /** Low ground joined to fewer nodes of low ground than this (about 4 square km) is no sea. */
+    private static final int SEA_NODES = 256;
+
+    /**
+     * Whether a node lies in the sea or a big inland sea. A small hollow below sea level is land:
+     * water gathers there, but the rivers run on through it instead of ending in a pond.
+     */
     boolean ocean(long n) {
-        return h(n) < EngineSettings.SEA_LEVEL;
+        Tile t = tile(n);
+        int k = idx(n);
+        if (t.h[k] >= EngineSettings.SEA_LEVEL) return false;
+        byte c = t.sea[k];
+        if (c != UNKNOWN) return c == WATER;
+        // How far low ground goes from here. (The same answer for all of it, whoever asks first.)
+        ArrayList<Long> seen = new ArrayList<>();
+        HashSet<Long> known = new HashSet<>();
+        seen.add(n);
+        known.add(n);
+        boolean sea = false;
+        for (int q = 0; q < seen.size() && !sea; q++) {
+            for (int d = 0; d < 8 && !sea; d++) {
+                long m = step(seen.get(q), d);
+                if (h(m) >= EngineSettings.SEA_LEVEL || !known.add(m)) continue;
+                seen.add(m);
+                sea = seen.size() >= SEA_NODES || tile(m).sea[idx(m)] == WATER;
+            }
+        }
+        c = sea ? WATER : NOTHING;
+        for (long m : seen) tile(m).sea[idx(m)] = c;
+        return sea;
     }
 
     /** Steepest-descent neighbour index 0..7, DIR_PIT or DIR_OCEAN. */
@@ -371,7 +403,7 @@ final class Hydrology {
         byte d = t.dir[k];
         if (d != DIR_UNKNOWN) return d;
         double h0 = t.h[k];
-        if (h0 < EngineSettings.SEA_LEVEL) {
+        if (ocean(n)) {
             d = DIR_OCEAN;
         } else {
             int i = ni(n), j = nj(n);
@@ -476,7 +508,7 @@ final class Hydrology {
         parent.put(pit, NONE);
         while (!queue.isEmpty()) {
             Entry e = queue.poll();
-            if (e.id != pit && (e.h < EngineSettings.SEA_LEVEL || (e.h < level && before(sinkOf(e.id), pit)))) {
+            if (e.id != pit && (ocean(e.id) || (e.h < level && before(sinkOf(e.id), pit)))) {
                 return finish(pit, level, e.id, parent, popped);
             }
             level = Math.max(level, e.h);
@@ -494,6 +526,10 @@ final class Hydrology {
     }
 
     private Basin finish(long pit, double level, long outlet, Map<Long, Long> parent, List<Long> popped) {
+        if (outlet != NONE) {
+            Basin closed = closed(pit, level, popped);
+            if (closed != null) return closed;
+        }
         int area = 0;
         for (long m : popped) if (h(m) < level) area++;
         long[] path;
@@ -506,6 +542,30 @@ final class Hydrology {
             for (int k = 0; k < path.length; k++) path[k] = rev.get(rev.size() - 1 - k);
         }
         return new Basin(level, outlet, path, area);
+    }
+
+    /**
+     * In dry country a basin may never fill to its rim: the sun takes as much as the rivers bring.
+     * Its lake lies well below the rim, the rivers end there and none leaves (the Dead Sea, the
+     * Great Salt Lake). Returns that basin, or null when the water runs on towards the sea.
+     */
+    private Basin closed(long pit, double rim, List<Long> inside) {
+        double bottom = h(pit), arid = 1 - MathUtil.smoothstep(0.2, 0.42, rain(pit));
+        // Only wide basins gather enough water to have a lake at all.
+        if (arid <= 0 || inside.size() < 30 || rim - bottom < 8) return null;
+        long hash = Hash.mix(pit ^ seed ^ 0xD5EAL);
+        if (Hash.unit(hash) >= arid * MathUtil.lerp(MathUtil.smoothstep(30, 300, inside.size()), 0.2, 0.65)) return null;
+        // The more rain, the bigger the part of the basin that is under water.
+        double[] heights = new double[inside.size()];
+        for (int k = 0; k < heights.length; k++) heights[k] = h(inside.get(k));
+        Arrays.sort(heights);
+        double part = MathUtil.lerp(Hash.unit(Hash.mix(hash + 1)), 0.1, 0.4) * MathUtil.lerp(arid, 1.5, 0.7);
+        int area = (int) MathUtil.clamp(part * heights.length, 4, heights.length - 1);
+        double level = Math.max(Math.min(heights[area], rim - 2.5), bottom + 3);
+        // (The sea's level is the lowest that water has in this world.)
+        level = Math.max(level, EngineSettings.SEA_LEVEL + 0.2);
+        if (level > rim - 1.5) return null;
+        return new Basin(level, NONE, new long[]{pit}, area);
     }
 
     /** Whether a lake stands in a pit's basin. (Asks only about lower pits, so it always ends.) */
@@ -544,7 +604,10 @@ final class Hydrology {
             // lake at all when little is left of it, or its river would have to cut too deep.
             water = Math.min(b.level, spill(pit, b));
             if (water - h(pit) < Math.min(4, depth) || b.level - water > maxCut) wet = false;
+            // The sea comes in through such a gap: no lake of its own.
+            if (water < EngineSettings.SEA_LEVEL + 1) wet = false;
         }
+        if (wet && b.outlet == NONE && b.area < FLOOD_CAP / 2) water = Math.max(Math.min(b.level, spill(pit, b)), Math.max(h(pit) + 2, EngineSettings.SEA_LEVEL + 0.2));
         b.water = water;
         WET.setRelease(b, (byte) (wet ? 2 : 1));
         return b;
@@ -2355,6 +2418,8 @@ final class Hydrology {
         boolean dryBed;
         /** The stony strip along a mountain lake. */
         boolean shore;
+        /** The bare flat along a lake without a way out. */
+        boolean salt;
         /** River pieces near the column: how many, and for each its distance from the channel's edge, half width and reach. */
         int near;
         double[] nearRiver = new double[48];
@@ -2387,6 +2452,17 @@ final class Hydrology {
     /** v, or cap when it is higher; free (0..1) lets that share of what is over the cap through. */
     private static double atMost(double v, double cap, double free) {
         return v <= cap ? v : cap + (v - cap) * free;
+    }
+
+    /** Whether a lake or sediment may reach a column of the block box. */
+    boolean filled(int x0, int z0, int x1, int z1) {
+        for (int i = Math.floorDiv(x0, G) - 1; i <= Math.floorDiv(x1, G) + 2; i++) {
+            for (int j = Math.floorDiv(z0, G) - 1; j <= Math.floorDiv(z1, G) + 2; j++) {
+                long n = id(i, j);
+                if (!ocean(n) && (wetLakeAt(n) != null || sediment(n) != Double.NEGATIVE_INFINITY)) return true;
+            }
+        }
+        return false;
     }
 
     /** Hills keep this far from lakes at most. */
@@ -2547,7 +2623,7 @@ final class Hydrology {
         // level at the edge of the nodes' reach, then a bank slopes down to the land).
         Lake wet = null;
         double shoreRim = Double.NEGATIVE_INFINITY;
-        boolean stony = false;
+        boolean stony = false, salt = false;
         double outDist = 1e9; // to the nearest river
         // How far rivers here are left alone by the lake they run to (see lakeCap).
         double lakeOff = 0;
@@ -2646,6 +2722,9 @@ final class Hydrology {
                 up += byShore * rocks;
                 base = Math.max(rim, level - 1 + up);
                 stony = rough > 0.35 && wetDist < LAKE_REACH + 12 && up >= 0 && base < level + 1.9;
+                // Where the lake stood in wetter years it left salt and clay, wider on flat shores.
+                salt = wet.outlet == NONE && wet.area < FLOOD_CAP / 2 && up >= 0
+                        && base < level + 1.7 + 1.6 * courseNoise.sample(x / 58 + 23.1, z / 58 + 90.7);
             }
             if (wetDist < LAKE_REACH && base < level - 1) {
                 // Lake bed: bumps fade out towards the shore, at least one block of water.
@@ -2664,35 +2743,48 @@ final class Hydrology {
             }
         }
 
+        // The land that counts for how far from the sea a column is: a basin filled up with sediment
+        // is land, however far below sea level its rock lies.
+        double hEff = h;
         // Sediment-filled basins: a smooth blend of the filled nodes around, weighted by
         // distance. Towards the basin edge the floor sinks under the slopes instead of ending.
         if (!lake) {
-            double wAll = 0, wSed = 0, sum = 0;
+            double wAll = 0, wSed = 0, sum = 0, vAll = 0, vSed = 0, vSum = 0;
             for (int a = 0; a < 4; a++) {
                 for (int b = 0; b < 4; b++) {
                     long m = id(ci + a, cj + b);
                     double dx = nodeX(m) - x, dz = nodeZ(m) - z;
                     double d = Math.sqrt(dx * dx + dz * dz);
-                    if (d >= FILL_REACH) continue;
-                    double w = MathUtil.smoothstep(FILL_REACH, G * 0.5, d);
+                    if (d >= FILL_WIDE) continue;
+                    double w = d >= FILL_REACH ? 0 : MathUtil.smoothstep(FILL_REACH, G * 0.5, d);
+                    double v = MathUtil.sq(1 - d / FILL_WIDE);
                     wAll += w;
+                    vAll += v;
                     double sed = sediment(m);
                     if (sed == Double.NEGATIVE_INFINITY) continue;
                     wSed += w;
                     sum += w * sed;
+                    vSed += v;
+                    vSum += v * sed;
                 }
             }
+            // Between nodes that stand far apart there is less than one node's worth of weight. The
+            // nodes a little further off make up for it, or the floor would have holes there.
+            if (wAll < 1 && vAll > 0) {
+                double v = (1 - wAll) / vAll;
+                wSed += v * vSed;
+                sum += v * vSum;
+            }
             if (wSed > 0) {
-                // Less than one node's worth of weight around: the floor fades out too.
                 double f = wSed / Math.max(wAll, 1);
                 // (The last term has no lower limit: beside a deep drop the floor must fade out too.)
                 double fill = sum / wSed - 50 * (1 - f) * (1 - f) - 12 * (1 - f) - 3 * (1 / f - 1) + 0.35 * detail;
                 if (ground < fill) ground = fill;
+                hEff = Math.max(hEff, fill + 0.65 * detail);
             }
         }
 
         // River deltas: low islands and channels built out into the sea in front of a big mouth.
-        double hEff = h;
         boolean delta = false;
         if (!lake && h - detail < EngineSettings.SEA_LEVEL + 4) {
             double land = deltaGround(x, z, ground, h - detail, out);
@@ -2700,7 +2792,7 @@ final class Hydrology {
             if (land != ground) {
                 ground = land;
                 delta = true;
-                hEff = Math.max(h, land + detail);
+                hEff = Math.max(hEff, land + detail);
             }
         }
 
@@ -3035,6 +3127,7 @@ final class Hydrology {
         out.flood = flood;
         out.dryBed = dryBed;
         out.shore = stony && !lake && Double.isNaN(surface) && !dryBed;
+        out.salt = salt && !lake && Double.isNaN(surface) && !dryBed;
         out.offshore = !lake && !Double.isNaN(channel) && preRiver < EngineSettings.SEA_LEVEL - 1;
     }
 

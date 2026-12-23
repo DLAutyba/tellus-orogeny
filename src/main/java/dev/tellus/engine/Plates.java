@@ -31,6 +31,22 @@ final class Plates {
         /** Id of the nearest plate (debug only; jumps at boundaries by nature). */
         long plateId;
 
+        /** The fields that change smoothly from place to place, for averages between places. */
+        static final int KEPT = 6;
+
+        double[] keep() {
+            return new double[]{continent, uplift, rift, titanZone, foreland, beltCore};
+        }
+
+        void restore(double[] kept) {
+            continent = kept[0];
+            uplift = kept[1];
+            rift = kept[2];
+            titanZone = kept[3];
+            foreland = kept[4];
+            beltCore = kept[5];
+        }
+
         // Scratch: nearest plate centers, in plate units.
         final double[] cx = new double[N];
         final double[] cz = new double[N];

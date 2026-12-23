@@ -68,6 +68,8 @@ public final class Biomes {
             if (snowy(land)) return FROZEN_RIVER;
             return !river && (land == SWAMP || land == MANGROVE) ? land : RIVER;
         }
+        // (Low ground far from the coast is a pond, not a piece of ocean.)
+        if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(land(climate, c, x, z, t0, Climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
         if (!c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
         if (Surface.isBeach(c)) {
             return t < 0.5 ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;

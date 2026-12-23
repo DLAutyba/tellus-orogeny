@@ -378,6 +378,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         engine(random).sample(pos.getX(), pos.getZ(), c);
         info.add(String.format("Tellus v%d: ground %.1f cont %.2f uplift %.2f plateau %.2f rift %.2f",
                 algorithmVersion, c.height, c.continent, c.uplift, c.plateau, c.rift));
+        engine(random).plateInfo(pos.getX(), pos.getZ(), c);
         info.add(String.format("Tellus plate %08x edge %.0f conv %.2f", c.plateId & 0xffffffffL,
                 c.boundaryDistance, c.convergence));
         int biome = engine(random).biome(pos.getX(), pos.getZ(), c);
