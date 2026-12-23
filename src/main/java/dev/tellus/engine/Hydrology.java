@@ -1367,6 +1367,22 @@ final class Hydrology {
         double spurs;
         /** With a pool at that source, wider than the brook. */
         boolean pool;
+        /** How much each point belongs to the wet hollow around that source, 0..1, or null. */
+        double[] seep;
+        /** 1 where the spring has washed a niche with a steep back wall into its hill (see {@link Grotto}), else 0. */
+        double niche;
+        /** The cave the stream flows out of, or null; worked out when a chunk close by asks for it. */
+        private Grotto grotto;
+        private volatile boolean asked;
+
+        Grotto grotto(TerrainEngine engine) {
+            if (!asked) {
+                int s = segs / 2;
+                grotto = niche == 0 ? null : Grotto.dig(engine, x, z, s, Hash.mix(Double.doubleToLongBits(x[s]) ^ Hash.mix(Double.doubleToLongBits(z[s]) + 0x6707L)));
+                asked = true;
+            }
+            return grotto;
+        }
         /** A bed without water: a gully or a seasonal stream. */
         boolean dry;
         /** How far the dry bed reaches beyond the water on each side, where one passes into the other, or null. */
@@ -1386,9 +1402,15 @@ final class Hydrology {
         double steep;
         double minX, minZ, maxX, maxZ;
 
+        /** Width of the water on segment k at t (0..1). Above a spring none: a pool there ends round, not in a tongue. */
+        double wide(int k, double t) {
+            return spring && !dry && k < segs / 2 ? 0 : MathUtil.lerp(t, w[k], w[k + 1]);
+        }
+
         /** Water surface at piece parameter tg (0..1), d blocks from the middle line. */
         double surface(double tg, double d, boolean channel) {
-            if (tg < 0.5) return pa == null ? pb.top : pa.surface(0.5 + tg, d, channel, 0);
+            // (Above a spring only its own pool can hold water, and that is level.)
+            if (tg < 0.5) return pa == null || spring && !dry ? pb.top : pa.surface(0.5 + tg, d, channel, 0);
             return pb.surface(down(tg), d, channel, 0);
         }
 
@@ -1412,7 +1434,8 @@ final class Hydrology {
             if (tg < 0.5) return pa == null ? pb.top : pa.surface(0.5 + tg, 0, false, lag);
             double tau = down(tg), before = lag - tau * pb.len;
             // Looking back past the node, into the link above it. (Or the banks would step there.)
-            if (before > 0 && pa != null) return pa.surface(1, 0, false, before);
+            // (Not above a spring: there is no water to hold, and its first pool got walls of three blocks.)
+            if (before > 0 && pa != null && !spring) return pa.surface(1, 0, false, before);
             return pb.surface(tau, 0, false, lag);
         }
 
@@ -1548,6 +1571,24 @@ final class Hydrology {
             double[] l = new double[33];
             double from = Math.max(0, part - Math.max(24, 6 * now) / len);
             for (int i = 0; i <= 32; i++) l[i] = top - now * MathUtil.smoothstep(from, part, i / 32.0);
+            return new Profile(node, len, l);
+        }
+
+        /**
+         * The same way down, but its first part runs over the ground there: want[i] is the level the
+         * land asks for at point i of 32, or NaN. The water never climbs, and joins the old way by the last of them.
+         */
+        Profile along(double[] want) {
+            int last = 0;
+            while (last < 32 && !Double.isNaN(want[last])) last++;
+            double[] l = new double[33];
+            double least = surface(last / 32.0, 0, false, 0), before = Double.MAX_VALUE;
+            for (int i = 0; i <= 32; i++) {
+                l[i] = surface(i / 32.0, 0, false, 0);
+                if (i >= last) continue;
+                l[i] = MathUtil.lerp(MathUtil.smoothstep(0.35 * last, last, i), want[i], l[i]);
+                before = l[i] = Math.max(least, Math.min(before, l[i]));
+            }
             return new Profile(node, len, l);
         }
 
@@ -1999,6 +2040,7 @@ final class Hydrology {
             p.maxZ = Math.max(p.maxZ, p.z[k]);
         }
         p.bends();
+        if (main == NONE && !intoSea && p.pb.at.length == 0) rise(p, head);
         if (main == NONE) source(p, n, a, halfA, head, hash);
         if (!dry) {
             boolean from = main != NONE && stream(main) == DRY && wetLakeAt(main) == null, to = isMain && stream(down) == DRY;
@@ -2051,6 +2093,25 @@ final class Hydrology {
     }
 
     /**
+     * Lets a stream begin at the height of the land where it really is. Its level comes from the
+     * lattice, but its course does not run exactly through the nodes: on a slope the first water lay
+     * in a pit blocks deep, or on a mound of its own.
+     */
+    private void rise(Piece p, Profile head) {
+        TerrainEngine.Column c = new TerrainEngine.Column();
+        double[] want = new double[33];
+        Arrays.fill(want, Double.NaN);
+        for (int i = 0; i <= 15; i++) {
+            double at = (p.trib ? 0.5 + i / 64.0 : 0.5 + i / 32.0) * p.segs;
+            int k = Math.min(p.segs - 1, (int) at);
+            want[i] = groundAt(MathUtil.lerp(at - k, p.x[k], p.x[k + 1]), MathUtil.lerp(at - k, p.z[k], p.z[k + 1]), c) - 0.7;
+        }
+        p.pb = p.pb.along(want);
+        // The dry hollow above comes down to the new beginning.
+        if (p.pa != null && p.pa == head) p.pa = new Profile(head.node, Math.max(p.pb.top + 0.5, head.top), Math.max(0.5, head.top - p.pb.top), head.len);
+    }
+
+    /**
      * How a river begins, by its ground. High in the mountains it often flows out of a tarn, a
      * small lake in a cirque. Where the ground around the source is nearly flat it rises from a
      * pond; on a slope it springs from the head of its dry hollow as a trickle.
@@ -2069,6 +2130,15 @@ final class Hydrology {
         else pond = 0;
         // The hollow above carries no water.
         for (int k = 0; k < at; k++) p.w[k] = 0;
+        if (!p.dry) {
+            // The first water stands level with the grass in a small wet hollow, not in a slot.
+            p.seep = new double[p.segs + 1];
+            for (int k = 0; k <= p.segs; k++) {
+                double away = half(p.x[k], p.z[k], p.x[at], p.z[at]);
+                p.seep[k] = k < at ? MathUtil.smoothstep(9, 1, away) : MathUtil.smoothstep(26, 6, away);
+            }
+            if (pond == 0 && Hash.unit(Hash.mix(hash + 6)) < Grotto.SHARE && Grotto.hill(engine, p.x[at], p.z[at], p.pb.top)) p.niche = 1;
+        }
         if (pond == 0) return;
         // (Longer than wide where the ground is level, and with an uneven shore: see poolShore.)
         p.pool = true;
@@ -2087,6 +2157,8 @@ final class Hydrology {
     }
 
     private static final double POOL_SHORE = 0.32;
+    /** How far the wet hollow around a spring reaches on each side of the first water, in blocks. */
+    private static final double SEEP = 3.2;
 
     /**
      * How the edge of the water leaves its smooth line here, -1..1: one value for every river near a
@@ -2961,6 +3033,12 @@ final class Hydrology {
     /** Whether the soil at (x, z), at height ground, is kept damp by a stream or river beside it. */
     private boolean soaked(double x, double z, double ground, List<Piece> pieces, double[] near, int count) {
         for (int i = 0; i < count; i++) {
+            Piece p = pieces.get(i);
+            if (p.seep != null) {
+                // The wet patch around a spring, before there is any open water.
+                double away = half(x, z, p.x[p.segs / 2], p.z[p.segs / 2]);
+                if (away < 11 && ground < p.pb.top + 2.5 && away < 5 + 7 * bedNoise.sample(x / 11 - 8.3, z / 11 + 71.9)) return true;
+            }
             double half = near[i * 3 + 2], gap = near[i * 3] - half;
             if (gap > 8 || half < 0.72 || pieces.get(i).dry || ground >= Math.floor(near[i * 3 + 1] + 1e-4) + 2) continue;
             if (gap < 1.6 + Math.min(3, 0.2 * half) + 2.6 * bedNoise.sample(x / 13 + 51.1, z / 13 - 20.4)) return true;
@@ -3059,7 +3137,7 @@ final class Hydrology {
                     // Behind either end of the piece, measure along the river beyond it.
                     boolean capped = (k == 0 && tRaw < 0) || (k == segs - 1 && tRaw > 1);
                     nearTg = (k + (capped ? tRaw : t)) / segs;
-                    nearHalf = MathUtil.lerp(t, p.w[k], p.w[k + 1]) * 0.5;
+                    nearHalf = p.wide(k, t) * 0.5;
                 }
             }
             nearD = Math.sqrt(nearD);
@@ -3080,9 +3158,10 @@ final class Hydrology {
             near[pi * 3 + 1] = nearD - nearHalf < 16 && nearD > nearHalf ? bankNear(p, x, z, nearD) : p.bank(nearTg);
             if (p.spring && nearTg < 0.5) {
                 // The dry hollow above a source has no water to hold: the bank falls off along it,
-                // measured from the source, however steep the hollow itself is.
+                // measured from the source, however steep the hollow itself is. (Its pool has a bank all around.)
+                double held = p.pool ? 0.5 * p.w[segs / 2] * (1 + POOL_SHORE) + 1.5 : 0;
                 double sx = p.x[segs / 2] - x, sz = p.z[segs / 2] - z;
-                near[pi * 3 + 1] = Math.min(near[pi * 3 + 1], p.bank(0.5) + 1 - 1.2 * Math.max(0, Math.sqrt(sx * sx + sz * sz) - nearD));
+                near[pi * 3 + 1] = Math.min(near[pi * 3 + 1], p.bank(0.5) + 1 - 1.2 * Math.max(0, Math.sqrt(sx * sx + sz * sz) - Math.max(nearD, held)));
             }
             near[pi * 3 + 2] = nearHalf;
             riverDist = Math.min(riverDist, nearD - nearHalf);
@@ -3228,7 +3307,8 @@ final class Hydrology {
         }
         // (The shelf of a lake in such a basin is that sediment too, and so is the shore of any lake:
         // cut down to the low land by the sea, it would leave the water standing as a wall.)
-        if (wet != null && (!lake || top > wet.water - 4)) hEff = Math.max(h, ground);
+        // (Under the water as well: without it the shelf around an island broke off into the old sea floor.)
+        if (wet != null) hEff = Math.max(h, ground);
         if (!lake) {
             double wAll = 0, wSed = 0, sum = 0, vAll = 0, vSed = 0, vSum = 0, vPan = 0, wHigh = 0;
             for (int a = 0; a < 4; a++) {
@@ -3380,7 +3460,7 @@ final class Hydrology {
                 // Behind the start of a segment the banks follow the river further upstream: the
                 // segment below a fall must not carve its lower valley back past the lip.
                 double tgBack = (k + Math.min(t, tRaw)) / segs;
-                double bw = MathUtil.lerp(t, p.w[k], p.w[k + 1]);
+                double bw = p.wide(k, t);
                 if (p.pool) bw *= poolAt(pool, d, 0.5 * bw);
                 double half = falls ? bw * 0.5 : ragged(rag, d, bw * 0.5);
                 double bank = atMost(p.bank(tgBack), lakeCap, lakeFree);
@@ -3465,6 +3545,8 @@ final class Hydrology {
                         flood *= side > 0 ? 1 - 0.7 * side : 1 - 0.8 * side;
                     }
                     flood *= broadness(broad, bw);
+                    double seep = p.seep == null ? 0 : MathUtil.lerp(t, p.seep[k], p.seep[k + 1]);
+                    flood += SEEP * (1 + p.niche) * seep;
                     double edge = Math.max(0, d - (p.reach - p.rim));
                     if (falls) {
                         // The cliff curves around a fall like an amphitheatre: away from the
@@ -3477,7 +3559,8 @@ final class Hydrology {
                     // valley side climbs to it within a limited distance: an escarpment, not a
                     // ramp cut hundreds of blocks into the high ground (which would leave the
                     // streams up there perched above it).
-                    double climb = Math.max(p.steep, (h - detail - bank - 1) / (VALLEY_CLIMB + 3 * bw));
+                    // (Around a spring the slope stands closer: a hollow in the hillside, not a long cut.)
+                    double climb = Math.max(Math.max(p.steep, (1.2 + 1.6 * p.niche) * seep), (h - detail - bank - 1) / (VALLEY_CLIMB + 3 * bw));
                     // The lie of the land by the water. Dry country and the outer side of a bend
                     // have a bank of some blocks; in wet lowlands the water is level with the
                     // grass, and low places behind the bank stand under water. Where the river
@@ -3497,12 +3580,12 @@ final class Hydrology {
                     // (A high bank slopes up from the water, steeply only where the river undercuts it.)
                     double slope = p.dry ? 0.5 : 0.4 + 0.45 * Math.max(0, across);
                     rise = MathUtil.clamp(rise, 0.1 - 1.05 * under, Math.min(4, 0.95 + (p.dry ? 0 : 1.3 * (1 - green) + 2.2 * Math.max(0, across - 0.28)) + slope * (d - half)));
-                    rise = MathUtil.lerp(calm, Piece.RAPIDS_BANK, rise);
+                    rise = MathUtil.lerp(calm, Piece.RAPIDS_BANK, Math.min(rise, 4 - 3.7 * seep));
                     if (k == nearK[pieceIndex]) {
                         nearRise = rise;
                         nearCalm = calm;
                     }
-                    double wall = MathUtil.lerp(calm, bank, water) + rise + Math.max(0, d - half - flood + spur * p.spurs) * climb + 0.03 * edge * edge;
+                    double wall = MathUtil.lerp(calm, bank, water) + rise + Math.max(0, d - half - flood + spur * p.spurs * (1 - seep)) * climb + 0.03 * edge * edge;
                     if (wall < wallMin) {
                         if (water != wallLevel) {
                             otherMin = wallMin;
@@ -3748,7 +3831,7 @@ final class Hydrology {
             }
             double[][] built;
             if (kind == DELTA) {
-                int mains = (int) MathUtil.clamp(Math.round(2.5 + 3 * (1 - elong) * (0.5 + 0.5 * flat) + w0 / 25 + r3), 2, 8);
+                int mains = (int) MathUtil.clamp(Math.round(3.5 + 3 * (1 - elong) * (0.5 + 0.5 * flat) + w0 / 25 + r3), 3, 9);
                 int creeks = (int) Math.round((8 + 24 * (1 - elong) * (0.4 + 0.6 * flat)) * (0.6 + 0.8 * wet) * (0.7 + 0.6 * r1));
                 built = deltaFan(apexX, apexZ, ux, uz, w0, reach, fan, mains, creeks, hash);
             } else {
@@ -3810,10 +3893,13 @@ final class Hydrology {
         double[] todo = new double[9 * 16];
         int nt = 0;
         long r = Hash.mix(hash + 101);
-        double[] first = {ax, az, base, w0, 0, base - fan / 2, base + fan / 2, reach * (0.9 + 0.25 * Hash.unit(r)), mains - 1};
+        double[] first = {ax, az, base, w0, 0, base - fan / 2, base + fan / 2, reach * (1.04 + 0.12 * Hash.unit(r)), mains - 1};
         System.arraycopy(first, 0, todo, 0, 9);
         nt = 9;
-        double step = Math.max(6, reach / 26);
+        double step = Math.max(5, reach / 38);
+        // An arm carries a part of the river and is narrower than it; none is wide for its length,
+        // or there is no room for its bends and the delta looks like a hand.
+        double fit = Math.max(7, 0.12 * reach);
         while (nt > 0) {
             nt -= 9;
             double x = todo[nt], z = todo[nt + 1], heading = todo[nt + 2], w = todo[nt + 3], s = todo[nt + 4];
@@ -3821,26 +3907,30 @@ final class Hydrology {
             int splits = (int) todo[nt + 8];
             r = Hash.mix(r + 31);
             long wn = Hash.mix(r + 5);
-            double wave = (4 * w + 45) * (0.7 + 0.6 * Hash.unit(Hash.mix(r + 1)));
-            double swing = 0.25 + 0.3 * Hash.unit(Hash.mix(r + 2));
+            double wave = (1.5 * Math.min(w, fit) + 20) * (0.7 + 0.6 * Hash.unit(Hash.mix(r + 1)));
+            double swing = 1 + 0.5 * Hash.unit(Hash.mix(r + 2));
             double start = s, course = heading, run = 0;
             // The first split comes soon after the apex; later ones at irregular distances.
             double nextSplit = s + (end - s) * (0.03 + 0.17 * Hash.unit(Hash.mix(r + 3)));
             while (s < end && ns + Mouth.SEG <= Mouth.SEG * 400) {
                 course += 0.12 * ((lo + hi) / 2 - course); // drifts to the middle of its own part of the fan
                 double h = course + swing * (0.7 * wander(wn, run / wave) + 0.3 * wander(wn + 77, run / (0.35 * wave)));
-                heading = MathUtil.clamp(h, lo, hi);
+                heading = MathUtil.clamp(h, lo - 0.6, hi + 0.6);
                 double nx = x + StrictMath.cos(heading) * step, nz = z + StrictMath.sin(heading) * step;
-                double wNext = Math.max(3, w * (1 - 0.12 * step / reach));
+                double wNext = Math.max(3, MathUtil.lerp(MathUtil.clamp(7 * step / reach, 0, 0.5), w, Math.min(w, fit)) * (1 - 0.3 * step / reach));
                 if (ns + Mouth.SEG > seg.length) seg = Arrays.copyOf(seg, seg.length * 2);
                 double f0 = (s - start) / (end - start), f1 = Math.min(1, (s + step - start) / (end - start));
-                double[] v = {x, z, nx, nz, w, wNext, s / reach, (s + step) / reach, f0, f1, 0};
+                // (Here it spreads over a shoal, there it runs narrow between its banks.)
+                // (How far out it has come, not how long it is: a winding arm must reach the sea too.)
+                double sNext = Math.min(s + step, Math.max(s + 0.3 * step, Math.sqrt((nx - ax) * (nx - ax) + (nz - az) * (nz - az))));
+                f1 = Math.min(1, (sNext - start) / (end - start));
+                double[] v = {x, z, nx, nz, Math.max(3, w * swell(wn, run, fit)), Math.max(3, wNext * swell(wn, run + step, fit)), s / reach, sNext / reach, f0, f1, 0};
                 System.arraycopy(v, 0, seg, ns, Mouth.SEG);
                 ns += Mouth.SEG;
                 x = nx;
                 z = nz;
                 w = wNext;
-                s += step;
+                s = sNext;
                 run += step;
                 if (splits > 0 && s >= nextSplit && s < end - 0.12 * reach && w >= 5 && nt + 18 <= todo.length) {
                     r = Hash.mix(r + 17);
@@ -3851,15 +3941,16 @@ final class Hydrology {
                     int childSplits = (int) Math.floor((splits - 1) * Hash.unit(Hash.mix(r + 3)) * (0.5 + share));
                     childSplits = Math.min(childSplits, splits - 1);
                     double cLo = low ? lo : cut, cHi = low ? cut : hi;
-                    double childEnd = Math.min(reach * 1.15, s + (end - s) * (0.55 + 0.55 * Hash.unit(Hash.mix(r + 4))));
+                    // (Past the edge of the delta plain: every arm opens into the sea.)
+                    double childEnd = reach * (1.03 + 0.12 * Hash.unit(Hash.mix(r + 4)));
                     // The two arms part at a clear angle, each turning towards its own side.
                     double ch = MathUtil.lerp(0.5, heading, (cLo + cHi) / 2);
                     ch = MathUtil.clamp(low ? Math.min(ch, heading - 0.35) : Math.max(ch, heading + 0.35), cLo, cHi);
-                    double[] child = {x, z, ch, Math.max(3, w * Math.sqrt(share) * 1.08), s,
+                    double[] child = {x, z, ch, Math.max(3, Math.min(w, 1.3 * fit) * Math.sqrt(share)), s,
                             cLo, cHi, childEnd, childSplits};
                     System.arraycopy(child, 0, todo, nt, 9);
                     nt += 9;
-                    w = Math.max(3, w * Math.sqrt(1 - share) * 1.05);
+                    w = Math.max(3, w * Math.sqrt(1 - share));
                     if (low) lo = cut;
                     else hi = cut;
                     course = MathUtil.clamp(low ? Math.max(course, heading + 0.2) : Math.min(course, heading - 0.2), lo, hi);
@@ -3889,11 +3980,12 @@ final class Hydrology {
             double len = reach * (0.08 + 0.22 * Hash.unit(Hash.mix(r + 4)));
             double s = seg[at + 7] * reach, cStep = Math.max(4, step * 0.6), run = 0;
             long wn = Hash.mix(r + 6);
-            double course = heading, wave = 8 * w + 20;
+            double course = heading, wave = 3 * w + 14;
             // Start inside the parent channel, so the creek opens into it.
             double x = px - StrictMath.cos(heading) * 0.5 * pw, z = pz - StrictMath.sin(heading) * 0.5 * pw;
-            while (run < len && ns + Mouth.SEG <= Mouth.SEG * 400) {
-                double h = course + 0.7 * wander(wn, run / wave);
+            // (Not beyond the plain: there each would stand in the sea with a rim of land around it.)
+            while (run < len && MathUtil.sq(x - ax) + MathUtil.sq(z - az) < MathUtil.sq(0.8 * reach) && ns + Mouth.SEG <= Mouth.SEG * 400) {
+                double h = course + 1.1 * wander(wn, run / wave);
                 double nx = x + StrictMath.cos(h) * cStep, nz = z + StrictMath.sin(h) * cStep;
                 if (ns + Mouth.SEG > seg.length) seg = Arrays.copyOf(seg, seg.length * 2);
                 double[] v = {x, z, nx, nz, w, Math.max(2, w * 0.92), s / reach, (s + cStep) / reach, run / len, Math.min(1, (run + cStep) / len), 1};
@@ -3907,6 +3999,11 @@ final class Hydrology {
             }
         }
         return new double[][]{Arrays.copyOf(seg, ns), Arrays.copyOf(bar, nb)};
+    }
+
+    /** How wide a delta channel is after {@code run} blocks, against its mean. */
+    private static double swell(long h, double run, double fit) {
+        return 1 + 0.38 * wander(h + 177, run / (2.2 * fit + 12)) * MathUtil.smoothstep(0, 2 * fit, run);
     }
 
     /** Sand bars off a plain mouth on a sandy coast: one or two shoals, not a fan. */
@@ -4052,7 +4149,9 @@ final class Hydrology {
                     if (peak > ground) raised = Math.max(raised, ground + (peak - ground) * bump * reachF * shallow);
                 }
                 if (!m.delta) continue;
-                double pn = deltaNoise.sample(m.noiseX - x / 16.0, m.noiseZ + z / 16.0);
+                // (Pools of every size, in groups; with a single noise the islands looked like cheese.)
+                double pn = 0.62 * deltaNoise.sample(m.noiseX - x / 31.0, m.noiseZ + z / 31.0) + 0.42 * deltaNoise.sample(m.noiseX - x / 12.0, m.noiseZ + z / 12.0)
+                        + 0.4 * deltaNoise.sample(m.noiseX + z / 90.0, m.noiseZ - x / 90.0) - 0.06;
                 double front = m.front * (0.6 + 0.8 * outline);
                 double nearMain = Double.MAX_VALUE;
                 double[] sg = m.seg;
@@ -4068,7 +4167,9 @@ final class Hydrology {
                     // Land along the channel, narrowing seawards and dying out just before the
                     // channel's own mouth, so every channel opens into the sea.
                     double band = 0.5 * wc + m.band * (6 + 0.12 * m.reach) * (1 - 0.45 * sc) * (0.7 + 0.6 * outline)
-                            * (minor ? 0.5 : 1 - 0.85 * MathUtil.smoothstep(0.8, 1.0, fc));
+                            * (minor ? 0.5 : 1 - 0.85 * MathUtil.smoothstep(0.7, 0.95, fc));
+                    // (No rim around the very end: it closed the channel off from the sea.)
+                    if (!minor) band = MathUtil.lerp(MathUtil.smoothstep(0.88, 0.97, fc), band, 0.45 * wc);
                     if (!minor) nearMain = Math.min(nearMain, dc - 0.5 * wc);
                     double under = sea - 1.3 - 2.5 * sc - 16 * (1 - shallow) - front * Math.max(0, dc - 0.8 * band);
                     // (Nothing to raise or carve here: skipping changes nothing.)
@@ -4087,6 +4188,8 @@ final class Hydrology {
                         // Creeks are shallow; channels shoal a little towards their bar.
                         double depth = minor ? 0.8 + 0.12 * wc : (1.2 + 0.07 * wc) * (1 - 0.35 * MathUtil.smoothstep(0.85, 1.0, fc));
                         double bed = sea - 1 - depth * (1 - rr * rr) - 0.6;
+                        // (At its mouth it runs out over the shoal instead of ending as a round pit.)
+                        if (!minor) bed = MathUtil.lerp(MathUtil.smoothstep(0.75, 1, fc), bed, Math.max(bed, sea - 2.4));
                         carved = Math.min(carved, bed + (1 - reachF) * 20);
                         out.deltaChannel = Math.max(out.deltaChannel, wc);
                     }
@@ -4185,10 +4288,10 @@ final class Hydrology {
         double dm = Math.sqrt(ex * ex + ez * ez), half = p.bw[b] * 0.5 + ragSize(p.bw[b] * 0.5);
         if (dm < half) return Double.NEGATIVE_INFINITY;
         if (dm >= p.reach) return Double.POSITIVE_INFINITY;
-        double floodMax = floodplain(p.bw[b], p.steep, p.bDamp[b]) * 1.8 * Math.max(broad, broadness(broad, p.bw[b]));
+        double floodMax = floodplain(p.bw[b], p.steep, p.bDamp[b]) * 1.8 * Math.max(broad, broadness(broad, p.bw[b])) + (p.seep == null ? 0 : SEEP * (1 + p.niche));
         double climbMin = Math.max(p.steep, (land - p.bankTop - 1) / (VALLEY_CLIMB + 3 * p.bw[b]));
         double edgeMin = Math.max(0, dm - (p.reach - p.rim));
-        return p.bBank[b] + p.bRise[b] + Math.max(0, dm - half - floodMax + spur * p.spurs) * climbMin + 0.03 * edgeMin * edgeMin;
+        return p.bBank[b] + p.bRise[b] + Math.max(0, dm - half - floodMax + (p.seep == null ? spur : Math.min(0, spur)) * p.spurs) * climbMin + 0.03 * edgeMin * edgeMin;
     }
 
     /** Nearest lattice node to a block position. */

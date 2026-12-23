@@ -36,15 +36,15 @@ public final class Surface {
                 : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 ? c.bank : c.damp ? DAMP : LAND;
     }
 
-    /** Beaches lie within about this much continent value of the coast (0.01 is ~13 blocks). */
-    public static final double BEACH_CONTINENT = 0.022;
+    /** For {@link TerrainEngine.Column#beach}: grass, forest or rock down to the water. */
+    static final double NO_BEACH = -1;
 
     /** Where hills this high come down to the sea, the shore is rock and gravel instead of sand. */
     static final double ROCKY_COAST = 7;
 
     /** Low land right by the sea: sand, and the beach biome. */
     public static boolean isBeach(TerrainEngine.Column c) {
-        return c.height < EngineSettings.SEA_LEVEL + 3 && c.continent < BEACH_CONTINENT && !c.delta;
+        return c.height < EngineSettings.SEA_LEVEL + 3 && c.continent < c.beach && !c.delta;
     }
 
     /** One decided column. */
@@ -101,9 +101,13 @@ public final class Surface {
     /** Bare rock: stone with gently tilted layers of another kind, which one depends on the region. */
     static int rock(int x, int z, int y) {
         int layer = (int) Math.floor((y + 14 * blob(0x20C4L, x / 160.0, z / 160.0)) / 3.0);
-        double u = Hash.unit(Hash.cell(0x20C5L, layer, 0));
+        long own = Hash.cell(0x20C5L, layer, 0);
+        double u = Hash.unit(own);
         if (u < 0.6) return STONE;
-        double region = blob(0x20C6L, x / 900.0, z / 900.0);
+        // Every layer thins out and changes at places of its own: with one border for the whole
+        // region all the stripes of a mountain ended on one vertical line.
+        if (u < 0.62 + 0.3 * (blob(own, x / 130.0, z / 130.0) - 0.4)) return STONE;
+        double region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.3 * (Hash.unit(Hash.mix(own)) - 0.5);
         if (region < 0.38) return u < 0.85 ? ANDESITE : TUFF;
         if (region < 0.52) return u < 0.8 ? GRANITE : STONE;
         if (region < 0.6) return u < 0.64 ? CALCITE : u < 0.75 ? TUFF : ANDESITE;

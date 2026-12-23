@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 20;
+    public static final int ALGORITHM_VERSION = 21;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -57,6 +57,8 @@ public final class TerrainEngine {
         public double rugged;
         /** Continentalness, -1 deep ocean .. 1 deep inland. */
         public double continent;
+        /** Up to which continentalness the low ground by the sea is a beach; {@link Surface#NO_BEACH} where it has none. */
+        public double beach;
         public double uplift;
         public double plateau;
         public double rift;
@@ -159,6 +161,7 @@ public final class TerrainEngine {
         out.damp = false;
         out.bank = 0;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
+        out.beach = 0.006;
     }
 
     private final Hydrology hydrology;
@@ -182,6 +185,7 @@ public final class TerrainEngine {
         out.damp = false;
         out.bank = 0;
         int sea = EngineSettings.SEA_LEVEL;
+        out.beach = Surface.NO_BEACH;
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
         // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta. (A deep hollow
         // in the land is no sea: a lake stands there, or sediment has filled it up.)
@@ -226,6 +230,43 @@ public final class TerrainEngine {
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
         out.waterTop = top;
+        if (out.continent < 0.06 && out.continent > -0.1 && out.height < sea + 3 && out.height >= sea - 2 && !out.lake) out.beach = beach(x, z, out);
+    }
+
+    /**
+     * How the coast looks here. Sand gathers in bays and on open shallow coasts, in strips of a few
+     * to some thirty blocks; capes below hills are bare rock; between them the grass or the forest
+     * goes down to the water.
+     */
+    private double beach(int x, int z, Column c) {
+        double around = 0;
+        for (int side = -170; side <= 170; side += 340) {
+            around += 0.25 * (macro.value(Macro.CONTINENT, x + side, z, c.macro) + macro.value(Macro.CONTINENT, x, z + side, c.macro));
+        }
+        double bay = MathUtil.clamp((around - c.continent) / 0.02, -1, 1);
+        double sand = shore.fbm(x - 9100, z + 6200, 1.0 / 800, 3) + 0.25 * bay + 0.3 * (shoreFlats(x, z) - 0.4) - 0.3 * shoreDrop(x, z);
+        double wide = 30 * MathUtil.smoothstep(0.02, 0.6, sand);
+        if (c.hillSize > Surface.ROCKY_COAST && bay < 0.3) wide = Math.max(wide, 9);
+        wide *= 1 + 0.5 * detail.sample(x / 37.0 + 5.1, z / 37.0 - 8.8) + 0.3 * detail.sample(x / 12.0 - 2.7, z / 12.0 + 6.4);
+        // (The water's edge lies a little out from continentalness 0: see shoreFloor.)
+        return wide < 2.5 ? Surface.NO_BEACH : wide * macro.slope(Macro.CONTINENT, x, z, c.macro) - 0.0125;
+    }
+
+    /** The grottoes that reach into the block box (at most a chunk), around a column just sampled into {@code c}. */
+    public java.util.List<Grotto> grottoes(int x0, int z0, int x1, int z1, Column c) {
+        java.util.List<Grotto> out = java.util.List.of();
+        long cell = ((long) Math.floorDiv(x0, RIVER_CELL) << 32) | (Math.floorDiv(z0, RIVER_CELL) & 0xffffffffL);
+        if (c.riverOwner != hydrology || c.riverCell != cell) return out;
+        for (Hydrology.Piece p : c.rivers) {
+            if (p.seep == null) continue;
+            double sx = p.x[p.segs / 2], sz = p.z[p.segs / 2];
+            if (sx < x0 - Grotto.REACH || sx > x1 + Grotto.REACH || sz < z0 - Grotto.REACH || sz > z1 + Grotto.REACH) continue;
+            Grotto g = p.grotto(this);
+            if (g == null || !g.touches(x0, z0, x1 + 1, z1 + 1)) continue;
+            if (out.isEmpty()) out = new java.util.ArrayList<>(2);
+            out.add(g);
+        }
+        return out;
     }
 
     public EngineSettings settings() {
@@ -504,13 +545,27 @@ public final class TerrainEngine {
         // Plateaus: raised flat tables with steep edges, away from mountain cores.
         // Rarer and larger than plain noise blobs; edges vary from sheer cliffs to gentle slopes.
         double pn = v[Macro.PLATEAU];
-        // Edges are cut into spurs and side valleys, like real escarpments.
-        if (pn > 0.12 && pn < 0.6) pn += 0.05 * MathUtil.smoothstep(0.12, 0.2, pn) * (1 - MathUtil.smoothstep(0.5, 0.6, pn)) * plateaus.fbm(mx - 900, mz + 400, 1.0 / 520, 3);
-        double edgeSoftness = MathUtil.lerp(v[Macro.EDGE], 0.025, 0.14);
-        double plateau = MathUtil.smoothstep(0.24, 0.24 + edgeSoftness, pn) * land * (1 - up) * (1 - 0.8 * valley);
-        if (plateau > 0) {
+        double plateau = 0;
+        if (pn > FOOT) {
+            // Edges are cut into spurs and side valleys, like real escarpments. All that bends them
+            // is measured in blocks: where the noise is nearly level, the same amount of noise drew
+            // a maze of little walls.
+            double sheer = 0, ledges = 0;
+            if (pn < 0.62) {
+                double kind = 0.5 + 0.62 * plateaus.fbm(x + 6100, z - 2700, 1.0 / 1500, 2) + 0.5 * (0.5 - v[Macro.EDGE]);
+                sheer = MathUtil.smoothstep(0.3, 0.5, kind);
+                double block = how == ROUGH ? 0 : Math.min(0.0014, macro.slope(Macro.PLATEAU, x, z, out.macro))
+                        * MathUtil.smoothstep(FOOT, 0.16, pn) * (1 - MathUtil.smoothstep(0.54, 0.62, pn));
+                pn += 42 * block * plateaus.fbm(mx - 900, mz + 400, 1.0 / 520, 3);
+                if (sheer > 0) {
+                    // Ribs and gullies: a wall comes forward and draws back every few dozen blocks.
+                    pn += block * sheer * (15 * plateaus.sample(x / 118.0 - 31.7, z / 118.0 + 8.4) + 6 * plateaus.sample(x / 41.0 + 12.9, z / 41.0 - 27.1));
+                    ledges = MathUtil.smoothstep(0.02, 0.32, plateaus.sample(x / 1900.0 + 77.7, z / 1900.0 - 41.3));
+                }
+            }
+            plateau = plateauSide(pn - 0.24, sheer, ledges, 0.15) * land * (1 - up) * (1 - 0.8 * valley);
             // Two levels of tables, like Orogeny: a second step rises on the biggest plateaus.
-            double step2 = MathUtil.smoothstep(0.42, 0.42 + edgeSoftness, pn);
+            double step2 = plateauSide(pn - 0.42, sheer, ledges, 0.08);
             double top = base + s.plateauHeight() * (v[Macro.TABLE_TOP] + 0.55 * step2) + 6 * plateaus.fbm(x, z, 1.0 / 250, 3);
             h = MathUtil.lerp(plateau, h, Math.max(h, top));
         }
@@ -564,6 +619,28 @@ public final class TerrainEngine {
         out.uplift = uplift;
         out.plateau = Math.max(plateau, tableland);
         out.rift = rift;
+    }
+
+    /** Where the ground first begins to rise towards a plateau, in units of the plateau noise. */
+    private static final double FOOT = 0.09;
+
+    /**
+     * The side of a plateau, 0 on the land below it to 1 on its top. Real ones change along their
+     * length, and so do these: a long hilly rise without any cliff (sheer 0); a wall over an apron
+     * of spurs and scree (Drakensberg); or a stair of ledges (Putorana).
+     *
+     * @param q     place across the edge in units of the plateau noise (about 0.0012 a block), 0 at the foot of the wall
+     * @param apron how far out the apron reaches
+     */
+    private static double plateauSide(double q, double sheer, double ledges, double apron) {
+        if (q <= -apron) return 0;
+        if (q >= 0.2) return 1;
+        double gentle = MathUtil.smoothstep(-apron, 0.2, q);
+        if (sheer <= 0) return gentle;
+        double low = 0.32 - 0.04 * ledges, out = MathUtil.clamp((q + apron) / apron, 0, 1);
+        double wall = low * out * out + (1 - low) * MathUtil.smoothstep(0, MathUtil.lerp(ledges, 0.03, 0.09), q);
+        wall += ledges * 0.04 * Math.sin(2 * Math.PI * 3.6 * wall) * MathUtil.smoothstep(0, 0.12, wall * (1 - wall));
+        return MathUtil.lerp(sheer, gentle, wall);
     }
 
     /**

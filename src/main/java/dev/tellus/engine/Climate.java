@@ -71,12 +71,17 @@ final class Climate {
 
     /** Wobble of climate borders, about -1..1: tongues and islands a few hundred blocks across. */
     double wobble(double x, double z) {
-        return edge.fbm(x, z, 1.0 / 420, 4) * 1.6;
+        return edge.fbm(x, z, 1.0 / 420, 4) * 1.6 + 0.2 * fray(x, z);
     }
 
     /** Which of several plant communities grows here, about -1..1: patches of 500 to 1000 blocks. */
     double variety(double x, double z) {
-        return edge.fbm(x + 30_000, z - 30_000, 1.0 / 1100, 5) * 1.8;
+        return edge.fbm(x + 30_000, z - 30_000, 1.0 / 1100, 5) * 1.8 + 0.1 * fray(x - 9_000, z + 4_000);
+    }
+
+    /** Frays a border into tongues of 10 to 50 blocks: without it borders ran straight for a hundred blocks. */
+    private double fray(double x, double z) {
+        return edge.sample(x / 43, z / 43) + 0.55 * edge.sample(x / 16 + 7.3, z / 16 - 3.1);
     }
 
     private Tile tile(int ti, int tj) {

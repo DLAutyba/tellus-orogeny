@@ -72,7 +72,8 @@ public final class Biomes {
         if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(land(climate, c, x, z, t0, Climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
         if (!c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
         if (Surface.isBeach(c)) {
-            return t < 0.5 ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
+            // (Snow lies on the beach exactly where it lies on the land behind it.)
+            return snowy(land(climate, c, x, z, t0, t, h, y)) ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
         }
         return land(climate, c, x, z, t0, t, h, y);
     }
@@ -82,7 +83,9 @@ public final class Biomes {
         int sea = EngineSettings.SEA_LEVEL;
         double variety = climate.variety(x, z);
         if (t < TREELINE) return cold(c, t0, t, h, y, variety);
-        boolean lowland = y < sea + 9 && c.hillSize < 26;
+        // A border at one height alone is a contour line: straight and smooth on an even slope.
+        double wobble = (t0 - c.temperature) / 1.5;
+        boolean lowland = y + 2.5 * wobble < sea + 9 && c.hillSize < 26, valley = y + 14 * wobble < sea + 120;
         if (t < CONIFERS) {
             if (t0 > 8.5) {
                 // The conifer belt on mountains, opening up towards the treeline.
@@ -102,7 +105,7 @@ public final class Biomes {
             if (variety < -0.62) return PLAINS; // clearings
             if (t < 9.5) return variety > 0.2 ? BIRCH_FOREST : h > 0.66 ? OLD_BIRCH : variety < -0.25 ? TAIGA : FOREST;
             // (Dark forests, with their giant mushrooms, belong in valleys, not on ridges.)
-            if (h > 0.7) return y < sea + 120 ? DARK_FOREST : variety > 0 ? OLD_BIRCH : FOREST;
+            if (h > 0.7) return valley ? DARK_FOREST : variety > 0 ? OLD_BIRCH : FOREST;
             return variety > 0.6 ? FLOWER_FOREST : variety < -0.42 ? BIRCH_FOREST : FOREST;
         }
         if (t < 21) {
@@ -111,13 +114,13 @@ public final class Biomes {
             if (h < 0.42) return t < 18 && variety < 0 ? PLAINS : SAVANNA;
             if (h < 0.5) return variety > 0 ? FOREST : PLAINS;
             if (h < 0.72) return variety < -0.6 ? PLAINS : FOREST;
-            return t > 18 ? SPARSE_JUNGLE : y < sea + 120 ? DARK_FOREST : FOREST;
+            return t > 18 ? SPARSE_JUNGLE : valley ? DARK_FOREST : FOREST;
         }
-        if (lowland && h > 0.6 && y < sea + 6) return MANGROVE;
+        if (lowland && h > 0.6 && y + 2 * wobble < sea + 6) return MANGROVE;
         if (h < 0.34) {
             // Deserts: sand on the low ground, bare layered rock on tables and in dry mountains.
             // (With a ragged border: the mountains' own field is so smooth that it drew an ellipse.)
-            double edge = 0.12 * climate.wobble(x, z) + 0.1 * variety;
+            double edge = 0.12 * wobble + 0.1 * variety;
             if (c.plateau > 0.35 + edge || c.rugged > 0.3 + edge || c.hillSize > 80 * (1 + edge)) {
                 return h > 0.2 && y > 190 ? WOODED_BADLANDS : BADLANDS;
             }

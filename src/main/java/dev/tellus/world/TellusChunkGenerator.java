@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.tellus.Tellus;
 import dev.tellus.engine.EngineSettings;
+import dev.tellus.engine.Grotto;
 import dev.tellus.engine.Hash;
 import dev.tellus.engine.Surface;
 import dev.tellus.engine.TerrainEngine;
@@ -170,13 +171,15 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     /** By the biome's own settings; the values hold no reference to their keys. */
     private static final Map<BiomeGenerationSettings, BiomeGenerationSettings> FEATURES = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Set<ResourceKey<PlacedFeature>> DISKS = Set.of(MiscOverworldPlacements.DISK_SAND,
-            MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL);
+    private static final Set<ResourceKey<PlacedFeature>> LEFT_OUT = Set.of(MiscOverworldPlacements.DISK_SAND,
+            MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL, MiscOverworldPlacements.SPRING_WATER,
+            MiscOverworldPlacements.SPRING_LAVA, MiscOverworldPlacements.SPRING_LAVA_FROZEN);
 
     /**
      * What a biome grows, without the game's round patches of sand, gravel and clay: they are made
      * for wide rivers, and around a brook they lay on the meadow. Tellus makes its own river and
-     * lake beds. (The sea floor keeps them.)
+     * lake beds. (The sea floor keeps them.) Nor the game's springs: made for cave walls, here they
+     * poured out of every bare cliff and flooded the slope below.
      */
     private static BiomeGenerationSettings features(Holder<Biome> biome) {
         BiomeGenerationSettings own = biome.value().getGenerationSettings();
@@ -186,7 +189,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             for (GenerationStep.Carving step : all.getCarvingStages()) all.getCarvers(step).forEach(c -> b.addCarver(step, c));
             for (int step = 0; step < all.features().size(); step++) {
                 for (Holder<PlacedFeature> f : all.features().get(step)) {
-                    if (f.unwrapKey().filter(DISKS::contains).isEmpty()) b.addFeature(step, f);
+                    if (f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) b.addFeature(step, f);
                 }
             }
             return b.build();
@@ -236,6 +239,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) biome[k] = (byte) engine.biome(bx + dx, bz + dz, col);
             }
         }
+        engine.sample(bx + 8, bz + 8, col);
+        List<Grotto> grottoes = engine.grottoes(bx, bz, bx + 15, bz + 15, col);
+        Grotto.Cut cut = grottoes.isEmpty() ? null : new Grotto.Cut();
         StructureGround.level(structures, pos, h, water);
 
         Heightmap ocean = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
@@ -264,6 +270,21 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                         state = m == Surface.STONE && y < 0 ? DEEPSLATE : BLOCKS[m];
                     }
                     setBlock(chunk, lx, y, lz, state);
+                }
+                if (cut != null && waterTop <= top) {
+                    for (Grotto g : grottoes) {
+                        if (!g.cut(bx + lx, bz + lz, top, cut)) continue;
+                        BlockState soil = BLOCKS[cut.soil];
+                        setBlock(chunk, lx, cut.floor, lz, soil);
+                        for (int y = cut.floor + 1; y <= cut.ceiling; y++) setBlock(chunk, lx, y, lz, y <= cut.water ? WATER : AIR);
+                        if (cut.ceiling >= top) {
+                            top = cut.floor;
+                            topBlock = soil;
+                            waterTop = Math.max(waterTop, cut.water);
+                        } else if (cut.ceiling + 1 < top) {
+                            setBlock(chunk, lx, cut.ceiling + 1, lz, STONE); // no gravel or sand hanging in the roof
+                        }
+                    }
                 }
                 ocean.update(lx, top, lz, topBlock);
                 surface.update(lx, top, lz, topBlock);

@@ -168,6 +168,51 @@ final class Macro {
         }
     }
 
+    /** One field alone at a place near the one last given to {@link #sample}. */
+    double value(int field, double x, double z, Sample out) {
+        double px = x / STEP, pz = z / STEP, sum = 0;
+        int ci = (int) Math.floor(px), cj = (int) Math.floor(pz);
+        int ti = Math.floorDiv(ci, CELLS), tj = Math.floorDiv(cj, CELLS);
+        Tile t = out.recent.tiles[(ti & 3) << 2 | tj & 3];
+        if (t == null || t.i != ti || t.j != tj) t = tile(ti, tj);
+        int row = (ci - ti * CELLS) * SIDE + (cj - tj * CELLS);
+        for (int a = 0; a < 4; a++) {
+            for (int b = 0; b < 4; b++) sum += t.v[(row + a * SIDE + b) * FIELDS + field] * weight(a, px - ci) * weight(b, pz - cj);
+        }
+        return sum;
+    }
+
+    /** How fast one field changes at the place last given to {@link #sample}, per block. */
+    double slope(int field, double x, double z, Sample out) {
+        double px = x / STEP, pz = z / STEP;
+        int ci = (int) Math.floor(px), cj = (int) Math.floor(pz);
+        int ti = Math.floorDiv(ci, CELLS), tj = Math.floorDiv(cj, CELLS);
+        Tile t = out.recent.tiles[(ti & 3) << 2 | tj & 3];
+        if (t == null || t.i != ti || t.j != tj) t = tile(ti, tj);
+        float[] f = t.v;
+        double u = px - ci, w = pz - cj, dx = 0, dz = 0;
+        int row = (ci - ti * CELLS) * SIDE + (cj - tj * CELLS);
+        for (int a = 0; a < 4; a++) {
+            for (int b = 0; b < 4; b++) {
+                double value = f[(row + a * SIDE + b) * FIELDS + field];
+                dx += value * lean(a, u) * weight(b, w);
+                dz += value * weight(a, u) * lean(b, w);
+            }
+        }
+        return Math.sqrt(dx * dx + dz * dz) / STEP;
+    }
+
+    /** Slope of {@link #weight}. */
+    private static double lean(int a, double t) {
+        double s = 1 - t;
+        return switch (a) {
+            case 0 -> -s * s / 2;
+            case 1 -> t * (1.5 * t - 2);
+            case 2 -> s * (2 - 1.5 * s);
+            default -> t * t / 2;
+        };
+    }
+
     /** Cubic B-spline: passes close by the points and is smooth in value, slope and bend. */
     private static double weight(int a, double t) {
         double s = 1 - t;
