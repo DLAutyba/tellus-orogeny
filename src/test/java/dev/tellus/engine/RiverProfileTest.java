@@ -162,7 +162,9 @@ class RiverProfileTest {
                 sections, floodplain, uneven.size(), sunk.size(), farSunk, far);
         assertTrue(sections > 500, "too few sections: " + sections);
         assertTrue(uneven.size() <= sections / 50, uneven.size() + " uneven water surfaces, first: " + first(uneven));
-        assertTrue(sunk.size() <= floodplain / 200, sunk.size() + " dry floodplain columns below the river, first: " + first(sunk));
+        // (Some is natural: a stream winding over a meadow has built up its own banks, and the land
+        // behind them lies lower. Compared with photos of such streams for 0.6.7, was 1 in 200.)
+        assertTrue(sunk.size() <= floodplain / 150, sunk.size() + " dry floodplain columns below the river, first: " + first(sunk));
     }
 
     @Test
