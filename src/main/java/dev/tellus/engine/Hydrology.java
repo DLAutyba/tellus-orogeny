@@ -1412,9 +1412,65 @@ final class Hydrology {
 
         /** Water surface at piece parameter tg (0..1), d blocks from the middle line. */
         double surface(double tg, double d, boolean channel) {
+            return surface(tg, d, channel, 0);
+        }
+
+        /** The same with a waterfall's lip lying back by this much (see lip). */
+        double surface(double tg, double d, boolean channel, double back) {
             // (Above a spring only its own pool can hold water, and that is level.)
-            if (tg < 0.5) return pa == null || spring && !dry ? pb.top : pa.surface(0.5 + tg, d, channel, 0);
-            return pb.surface(down(tg), d, channel, 0);
+            if (tg < 0.5) return pa == null || spring && !dry ? pb.top : pa.surface(0.5 + tg, d, channel, 0, back);
+            return pb.surface(down(tg), d, channel, 0, back);
+        }
+
+        /**
+         * How many blocks a waterfall's lip lies back at this offset from the middle line (its sign is the
+         * side): an uneven edge. By the offset alone, so that the water never climbs on its way down.
+         */
+        double lip(double u, double w) {
+            long s = pb.at.length > 0 ? pb.salt : pa.salt;
+            return Math.min(0.32 * w, 5) * wave(s + 500, u / Math.max(3.5, 0.3 * w)) + Math.min(0.2 * w, 2) * wave(s + 900, u / 2.6);
+        }
+
+        private static double wave(long s, double v) {
+            double i = Math.floor(v);
+            return MathUtil.lerp(MathUtil.smoothstep(0, 1, v - i), Hash.unit(Hash.mix(s + (long) i)), Hash.unit(Hash.mix(s + 1 + (long) i)));
+        }
+
+        /** Half width of the water: wider in the pool under a fall. */
+        double basin(double tg, double half, double rough) {
+            if (tg < 0.5) return pa == null ? half : pa.basin(0.5 + tg, half, rough);
+            return pb.basin(down(tg), half, rough);
+        }
+
+        /**
+         * The land beside a fall: rock right by the water only, and from there on a slope that comes down
+         * along the river, no steeper than a wooded hillside. (It used to be a half circle of cliffs.)
+         */
+        double beside(double tg, double side, double crag, double evenOut) {
+            // (Further out it begins further down: in a bend it must not undercut the bank above the lip.)
+            double late = Math.min(9, LAG + 0.9 * Math.max(0, side)), level;
+            if (tg < 0.5) {
+                level = pa == null ? pb.top : pa.eased(0.5 + tg, -late, side, crag);
+            } else {
+                double tau = down(tg);
+                level = pb.eased(tau, -late, side, crag);
+                // (The slope of a fall just above the node goes on below it.)
+                if (pa != null && !spring) level += pa.eased(1, tau * pb.len - late, side, crag) - pa.surface(1, 0, false, 0);
+            }
+            return MathUtil.lerp(evenOut, Math.max(bank(tg), level), even(tg));
+        }
+
+        /** Blocks past the nearest lip along the river, negative above it. */
+        double past(double tg) {
+            double best = 1e9;
+            for (int side = 0; side < 2; side++) {
+                Profile p = side == 0 ? pa : pb;
+                if (p == null || side == 0 && spring) continue;
+                double way = side == 0 ? tg < 0.5 ? (0.5 + tg) * p.len : p.len + down(tg) * pb.len
+                        : tg < 0.5 ? pa == null ? 0 : (tg - 0.5) * pa.len : down(tg) * p.len;
+                for (double at : p.at) if (Math.abs(way - at * p.len) < Math.abs(best)) best = way - at * p.len;
+            }
+            return best;
         }
 
         /**
@@ -1477,6 +1533,12 @@ final class Hydrology {
         final double horseshoe, horseHalf;
         /** Without falls: the surface at evenly spaced points of the link, or null for an even slope. */
         final double[] levels;
+        /** How the water falls: in one sheet, over ledges, or down a slope of rock; over how many blocks above each lip. */
+        static final int PLUNGE = 0, STAIR = 1, SLIDE = 2;
+        final int kind;
+        final double[] run;
+        private final double[][] ledges;
+        final long salt;
 
         /** A link whose water follows its ground: level reaches and rapids. */
         Profile(long node, double len, double[] levels) {
@@ -1487,14 +1549,27 @@ final class Hydrology {
             this.lin = this.drop = levels[0] - levels[levels.length - 1];
             this.horseshoe = this.horseHalf = 0;
             this.levels = levels;
+            this.kind = PLUNGE;
+            this.run = NO_FALLS;
+            this.ledges = null;
+            this.salt = 0;
         }
 
         Profile(long node, double top, double drop, double len) {
-            this(node, top, drop, len, NO_FALLS, NO_FALLS, 0, 0);
+            this(node, top, drop, len, NO_FALLS, NO_FALLS, 0, 0, PLUNGE, NO_FALLS, 0);
         }
 
-        Profile(long node, double top, double drop, double len, double[] at, double[] height, double width, double horseshoe) {
+        Profile(long node, double top, double drop, double len, double[] at, double[] height, double width, double horseshoe, int kind, double[] run, long salt) {
             this.node = node;
+            this.kind = kind;
+            this.run = run;
+            this.ledges = kind == SLIDE ? null : new double[at.length][];
+            // (A sheet of water is preceded by a sill or two, where the river gathers speed.)
+            for (int i = 0; ledges != null && i < at.length; i++) {
+                ledges[i] = kind == STAIR ? ledges(height[i], salt + 100 * i) : height[i] < 9 ? new double[]{0, 1 / height[i]}
+                        : new double[]{0, 1 / height[i], 0.3 + 0.4 * Hash.unit(Hash.mix(salt + 100 * i)), 2 / height[i]};
+            }
+            this.salt = salt;
             this.top = top;
             this.len = Math.max(1, len);
             this.at = at;
@@ -1504,8 +1579,8 @@ final class Hydrology {
             this.poolLen = new double[at.length];
             for (int i = 0; i < at.length; i++) {
                 falls += height[i];
-                poolDepth[i] = Math.min(9, 1.5 + 0.3 * height[i]);
-                poolLen[i] = Math.max(4, 0.5 * width + 3);
+                poolDepth[i] = Math.min(Math.min(9, 1.5 + 0.3 * height[i]), 1.5 + 0.8 * width);
+                poolLen[i] = Math.max(4, 0.5 * width + 3 + 0.12 * height[i]);
             }
             this.lin = drop - falls;
             this.drop = drop;
@@ -1514,8 +1589,71 @@ final class Hydrology {
             this.levels = null;
         }
 
+        /** Share of fall i that lies behind the water this many blocks past its lip. */
+        private double fallen(int i, double past) {
+            if (past >= 0) return 1;
+            double r = run[i];
+            if (past <= -r) return 0;
+            double f = 1 + past / r;
+            if (kind == SLIDE) return f;
+            double[] l = ledges[i];
+            double done = 0;
+            for (int j = 0; j < l.length && f >= l[j]; j += 2) done = l[j + 1];
+            return done;
+        }
+
+        /** Ledges of unequal height and depth: where each begins (0..1 along the run) and what share has fallen by then. */
+        private static double[] ledges(double height, long s) {
+            int n = (int) MathUtil.clamp(height / 4.5, 2, 7);
+            double[] l = new double[2 * n];
+            double all = 0, wide = 0;
+            for (int j = 0; j < n; j++) {
+                l[2 * j] = wide;
+                wide += 0.4 + 1.2 * Hash.unit(Hash.mix(s + 60 + j));
+                l[2 * j + 1] = all += 0.35 + 1.3 * Hash.unit(Hash.mix(s + 40 + j));
+            }
+            for (int j = 0; j < n; j++) {
+                l[2 * j] /= wide;
+                l[2 * j + 1] /= all;
+            }
+            return l;
+        }
+
+        /**
+         * The level of the land beside the falls, side blocks from the water: each comes down over a stretch as
+         * long as it is high. Beside a high fall the sides are wider too, a ravine instead of a slit.
+         */
+        double eased(double tau, double beyond, double side, double crag) {
+            // (Next to a fall the river may follow its ground: there is nothing to ease.)
+            if (levels != null) return surface(tau, 0, false, Math.max(0, -beyond));
+            double s = top - lin * MathUtil.clamp(tau, 0, 1);
+            for (int i = 0; i < at.length; i++) {
+                double past = (tau - at[i]) * len + beyond;
+                double soft = MathUtil.smoothstep(0.6, 4.5 + 3 * crag + 0.5 * Math.max(0, height[i] - 7), side);
+                double over = Math.max(1, soft * Math.min(1.15 * height[i] + 5, (1 - at[i]) * len + 38));
+                s -= height[i] * MathUtil.clamp(past / over, 0, 1);
+            }
+            return s;
+        }
+
+        /** Half width of the water at tau: an uneven basin under each fall. */
+        double basin(double tau, double half, double rough) {
+            double more = 0;
+            for (int i = 0; i < at.length; i++) {
+                double past = (MathUtil.clamp(tau, 0, 1) - at[i]) * len - 2, l = 4 + 0.16 * height[i] + half;
+                if (past <= 0 || past >= l) continue;
+                double r = 2 * past / l - 1;
+                more = Math.max(more, Math.min(4, 0.6 + 0.07 * height[i]) * (1 + 0.6 * rough) * Math.sqrt(1 - r * r));
+            }
+            return half + more;
+        }
+
         /** Surface at tau (0..1), d blocks from the middle; lag looks that many blocks upstream. */
         double surface(double tau, double d, boolean channel, double lag) {
+            return surface(tau, d, channel, lag, 0);
+        }
+
+        double surface(double tau, double d, boolean channel, double lag, double back) {
             tau = MathUtil.clamp(tau - lag / len, 0, 1);
             if (levels != null) {
                 double f = tau * (levels.length - 1);
@@ -1523,10 +1661,10 @@ final class Hydrology {
                 return MathUtil.lerp(f - i, levels[i], levels[i + 1]);
             }
             double s = top - lin * tau;
-            double shift = channel ? recede(d) : 0;
+            double shift = channel ? recede(d) + back : 0;
             for (int i = 0; i < at.length; i++) {
                 double past = (tau - at[i]) * len + shift; // blocks past the lip
-                s -= height[i] * MathUtil.clamp(past + 0.5, 0, 1);
+                s -= height[i] * fallen(i, past);
             }
             return s;
         }
@@ -1564,7 +1702,7 @@ final class Hydrology {
                 if (levels == null) {
                     double[] hs = new double[height.length];
                     for (int i = 0; i < hs.length; i++) hs[i] = height[i] * s;
-                    return new Profile(node, top, drop * s, len, at, hs, 2 * horseHalf, horseshoe);
+                    return new Profile(node, top, drop * s, len, at, hs, 2 * horseHalf, horseshoe, kind, run, salt);
                 }
                 double[] l = new double[33];
                 for (int i = 0; i <= 32; i++) l[i] = top - (top - surface(i / 32.0 / part, 0, false, 0)) * s;
@@ -1650,7 +1788,7 @@ final class Hydrology {
         double len = Math.sqrt(dx * dx + dz * dz);
         double drop = Math.max(0, sN - sD);
         // (The gullies of dry country come down in steps, without cliffs.)
-        if (drop < 6 || intoSea || stream(n) == DRY || wetLakeAt(n) != null || wetLakeAt(down) != null) return NO_FALL;
+        if (drop < 5 || intoSea || stream(n) == DRY || wetLakeAt(n) != null || wetLakeAt(down) != null) return NO_FALL;
 
         long hash = Hash.mix(n ^ seed ^ 0x5EEDFA11L);
         double r1 = Hash.unit(hash), r2 = Hash.unit(Hash.mix(hash + 1)), r3 = Hash.unit(Hash.mix(hash + 2));
@@ -1661,7 +1799,7 @@ final class Hydrology {
         // (resistant caprock) and big rivers fall more often.
         double chance = 0.14 + 0.6 * MathUtil.clamp((drop - 6) / 40, 0, 1) + 0.3 * plat + 0.1 * MathUtil.clamp((w - 8) / 40, 0, 1);
         if (w < 3) chance *= 0.6; // brooks mostly tumble down over stones
-        if (r1 >= chance || Boolean.getBoolean("tellus.noFalls")) return NO_FALL;
+        if (r1 >= 1.5 * chance || Boolean.getBoolean("tellus.noFalls")) return NO_FALL;
 
         // The ground along the link, lowest of the middle line and both banks. Water above a fall
         // keeps its level longer, so a fall only goes where the ground holds that water.
@@ -1684,7 +1822,7 @@ final class Hydrology {
             nearM = wM * 0.5 + MathUtil.clamp(wM * 0.6, 2, 70) / (1 + 2 * steepM) + 4;
         }
         final int samples = 24;
-        double[] allowed = new double[samples + 1];
+        double[] allowed = new double[samples + 1], land = new double[samples + 1];
         double ux = dx / len, uz = dz / len, side = w * 0.5 + 4;
         TerrainEngine.Column c = new TerrainEngine.Column();
         for (int j = 0; j <= samples; j++) {
@@ -1693,18 +1831,78 @@ final class Hydrology {
             // The banks must hold the water (the channel itself is cut or filled to its bed).
             double ground = Math.min(groundAt(px - uz * side, pz + ux * side, c), groundAt(px + uz * side, pz - ux * side, c));
             if (trib) ground = Math.min(ground, sD + 1 + Math.max(0, (1 - tau) * lEff - nearM) * steepM);
+            land[j] = ground;
             // At most a low natural levee above the banks, or no higher than the even slope.
             allowed[j] = Math.max(ground + 1, sN - drop * tau);
         }
 
-        int tiers = drop * 0.75 >= 24 && r3 < 0.45 ? 2 + (int) (r4 * 3) : 1;
+        // The place decides with chance: a sudden step of the land makes a fall likely, an even slope rapids.
+        // Mountains have more of them than lowlands, wet country more than dry.
+        double step = 0;
+        for (int j = 3; j <= samples; j++) step = Math.max(step, land[j - 3] - land[j]);
+        engine.climate().sample(nx, nz, c);
+        double place = 0.45 + 0.85 * MathUtil.clamp(step / Math.max(5, 0.6 * drop), 0, 1) + 0.25 * MathUtil.smoothstep(0.3, 1, steep(n))
+                - 0.2 * MathUtil.smoothstep(40, 5, sN - EngineSettings.SEA_LEVEL) + 0.4 * (MathUtil.clamp(c.humidity, 0.1, 0.8) - 0.45);
+        if (r1 >= chance * Math.min(1.5, place)) return NO_FALL;
+
+        int tiers = w < 14 && drop * 0.75 >= 24 && r3 < 0.45 ? 2 + (int) (r4 * 3) : 1;
         double[] at = placeFalls(tiers, drop, sN, len, trib, steepM, r2, r5, allowed, samples);
         if (at == null && tiers > 1) at = placeFalls(1, drop, sN, len, trib, steepM, r2, r5, allowed, samples);
         if (at == null) return NO_FALL;
         double[] height = new double[at.length];
         java.util.Arrays.fill(height, lastFallHeight(at.length, drop, sN, len, trib, steepM, r5, allowed, samples));
-        double horseshoe = at.length == 1 && w >= 20 ? 0.45 * w : 0;
-        return new Profile(n, sN, drop, len, at, height, w, horseshoe);
+        return shaped(n, sN, drop, len, w, MathUtil.clamp(Math.max(plat, step / height[0] - 0.2), 0, 1), at, height, allowed, hash);
+    }
+
+    /**
+     * What kind of waterfall it is, by chance: one sheet of water, ledges or a slope of rock. Over a cliff
+     * (cliff: 0..1) and in a wide river it is one fall; down a mere slope the river comes in a chain of small
+     * unequal ones, so that no wall has to be cut for it. The water is never higher than the ground holds.
+     */
+    private Profile shaped(long n, double top, double drop, double len, double w, double cliff, double[] at, double[] height, double[] allowed, long hash) {
+        double r6 = Hash.unit(Hash.mix(hash + 5)), r7 = Hash.unit(Hash.mix(hash + 6)), r8 = Hash.unit(Hash.mix(hash + 7));
+        int had = at.length, m = had;
+        double all = 0;
+        for (double v : height) all += v;
+        boolean wide = w >= 14, sheer = cliff > 0.7;
+        if (had == 1 && !wide) {
+            if (!sheer) m = (int) MathUtil.clamp(Math.ceil(all / (6 + 4 * r7)), 1, 9);
+            else if (all >= 14 && r6 < 0.5) m = 2 + (int) (r7 * Math.min(3, all / 9));
+        }
+        if (had > 1) {
+            double[] hs = unequal(m, all, hash);
+            java.util.Arrays.sort(hs);
+            for (int i = 0; i < m; i++) height[i] = hs[m - 1 - i];
+        }
+        // A chain of falls lies above the lip that was found, or as little below it as the land allows; where
+        // there is no room for it, a shorter one.
+        for (; had == 1 && m > 1 && at.length == 1; m--) {
+            double[] hs = unequal(m, all, hash), as = new double[m];
+            double needs = 0;
+            for (int i = 1; i < m; i++) needs += 4 + 0.5 * w + (sheer ? 0.35 : 0.9) * hs[i] + 7 * Hash.unit(Hash.mix(hash + 30 + i));
+            for (int go = 0; go < 10 && at.length == 1; go++) {
+                double fit = go < 5 ? 1 : 0.7;
+                as[m - 1] = at[0] + go % 5 * 0.25 * fit * needs / len;
+                for (int i = m - 1; i > 0; i--) as[i - 1] = as[i] - fit * (4 + 0.5 * w + (sheer ? 0.35 : 0.9) * hs[i] + 7 * Hash.unit(Hash.mix(hash + 30 + i))) / len;
+                if (as[0] * len < 6 || (1 - as[m - 1]) * len < 14 || !holds(top, drop - all, as, hs, allowed, allowed.length - 1)) continue;
+                at = as;
+                height = hs;
+            }
+        }
+        double tall = 0;
+        for (double v : height) tall = Math.max(tall, v);
+        // A sheet of water suits wide rivers and cliffs.
+        double sheet = MathUtil.clamp(0.35 + 0.35 * cliff + 0.35 * MathUtil.smoothstep(6, 14, w), 0, 1);
+        int kind = wide || tall >= 34 || r8 < sheet ? Profile.PLUNGE : tall <= 14 && w < 6 && r8 > 0.75 ? Profile.SLIDE : Profile.STAIR;
+        double[] run = new double[at.length];
+        for (int i = 0; i < run.length; i++) {
+            double room = (i == 0 ? at[0] : at[i] - at[i - 1]) * len - 5;
+            run[i] = Math.min(room, kind == Profile.PLUNGE ? height[i] < 5 || w < 3 ? 0 : 5 + 0.25 * w + 5 * r7 : (0.45 + 0.6 * r7) * height[i] + 0.2 * w);
+            if (run[i] < 3) run[i] = 0.01;
+        }
+        // The lip of a wide river lies back a little in its middle.
+        double horseshoe = at.length == 1 && w >= 20 ? (0.04 + 0.16 * r6) * w : 0;
+        return new Profile(n, top, drop, len, at, height, w, horseshoe, kind, run, hash);
     }
 
     /**
@@ -2911,6 +3109,8 @@ final class Hydrology {
         boolean salt;
         /** Soil by the water that never dries: the strip along a river or a lake, hardly above it. */
         boolean damp;
+        /** Fast water above and below a waterfall, and the ground right by it (see {@link #byFall}). */
+        boolean rush;
         /** What the ground by a river or in a dry bed is, as a kind of {@link Surface}, or 0 (see {@link #bankOf}). */
         byte bank;
         /** Used by {@link #apply}: see {@link #lakeShore} and {@link #shoreLine}. */
@@ -3483,7 +3683,8 @@ final class Hydrology {
             }
             int segs = p.segs;
             double pool = p.pool ? poolShore(x, z) : 1;
-            double pieceDist = Double.MAX_VALUE, pieceWater = Double.NaN, pieceW = 0;
+            double pieceDist = Double.MAX_VALUE, pieceWater = Double.NaN, pieceW = 0, pieceBed = Double.POSITIVE_INFINITY;
+            double crag = falls ? crag(x, z) : 0;
             double nearRise = 1, nearCalm = 0;
             // Far parts of a long piece cannot shape this column: blocks of segments whose lowest
             // possible wall is no lower than a wall already found are skipped (the result is
@@ -3517,7 +3718,7 @@ final class Hydrology {
                 double tgBack = (k + Math.min(t, tRaw)) / segs;
                 double bw = p.wide(k, t);
                 if (p.pool) bw *= poolAt(pool, d, 0.5 * bw);
-                double half = falls ? bw * 0.5 : ragged(rag, d, bw * 0.5);
+                double half = falls ? p.basin(tg, bw * 0.5, crag) : ragged(rag, d, bw * 0.5);
                 double bank = atMost(p.bank(tgBack), lakeCap, lakeFree);
                 // How sharply the river bends here, -1..1 (positive: turning towards the side
                 // where (v x q) >= 0 is the outer bank).
@@ -3540,7 +3741,7 @@ final class Hydrology {
                     shape = Math.min(shape, bs);
                 } else if (bed1) {
                     // Channel: parabolic bed under a flat water surface, deeper in plunge pools.
-                    double bs = atMost(p.surface(tg, d, true), lakeCap, lakeFree);
+                    double bs = atMost(p.surface(tg, d, true, falls ? p.lip((vx * qz - vz * qx) >= 0 ? d : -d, bw) : 0), lakeCap, lakeFree);
                     // A stream that crosses the beach before it joins its river comes down to the
                     // sea's level by the shoreline, evenly along its lower half (no step above the sea).
                     if (p.tribToSea > 0) bs -= p.tribToSea * MathUtil.clamp((tg - 0.5) / (p.coastTg - 0.5), 0, 1);
@@ -3569,7 +3770,10 @@ final class Hydrology {
                     // leave the channel's edge level with the water, a dry strip inside it.)
                     bk = Math.min(bk, Math.min(bs - 0.6, Math.floor(bs) - 0.05)) - p.pool(tg, d);
                     if (!falls && (bw >= 14 || (bw >= 6 && Math.abs(bend) > 0.25))) bk = bars(x, z, bk, bs, bw, bend, sk, u, p.bar == null ? 0 : MathUtil.lerp(t, p.bar[k], p.bar[k + 1]));
-                    bed = Math.min(bed, bk);
+                    // (By a fall only the nearest part of the river makes the bed: the part below it would dig out the one above.)
+                    if (falls) bk = rocks(x, z, bk, bs, p, tg, d, half, bw);
+                    else bed = Math.min(bed, bk);
+                    if (falls && d < pieceDist) pieceBed = bk;
                     shape = Math.min(shape, bk);
                     if (d < pieceDist) {
                         pieceDist = d;
@@ -3597,11 +3801,7 @@ final class Hydrology {
                     flood += SEEP * (1 + p.niche) * seep;
                     double edge = Math.max(0, d - (p.reach - p.rim));
                     if (falls) {
-                        // The cliff curves around a fall like an amphitheatre: away from the
-                        // river the upper level reaches further downstream.
-                        double side = d - half;
-                        bank = Math.max(bank, p.bank(tgBack, Piece.LAG + Math.min(60, side * side / 40)));
-                        bank = MathUtil.lerp(evenOut, bank, p.even(tgBack));
+                        bank = p.beside(tgBack, d - half, crag, evenOut);
                     }
                     // Where the land stands far above the river (a plateau, a mountain flank), the
                     // valley side climbs to it within a limited distance: an escarpment, not a
@@ -3670,6 +3870,7 @@ final class Hydrology {
                 levees[pieceIndex] = Math.max(crest - 0.1 * e - 0.004 * e * e - 0.15 * past * past,
                         MathUtil.lerp(nearCalm, crest - 1, water + 0.05) - 0.2 * low - 0.15 * low * low);
             }
+            bed = Math.min(bed, pieceBed);
             if (!Double.isNaN(pieceWater)) {
                 if (Double.isNaN(channel) || pieceW > channelW + 1 || (pieceW > channelW - 1 && pieceWater < channel)) {
                     channel = pieceWater;
@@ -3773,6 +3974,7 @@ final class Hydrology {
         out.offshore = !lake && !Double.isNaN(channel) && preRiver < EngineSettings.SEA_LEVEL - 1;
         out.damp = !lake && Double.isNaN(surface) && !dryBed && !out.shore && !out.salt && (soaked || soaked(x, z, ground, pieces, near, pieceIndex + 1));
         out.bank = lake || !Double.isNaN(surface) || delta ? 0 : bankOf(x, z, ground, dryBed, pieces, near, nearK, pieceIndex + 1);
+        out.rush = !lake && !delta && byFall(x, z, pieces, near, nearK, pieceIndex + 1, out);
     }
 
     /**
@@ -3783,6 +3985,8 @@ final class Hydrology {
         for (int i = 0; i < count; i++) {
             Piece p = pieces.get(i);
             double d = near[i * 3], half = near[i * 3 + 2], gap = d - half;
+            // The hollow above a spring is soil and grass, not strips of rock.
+            if (!dryBed && gap < 40 && p.seep != null && p.seep[nearK[i]] > 0.05) return Surface.SOFT;
             if (p.dry != dryBed || gap > 14 || half < 0.72) continue;
             double rough = bedNoise.sample(x / 11 + 27.4, z / 11 - 61.9);
             if (dryBed) {
@@ -4469,6 +4673,15 @@ final class Hydrology {
         return drop * fallShare(tiers, drop, top, len, trib, steepM, r5, allowed, samples, null, 0) / tiers;
     }
 
+    /** This height in so many unequal parts. */
+    private static double[] unequal(int parts, double all, long hash) {
+        double[] hs = new double[parts];
+        double sum = 0;
+        for (int i = 0; i < parts; i++) sum += hs[i] = 0.5 + 1.2 * Hash.unit(Hash.mix(hash + 20 + i));
+        for (int i = 0; i < parts; i++) hs[i] *= all / sum;
+        return hs;
+    }
+
     /** True when a profile with these falls never runs above the allowed levels. */
     private static boolean holds(double top, double lin, double[] at, double[] height, double[] allowed, int samples) {
         for (int j = 0; j <= samples; j++) {
@@ -4477,6 +4690,48 @@ final class Hydrology {
             if (s > allowed[j] + 0.01) return false;
         }
         return true;
+    }
+
+    /** How broken the rock by a waterfall is here, 0..1. */
+    private double crag(double x, double z) {
+        return MathUtil.clamp(0.5 + 0.9 * bedNoise.sample(x / 13 + 61.2, z / 13 - 18.4) + 0.5 * bedNoise.sample(x / 4.5 - 9.3, z / 4.5 + 71.5), 0, 1);
+    }
+
+    /**
+     * A few boulders at the sides of the pool under a waterfall; else the bed bk under the water bs. (Never in the
+     * middle or on the lip: there they cut the sheet of water into strips, and the pool was full of crumbs.)
+     */
+    private double rocks(double x, double z, double bk, double bs, Piece p, double tg, double d, double half, double w) {
+        // (Ledges and slopes of rock have none: there a boulder would stand under the water of the next ledge.)
+        if (w < 5 || d < half - 2.6 || p.pb.kind != Profile.PLUNGE || p.pa != null && p.pa.kind != Profile.PLUNGE) return bk;
+        double past = p.past(tg);
+        if (past < 3 || past > 12) return bk;
+        double v = bedNoise.sample(x / 4.3 + 5.5, z / 4.3 - 31.7) - 0.3;
+        return v > 0 ? Math.floor(bs + 1e-4) + (v > 0.2 ? 1.3 : 0.3) : bk;
+    }
+
+    /**
+     * True for the fast water above and below a waterfall and the ground wet by its spray: there is no ice there.
+     * Also says what the ground around a fall is: rock right by the water, soil on the slopes further away.
+     */
+    private boolean byFall(double x, double z, List<Piece> pieces, double[] near, int[] nearK, int count, Water out) {
+        boolean rush = false;
+        for (int i = 0; i < count; i++) {
+            Piece p = pieces.get(i);
+            double gap = near[i * 3] - near[i * 3 + 2];
+            if (!p.falls() || gap > 45) continue;
+            int k = nearK[i];
+            double vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], len2 = vx * vx + vz * vz;
+            double t = len2 == 0 ? 0 : MathUtil.clamp(((x - p.x[k]) * vx + (z - p.z[k]) * vz) / len2, 0, 1);
+            double past = p.past((k + t) / p.segs);
+            boolean by = past > -9 && past < 14;
+            rush |= by && gap < 2.5;
+            boolean water = !Double.isNaN(out.surface);
+            if (water && !(by && out.riverWidth > 0 && out.ground >= Math.floor(out.surface))) continue;
+            if (out.bank != 0 && out.bank != Surface.SOFT) continue;
+            out.bank = by && (water || gap < 2.2 + 1.6 * crag(x, z)) ? Surface.ROCKS : Surface.SOFT;
+        }
+        return rush;
     }
 
     private double groundAt(double x, double z, TerrainEngine.Column c) {
