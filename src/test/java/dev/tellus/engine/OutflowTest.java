@@ -63,7 +63,7 @@ class OutflowTest {
 
     @Test
     void someLakesInDryCountryHaveNoWayOut() {
-        TerrainEngine engine = new TerrainEngine(42, EngineSettings.defaults());
+        TerrainEngine engine = new TerrainEngine(115, EngineSettings.defaults());
         Hydrology h = engine.hydrology();
         TerrainEngine.Column c = new TerrainEngine.Column();
         Set<Long> closed = new HashSet<>();
@@ -78,6 +78,6 @@ class OutflowTest {
                 assertTrue(c.waterTop > Math.floor(c.height), "no water in the lake at " + h.nodeX(lake.pit) + "," + h.nodeZ(lake.pit));
             }
         }
-        assertFalse(closed.isEmpty(), "no such lake around the origin of seed 42");
+        assertFalse(closed.isEmpty(), "no such lake around the origin of seed 115");
     }
 }

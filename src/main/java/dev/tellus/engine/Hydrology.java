@@ -3202,6 +3202,17 @@ final class Hydrology {
 
     private static final double[] NO_NODES = new double[0];
 
+    /** How much wetter the country is by lakes: 0 a few hundred blocks away, about 0.1 by a small one, 0.2 on the shore of a big one. */
+    static double lakeAir(double x, double z, double[] lakes) {
+        double sum = 0;
+        for (int k = 0; k < lakes.length; k += 2) {
+            double dx = lakes[k] - x, dz = lakes[k + 1] - z;
+            double near = 1 - (dx * dx + dz * dz) / (LAKE_ROOM * LAKE_ROOM);
+            if (near > 0) sum += near * near;
+        }
+        return 0.3 * sum / (sum + 1.6);
+    }
+
     /**
      * How much of its hills a column keeps, 0..1: none by rivers and lakes, so they lie in open
      * valleys, and all of them a little further out. The higher the hills, the wider the valley,

@@ -115,7 +115,8 @@ public final class Biomes {
             if (h < 0.2) return DESERT;
             if (h < 0.42) return t < 18 && variety < 0 ? PLAINS : SAVANNA;
             if (h < 0.5) return variety > 0 ? FOREST : PLAINS;
-            if (h < 0.72) return variety < -0.6 ? PLAINS : FOREST;
+            // (Between grassland and jungle there is always a strip of the kind in between.)
+            if (h < 0.72) return variety < -0.6 && h < 0.65 ? PLAINS : FOREST;
             return t > 18 ? SPARSE_JUNGLE : valley ? DARK_FOREST : FOREST;
         }
         if (lowland && h > 0.6 && y + 2 * wobble < sea + 6) return MANGROVE;
@@ -129,18 +130,25 @@ public final class Biomes {
             return DESERT;
         }
         if (h < 0.55) return c.plateau > 0.5 ? SAVANNA_PLATEAU : c.rugged > 0.45 ? WINDSWEPT_SAVANNA : SAVANNA;
-        if (h < 0.7) return variety < -0.5 ? SAVANNA : SPARSE_JUNGLE;
+        if (h < 0.7) return variety < -0.5 && h < 0.63 ? SAVANNA : SPARSE_JUNGLE;
         return variety > 0.5 ? BAMBOO : JUNGLE;
+    }
+
+    /**
+     * Colder than this (at the place itself) snow lies all year. In cold countries it comes right after the last
+     * trees; the milder the country, the more bare belts of meadow and rock lie between.
+     */
+    static double snowLine(double t0) {
+        return MathUtil.lerp(MathUtil.smoothstep(3.5, 7.5, t0), TREELINE, -3.4);
     }
 
     /** Beyond the treeline: tundra in cold lowlands, the alpine belts on mountains. */
     private static int cold(TerrainEngine.Column c, double t0, double t, double h, double y, double variety) {
+        if (t >= snowLine(t0)) return t > -1 ? ALPINE_MEADOW : STONY_PEAKS;
         if (t0 < 5 && y < EngineSettings.SEA_LEVEL + 110) {
             if (t > -3.5 && h > 0.36 && variety > -0.45) return SNOWY_TAIGA;
             return t < -3.5 && h > 0.62 && variety > 0.62 ? ICE_SPIKES : SNOWY_PLAINS;
         }
-        if (t > -1) return ALPINE_MEADOW;
-        if (t > -3.4) return STONY_PEAKS;
         if (t > -6.5) return SNOWY_SLOPES;
         return variety > 0 ? JAGGED_PEAKS : FROZEN_PEAKS;
     }

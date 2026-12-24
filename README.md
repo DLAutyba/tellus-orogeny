@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.7.5). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.7.6). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -21,7 +21,7 @@ and rivers with real hydrology. Successor to Orogeny.
 - One world type, **Tellus Orogeny**, with a settings screen (Customize): presets (Standard,
   Archipelago, Supercontinent, Highlands, Plains), sliders for plate size, land share, coasts and
   relief heights, and a live map of the world for its seed
-- Climate by height, wind and distance to the sea, with about 45 biomes and height belts on mountains
+- Climate with a map of winds from the seed: wet coasts where the wind comes in, dry land behind ranges and in the middle of continents; about 45 biomes, height belts on mountains, snow that ends in patches
 - Large landforms first: lowlands at the foot of mountain belts, high plains between ranges, broad valleys
   through the mountains, plateaus with cut-up edges
 - Mountain ranges with side ranges, spurs and branching valleys that run out into foothills; every world is
@@ -52,6 +52,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.7.6 | Climate with winds: air takes water up over the sea and loses it over land and on slopes; greener land around lakes; one snow line that rises with the warmth, its edge breaks up into patches |
 | 0.7.5 | Coming into a new region is two to three times faster: threads share the work instead of doing it all over; the land is the same as in 0.7.4 |
 | 0.7.4 | Erosion in the mountains: branching couloirs, rain drops that carry rock down, fans and scree at the foot, hard and soft rock, a character of its own for every massif |
 | 0.7.3 | Shores in belts: wet edge, bare soil, grass, with colours that suit the biome; calm river beds and bars that slope under the water; the map in the world settings shows tectonic plates, moves and zooms; faster generation |

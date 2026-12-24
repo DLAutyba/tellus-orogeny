@@ -104,6 +104,7 @@ public final class WorldTool {
         double el = Math.toRadians(38), ux = -Math.sqrt(0.5), uz = -Math.sqrt(0.5), sy = Math.sin(el), sh = Math.cos(el), rise = Math.tan(el);
         IntStream.range(0, n).parallel().forEach(j -> {
             double[] col = new double[3];
+            TerrainEngine.Column c = new TerrainEngine.Column();
             for (int i = 0; i < n; i++) {
                 int k = j * n + i;
                 int il = Math.max(0, i - 1), ir = Math.min(n - 1, i + 1), ju = Math.max(0, j - 1), jd = Math.min(n - 1, j + 1);
@@ -113,7 +114,7 @@ public final class WorldTool {
                 double grain = Hash.unit(Hash.cell(0x51A7L, wx, wz));
                 double patch = wave(0x51A8L, wx / 160.0, wz / 160.0) * 0.6 + wave(0x51A9L, wx / 37.0, wz / 37.0) * 0.4;
                 if (water[k]) sea(depth[k], temp[k], patch, h[k] > SEA + 1, col);
-                else land(biome[k] & 255, slope, h[k], beach[k], grain, patch, wave(0x51AAL, wx / 700.0, wz / 700.0), col);
+                else land(snowed(engine, biome[k] & 255, wx, wz, h[k], gz, slope, c), slope, h[k], beach[k], grain, patch, wave(0x51AAL, wx / 700.0, wz / 700.0), col);
                 if (stream[k] > 0 && !water[k]) mix(col, 0.045, 0.10, 0.15, stream[k] * 0.85);
                 // Light: sun on the slope, shadows of the mountains, light of the sky in the open.
                 double nl = 1 / Math.sqrt(1 + gx * gx + gz * gz);
@@ -135,6 +136,12 @@ public final class WorldTool {
                 b[k] = (float) (col[2] * sb);
             }
         });
+    }
+
+    /** The biome, or a snowy one like it where a patch of snow lies. */
+    private static int snowed(TerrainEngine engine, int biome, int x, int z, double y, double south, double slope, TerrainEngine.Column c) {
+        if (Biomes.snowy(biome) || engine.snow(x, z, y, south, 0, slope, c) != TerrainEngine.PATCH_OF_SNOW) return biome;
+        return MapColors.trees(biome) > 30 ? Biomes.SNOWY_TAIGA : Biomes.SNOWY_PLAINS;
     }
 
     /** Sea and lakes by depth: turquoise shallows (greyer in the cold), then deep blue. */

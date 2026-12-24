@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 27;
+    public static final int ALGORITHM_VERSION = 28;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -66,6 +66,8 @@ public final class TerrainEngine {
         public double temperature;
         /** 0 desert .. 1 rain forest. */
         public double humidity;
+        /** What the lakes around add to it. */
+        double lakeAir;
         /** How mountainous the ground is, 0..1: young ranges at plate edges and old worn ones. */
         public double rugged;
         /** Continentalness, -1 deep ocean .. 1 deep inland. */
@@ -151,6 +153,7 @@ public final class TerrainEngine {
     /** The biome ({@link Biomes} number) of a column just sampled into {@code c}; fills in its climate. */
     public int biome(int x, int z, Column c) {
         climate.sample(x, z, c);
+        c.humidity = Math.min(1, c.humidity + c.lakeAir);
         c.country = -1;
         // (By the height before erosion, so that it is the same however the column was sampled.)
         double height = c.height;
@@ -159,6 +162,35 @@ public final class TerrainEngine {
         c.height = height;
         if (c.country < 0) c.country = b;
         return b;
+    }
+
+    /**
+     * What {@link #snow} says: none; a patch below the snow line; everywhere; everywhere but on bare
+     * rock, which is too steep here; everywhere, but still thin, with the ground right under it.
+     */
+    public static final int NO_SNOW = 0, PATCH_OF_SNOW = 1, SNOW = 2, STEEP_SNOW = 3, THIN_SNOW = 4;
+
+    /** Whether there can be snow at all on a chunk around (x, z) whose highest ground is {@code high}: a quick look. */
+    public boolean snowNear(int x, int z, int high, Column c) {
+        climate.sample(x, z, c);
+        // (The borders wobble by two degrees at most.)
+        double coldest = c.temperature - 2.5;
+        return Climate.at(coldest, high) < Biomes.snowLine(coldest) + 4.6;
+    }
+
+    /**
+     * How snow lies on the ground of a column at height y, given how fast the ground rises to the south (it faces
+     * north then, away from the sun), how much lower it lies than the ground around it and how steep it is.
+     */
+    public int snow(int x, int z, double y, double south, double hollow, double slope, Column c) {
+        climate.sample(x, z, c);
+        return climate.snow(x, z, y, south, hollow, slope, c.temperature);
+    }
+
+    /** Where the wind comes from at a place, like NW. */
+    public String wind(double x, double z) {
+        String[] from = {"W", "NW", "N", "NE", "E", "SE", "S", "SW"};
+        return from[Math.floorMod(Math.round(climate.wind(x, z) / (Math.PI / 4)), 8)];
     }
 
     /** Temperature at the ground of a column whose climate is filled in. */
@@ -184,6 +216,7 @@ public final class TerrainEngine {
         out.bank = 0;
         out.rush = false;
         out.worn = 0;
+        out.lakeAir = 0;
         out.scree = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
         out.beach = 0.006;
@@ -211,6 +244,7 @@ public final class TerrainEngine {
     private void sample(int x, int z, Column out, boolean wear) {
         sampleBase(x, z, out);
         out.worn = 0;
+        out.lakeAir = 0;
         // Water and frost wear down the mountains only; the plains know nothing of it.
         double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0;
         out.scree = false;
@@ -250,6 +284,7 @@ public final class TerrainEngine {
             out.riverOwner = hydrology;
             out.riverCell = cell;
         }
+        out.lakeAir = Hydrology.lakeAir(x, z, out.lakes);
         Hydrology.Water w = out.water;
         hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
         double ground = w.ground;

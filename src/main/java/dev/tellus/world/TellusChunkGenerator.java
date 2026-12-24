@@ -17,11 +17,13 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeManager;
@@ -29,6 +31,7 @@ import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.SnowyDirtBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -85,6 +88,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final BlockState SAND = Blocks.SAND.defaultBlockState();
     private static final BlockState GRAVEL = Blocks.GRAVEL.defaultBlockState();
     private static final BlockState SNOW = Blocks.SNOW_BLOCK.defaultBlockState();
+    private static final BlockState SNOW_LAYER = Blocks.SNOW.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
     /** Water flowing over an edge (amount 7) and falling water below it. */
     private static final BlockState WATER_EDGE = WATER.setValue(LiquidBlock.LEVEL, 1);
@@ -394,6 +398,55 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     }
 
     @Override
+    public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structures) {
+        super.applyBiomeDecoration(level, chunk, structures);
+        snowEdge(level, chunk.getPos());
+    }
+
+    /**
+     * The edge of the snow. The game lays snow by biome: everything white on one side of a line,
+     * nothing on the other. Here patches of it go on beyond the line and thin out, more of them
+     * in hollows and on slopes that face north; and above it steep rock stays bare.
+     */
+    private void snowEdge(WorldGenLevel level, ChunkPos pos) {
+        TerrainEngine engine = engine(level.getLevel().getChunkSource().randomState());
+        TerrainEngine.Column col = scratch.get();
+        int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ(), high = EngineSettings.MIN_Y;
+        for (int k = 0; k < 9; k++) high = Math.max(high, level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, bx + k / 3 * 7, bz + k % 3 * 7));
+        if (!engine.snowNear(bx + 8, bz + 8, high + 8, col)) return;
+        // The ground of the chunk and three blocks around it, without trees.
+        int m = 3, w = 16 + 2 * m;
+        int[] h = new int[w * w];
+        for (int k = 0; k < h.length; k++) h[k] = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, bx - m + k % w, bz - m + k / w);
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(), under = new BlockPos.MutableBlockPos();
+        for (int k = 0; k < 256; k++) {
+            int x = bx + (k & 15), z = bz + (k >> 4), q = ((k >> 4) + m) * w + (k & 15) + m;
+            double east = (h[q + 1] - h[q - 1]) * 0.5, south = (h[q + w] - h[q - w]) * 0.5;
+            double hollow = (h[q + m] + h[q - m] + h[q + m * w] + h[q - m * w]) * 0.25 - h[q];
+            int snow = engine.snow(x, z, h[q] - 1, south, hollow, Math.sqrt(east * east + south * south), col);
+            if (snow == TerrainEngine.SNOW) continue;
+            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+            BlockState there = level.getBlockState(at.set(x, top, z)), ground = level.getBlockState(under.set(x, top - 1, z));
+            if (snow == TerrainEngine.THIN_SNOW) {
+                // (Or the solid snow of the heights would begin at one clean line.)
+                if (ground.is(Blocks.SNOW_BLOCK)) level.setBlock(under, STONE, 2);
+                continue;
+            }
+            if (there.is(Blocks.SNOW)) {
+                if (snow == TerrainEngine.PATCH_OF_SNOW || snow == TerrainEngine.STEEP_SNOW && !ground.is(BlockTags.BASE_STONE_OVERWORLD)) continue;
+                level.setBlock(at, AIR, 2);
+            } else {
+                // (Only on the ground itself: not on trees, houses or water.)
+                if (snow != TerrainEngine.PATCH_OF_SNOW || top != h[q]) continue;
+                if (!there.isAir() && !there.is(Blocks.SHORT_GRASS) && !there.is(Blocks.FERN)) continue;
+                if (!SNOW_LAYER.canSurvive(level, at)) continue;
+                level.setBlock(at, SNOW_LAYER, 2);
+            }
+            if (ground.hasProperty(SnowyDirtBlock.SNOWY)) level.setBlock(under, ground.setValue(SnowyDirtBlock.SNOWY, snow == TerrainEngine.PATCH_OF_SNOW), 2);
+        }
+    }
+
+    @Override
     public void spawnOriginalMobs(WorldGenRegion level) {
         ChunkPos chunkPos = level.getCenter();
         Holder<Biome> biome = level.getBiome(chunkPos.getWorldPosition().atY(level.getMaxBuildHeight() - 1));
@@ -444,8 +497,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         info.add(String.format("Tellus plate %08x edge %.0f conv %.2f", c.plateId & 0xffffffffL,
                 c.boundaryDistance, c.convergence));
         int biome = engine(random).biome(pos.getX(), pos.getZ(), c);
-        info.add(String.format("Tellus climate %.1f C (sea level %.1f), humidity %.2f, %s",
-                TerrainEngine.temperatureAt(c), c.temperature, c.humidity, dev.tellus.engine.Biomes.name(biome)));
+        info.add(String.format("Tellus climate %.1f C (sea level %.1f), humidity %.2f, wind from %s, %s",
+                TerrainEngine.temperatureAt(c), c.temperature, c.humidity, engine(random).wind(pos.getX(), pos.getZ()), dev.tellus.engine.Biomes.name(biome)));
         info.add(String.format("Tellus water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
                 c.lake ? " lake" : c.flood ? " flooded" : ""));
     }
