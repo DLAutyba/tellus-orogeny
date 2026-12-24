@@ -18,14 +18,13 @@
     "sky_color": 7907327,
     "water_color": 4159204,
     "water_fog_color": 329011,
-    "grass_color": 13025388,
-    "foliage_color": 10528848
+    "grass_color": 14998140,
+    "foliage_color": 9939022
   },
   "features": [
     [],
     [
-      "minecraft:lake_lava_underground",
-      "minecraft:lake_lava_surface"
+      "minecraft:lake_lava_underground"
     ],
     [
       "minecraft:amethyst_geode"
@@ -76,6 +75,7 @@
       "minecraft:glow_lichen",
       "minecraft:patch_tall_grass_2",
       "tellus_orogeny:steppe_grass",
+      "tellus_orogeny:steppe_shrubs",
       "minecraft:flower_plains",
       "minecraft:patch_grass_plain",
       "minecraft:brown_mushroom_normal",

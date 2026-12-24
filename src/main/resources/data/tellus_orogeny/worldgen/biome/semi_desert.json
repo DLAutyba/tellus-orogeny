@@ -24,14 +24,13 @@
     "sky_color": 7254527,
     "water_color": 4159204,
     "water_fog_color": 329011,
-    "grass_color": 12892262,
-    "foliage_color": 10788942
+    "grass_color": 15654036,
+    "foliage_color": 11117672
   },
   "features": [
     [],
     [
-      "minecraft:lake_lava_underground",
-      "minecraft:lake_lava_surface"
+      "minecraft:lake_lava_underground"
     ],
     [
       "minecraft:amethyst_geode"

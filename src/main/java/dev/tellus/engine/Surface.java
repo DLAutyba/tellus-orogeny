@@ -87,6 +87,15 @@ public final class Surface {
         return 0.65 * blob(salt, x / 7.0, z / 7.0) + 0.35 * blob(salt + 1, x / 2.5, z / 2.5);
     }
 
+    /** Larger stains of the ground about size blocks wide, 0..1, turned and bent so that none runs along the axes, with edges that crumble. */
+    private static double stains(long salt, int x, int z, double size) {
+        double bend = 0.9 * size, near = 0.6 * size;
+        double wx = x + bend * (blob(salt + 2, x / near, z / near) - 0.5), wz = z + bend * (blob(salt + 3, x / near, z / near) - 0.5);
+        double fine = 0.27 * size;
+        return 0.72 * blob(salt, (0.8 * wx + 0.6 * wz) / size, (0.8 * wz - 0.6 * wx) / size) + 0.11 * (Hash.unit(Hash.cell(salt + 4, x, z)) - 0.5)
+                + 0.28 * blob(salt + 1, (0.36 * x - 0.93 * z) / fine, (0.93 * x + 0.36 * z) / fine);
+    }
+
     /** No layer goes deeper than this under the top. */
     public static final int MAX_LAYERS = 90;
 
@@ -512,14 +521,17 @@ public final class Surface {
             case Biomes.BAMBOO -> v < 0.42 ? PODZOL : GRASS;
             case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> v < 0.27 ? COARSE : GRASS;
             case Biomes.WINDSWEPT_SAVANNA -> v < 0.3 ? STONE : v < 0.45 ? COARSE : GRASS;
-            case Biomes.STEPPE -> v < 0.2 ? COARSE : GRASS;
+            case Biomes.STEPPE -> stains(0x5EE1L, x, z, 24) < 0.25 ? COARSE : GRASS;
             // Sand blown together between the last grass.
             case Biomes.SEMI_DESERT -> {
-                double sand = 0.45 * v + 0.55 * blob(0x5ED7L, x / 24.0, z / 24.0);
-                yield sand < 0.46 ? SAND : sand < 0.55 ? COARSE : GRASS;
+                double sand = 0.2 * v + 0.8 * stains(0x5EE5L, x, z, 25);
+                yield sand < 0.545 ? SAND : GRASS;
             }
             // Frost lifts stones to the top; moss and grass between them.
-            case Biomes.TUNDRA -> v < 0.24 ? COARSE : v < 0.33 ? PODZOL : v > 0.74 ? GRAVEL : GRASS;
+            case Biomes.TUNDRA -> {
+                double bare = stains(0x5EE9L, x, z, 21);
+                yield bare < 0.24 ? GRAVEL : bare > 0.74 ? v < 0.5 ? COARSE : PODZOL : v < 0.27 ? MOSS : GRASS;
+            }
             case Biomes.SWAMP -> v < 0.27 ? MUD : GRASS;
             case Biomes.MANGROVE -> MUD;
             default -> GRASS;

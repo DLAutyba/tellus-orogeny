@@ -109,7 +109,8 @@ public final class Biomes {
         }
         if (t < 15.5) {
             if (lowland && h > 0.6 && t > 8) return SWAMP;
-            if (t > 13 && h < 0.2) return h < 0.11 ? DESERT : SEMI_DESERT;
+            // (On the cold side of a desert too the steppe never begins right at the sand.)
+            if (t > 13 && h < 0.2) return h < 0.11 && t > 13.8 ? DESERT : SEMI_DESERT;
             if (h < 0.255) return STEPPE;
             if (h < 0.33) return variety > 0.5 ? SUNFLOWER_PLAINS : PLAINS;
             // Meadows on the lower mountain slopes, now and then with cherry trees.
