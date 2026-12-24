@@ -29,7 +29,7 @@ public final class Crumbs {
                     up |= over == -1;
                     down |= over == 1;
                 }
-                if (up == down || kind[k] == Surface.ROCKS || kind[k] == Surface.STONES) continue;
+                if (up == down || kind[k] == Surface.ROCKS) continue;
                 int n = scrap(h, water, kind, at, stride, k, own, up ? 1 : -1, scrap);
                 for (int i = 0; i < n; i++) h[scrap[i]] = up ? own - 0.01 : own + 1.01;
             }
@@ -56,7 +56,7 @@ public final class Crumbs {
                 if (!wet && under) top = water[m];
                 if (top == own - way) continue;
                 int col = (m - at) % stride, row = (m - at) / stride;
-                if (top != own || m < at || col >= 16 || row >= 16 || n == MOST || kind[m] == Surface.ROCKS || kind[m] == Surface.STONES) return 0;
+                if (top != own || m < at || col >= 16 || row >= 16 || n == MOST || kind[m] == Surface.ROCKS) return 0;
                 out[n++] = m;
             }
         }

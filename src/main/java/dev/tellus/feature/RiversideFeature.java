@@ -115,7 +115,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
             boolean moss = land != Land.SAVANNA && land != Land.DESERT;
             for (int n = 0; n < 6 && !trunk(level, rnd, x0, z0, bank[rnd.nextInt(banks)], ground, water, log, moss); n++) { }
         }
-        // Boulders: a few together, on the bank and in the shallows; more in the mountains.
+        // Boulders: a few together on the bank; more in the mountains.
         double chance = land.boulders + (ground[bank[0]] > 130 ? 0.25 : 0);
         for (int n = 0; n < 3 && rnd.nextDouble() < chance; n++) {
             int k = bank[rnd.nextInt(banks)];
@@ -185,7 +185,8 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
             case SAVANNA -> 6;
             case DESERT -> 8;
         };
-        if (roll < bushes) {
+        // (Not on the gravel and sand of a bar: there a bush was nothing but a cube of leaves.)
+        if (roll < bushes && (level.getBlockState(pos.below()).is(BlockTags.DIRT) || land == Land.DESERT && !edge)) {
             bush(level, rnd, pos, leaves);
             return;
         }
@@ -290,11 +291,11 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         return s.isAir() || s.canBeReplaced() && s.getFluidState().isEmpty();
     }
 
-    /** A boulder of one kind of stone, partly in the ground, on the bank or in the shallows. */
+    /** A boulder of one kind of stone, partly in the ground, on the bank. (In the shallows it looked like a cube left there by mistake.) */
     private static void boulder(WorldGenLevel level, RandomSource rnd, int x, int z, int x0, int z0, int[] ground, int[] water,
                                 Land land, BlockPos.MutableBlockPos pos) {
         int k = (z - z0) * SIZE + x - x0;
-        if (water[k] - ground[k] > 2) return;
+        if (water[k] > 0) return;
         Block stone = land == Land.WET || land == Land.FOREST && rnd.nextBoolean() ? Blocks.MOSSY_COBBLESTONE
                 : land == Land.DESERT ? Blocks.SANDSTONE : rnd.nextInt(3) == 0 ? Blocks.ANDESITE : rnd.nextBoolean() ? Blocks.COBBLESTONE : Blocks.STONE;
         double rx = 0.7 + rnd.nextDouble(), rz = 0.7 + rnd.nextDouble(), ry = 0.7 + 0.8 * rnd.nextDouble();
@@ -305,7 +306,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                     pos.set(x + dx, ground[k] + dy, z + dz);
                     BlockState there = level.getBlockState(pos);
                     // It takes the place of soil, plants and water, not of what others have built.
-                    if (dy < 0 ? !level.isEmptyBlock(pos.above()) || there.isAir() : !there.canBeReplaced()) continue;
+                    if (!there.getFluidState().isEmpty() || (dy < 0 ? !level.isEmptyBlock(pos.above()) || there.isAir() : !there.canBeReplaced())) continue;
                     level.setBlock(pos, stone.defaultBlockState(), 2);
                 }
             }
