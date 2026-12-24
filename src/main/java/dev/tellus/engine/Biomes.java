@@ -65,7 +65,8 @@ public final class Biomes {
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.
             y = Math.max(y, c.waterTop);
             int land = c.country = land(climate, c, x, z, t0, Climate.at(t0, y), h, y);
-            if (snowy(land)) return c.rush ? RIVER : FROZEN_RIVER;
+            // (The middle of a deep lake stays open, unless the country is very cold.)
+            if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(Climate.at(t0, y), climate.variety(x, z)) ? RIVER : FROZEN_RIVER;
             return !river && (land == SWAMP || land == MANGROVE) ? land : RIVER;
         }
         // (By a waterfall the water is too fast for ice, and its spray melts the snow.)
@@ -78,6 +79,12 @@ public final class Biomes {
             return snowy(land(climate, c, x, z, t0, t, h, y)) ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
         }
         return land(climate, c, x, z, t0, t, h, y);
+    }
+
+    /** The depth up to which a lake is frozen over: shallow water by the shore first, in hard cold all of it. */
+    private static double iceOver(double t, double variety) {
+        double cold = (TREELINE - t) / 9 + 0.35 * variety;
+        return 2.5 + 5 * MathUtil.clamp(cold, 0, 1) + 60 * MathUtil.smoothstep(0.55, 0.9, cold);
     }
 
     /** What grows on dry land with temperature t (t0 at sea level) and humidity h, at height y. */

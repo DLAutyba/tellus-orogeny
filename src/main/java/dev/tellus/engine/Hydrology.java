@@ -146,6 +146,8 @@ final class Hydrology {
         final float[] plateau = new float[TILE * TILE];
         /** Deepest cut a river may make here before a lake forms instead. */
         final float[] maxCut = new float[TILE * TILE];
+        /** How much ice lay here when the world was colder, 0..1. */
+        final float[] ice = new float[TILE * TILE];
         final byte[] dir = new byte[TILE * TILE];
         final long[] sink = new long[TILE * TILE];
         final long[] next = new long[TILE * TILE];
@@ -370,7 +372,11 @@ final class Hydrology {
                 t.plateau[k] = (float) MathUtil.clamp(c.plateau, 0, 1);
                 // Rivers may cut a little deeper in mountains and much deeper through plateaus
                 // (rare canyons); elsewhere a deeper obstacle makes a lake.
-                t.maxCut[k] = (float) (12 + 6 * up + 22 * c.plateau);
+                // (Not where ice lay: it left hollows and bars that no river had the time to cut
+                // through. Most lakes of the Earth are such.)
+                double ice = Math.max(c.macro.v[Macro.ICE], 0.8 * MathUtil.smoothstep(7, -1, heat));
+                t.ice[k] = (float) ice;
+                t.maxCut[k] = (float) ((12 + 6 * up + 22 * c.plateau) * (1 - 0.55 * ice));
             }
         }
     }
@@ -625,16 +631,16 @@ final class Hydrology {
         // Shallow basins are breached. Deeper ones become a lake or fill with sediment into a
         // flat valley floor. Now and then a wide shallow basin on the plains keeps a lake too.
         double depth = b.level - h(pit), maxCut = maxCut(pit);
-        double roll = Hash.unit(Hash.mix(pit ^ seed));
+        double roll = Hash.unit(Hash.mix(pit ^ seed)), ice = tile(pit).ice[idx(pit)];
         boolean wet;
         if (b.outlet == NONE) {
             wet = depth >= 2;
         } else if (depth > maxCut) {
             // Dry country evaporates its lakes, and inland seas are rare.
-            double chance = 0.3 * MathUtil.smoothstep(0.16, 0.4, moist(pit)) * (b.area > 250 ? 0.4 : 1);
+            double chance = MathUtil.lerp(ice, 0.3, 0.85) * MathUtil.smoothstep(0.16, 0.4, moist(pit)) * (b.area > 250 ? 0.4 : 1);
             wet = roll < chance && !desert(pit);
         } else {
-            wet = b.area >= 20 && depth >= 4 && roll < 0.15 && !desert(pit);
+            wet = b.area >= MathUtil.lerp(ice, 20, 2) && depth >= 4 - ice && roll < MathUtil.lerp(ice, 0.15, 0.5) && !desert(pit);
         }
         if (wet && b.outlet != NONE && crossed(pit, b)) wet = false;
         double water = b.level;
@@ -643,7 +649,7 @@ final class Hydrology {
             // nodes tell, the water stands at that gap instead of behind a bank built for it. No
             // lake at all when little is left of it, or its river would have to cut too deep.
             water = Math.min(b.level, spill(pit, b));
-            if (water - h(pit) < Math.min(4, depth) || b.level - water > maxCut) wet = false;
+            if (water - h(pit) < Math.min(4 - ice, depth) || b.level - water > maxCut) wet = false;
             // The sea comes in through such a gap: no lake of its own.
             if (water < EngineSettings.SEA_LEVEL + 1) wet = false;
         }
@@ -1210,10 +1216,15 @@ final class Hydrology {
         return MathUtil.clamp(3 * StrictMath.pow(acc / RIVER_MIN_ACC, 0.48), 1.7, 150);
     }
 
-    /** Width of the channel at a node: floods leave the beds of dry streams wide. */
+    /**
+     * Width of the channel at a node. A dry stream has a narrow gully where grass holds its banks; in the
+     * desert nothing does, and the rare floods leave a broad flat bed.
+     */
     private double bedWidth(long n, double acc) {
         double w = width(acc);
-        return acc < RIVER_MIN_ACC && stream(n) == DRY ? Math.max(4, 2.2 * w) : w;
+        if (acc >= RIVER_MIN_ACC || stream(n) != DRY) return w;
+        double bare = MathUtil.smoothstep(0.24, 0.06, moist(n));
+        return Math.max(MathUtil.lerp(bare, 2.7, 3.8), MathUtil.lerp(bare, 1.15, 2) * w);
     }
 
     /** Water depth in the middle of the channel. */
@@ -1806,13 +1817,15 @@ final class Hydrology {
         double plat = tile(n).plateau[idx(n)];
         // Most steep links stay rapids; the bigger the drop, the likelier a fall. Plateau edges
         // (resistant caprock) and big rivers fall more often.
-        double chance = 0.14 + 0.6 * MathUtil.clamp((drop - 6) / 40, 0, 1) + 0.3 * plat + 0.1 * MathUtil.clamp((w - 8) / 40, 0, 1);
+        // Where ice lay the side valleys hang above the main one.
+        boolean trib = !isMainUpstream(n, down, a);
+        double chance = 0.14 + 0.6 * MathUtil.clamp((drop - 6) / 40, 0, 1) + 0.3 * plat + 0.1 * MathUtil.clamp((w - 8) / 40, 0, 1)
+                + (trib ? 0.3 : 0.12) * tile(n).ice[idx(n)];
         if (w < 3) chance *= 0.6; // brooks mostly tumble down over stones
         if (r1 >= 1.5 * chance || Boolean.getBoolean("tellus.noFalls")) return NO_FALL;
 
         // The ground along the link, lowest of the middle line and both banks. Water above a fall
         // keeps its level longer, so a fall only goes where the ground holds that water.
-        boolean trib = !isMainUpstream(n, down, a);
         double lEff = len, nearM = 0, steepM = 1;
         if (trib) {
             // A tributary of a deeper valley (a hanging valley) also has to stay above the main
@@ -2335,9 +2348,9 @@ final class Hydrology {
         boolean flat = head != null ? head.drop < 8 : steep(n) < 0.35;
         double pond;
         // Most brooks just seep out of the ground; only some have a pool.
-        double few = MathUtil.lerp(MathUtil.smoothstep(6, RIVER_MIN_ACC, a), 0.4, 1);
+        double few = MathUtil.lerp(MathUtil.smoothstep(6, RIVER_MIN_ACC, a), 0.4, 1), ice = tile(n).ice[idx(n)];
         if (p.dry) pond = 0;
-        else if (mountain && r < 0.35 * few) pond = (10 + 12 * size) * (0.4 + 0.6 * few); // tarn
+        else if (mountain && r < (0.35 + 0.3 * ice) * few) pond = (10 + 12 * size) * (0.4 + 0.6 * few) * (1 + 0.25 * ice); // tarn
         else if (flat && r < 0.7 * few) pond = (5 + 7 * size) * (0.5 + 0.5 * few); // pond, bog hole
         else if (!flat && r < 0.15) pond = 4 + 3 * size * few; // spring pool
         else pond = 0;
