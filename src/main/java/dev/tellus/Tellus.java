@@ -7,6 +7,7 @@ import dev.tellus.feature.DryShrubsFeature;
 import dev.tellus.feature.EdgeTreesFeature;
 import dev.tellus.feature.RiversideFeature;
 import dev.tellus.world.Pregen;
+import dev.tellus.world.RiverCurrent;
 import dev.tellus.world.SpawnFinder;
 import dev.tellus.world.TellusBiomeSource;
 import dev.tellus.world.TellusChunkGenerator;
@@ -17,7 +18,10 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
@@ -52,6 +56,13 @@ public final class Tellus {
         FEATURES.register(modBus);
         CHUNK_GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);
+        modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(RiverCurrent::addRule));
+        // (Optional: a player without the mod can join, and the other way round.)
+        modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1").optional().playToClient(RiverCurrent.Push.TYPE, RiverCurrent.Push.CODEC,
+                (push, context) -> {
+                    if (FMLEnvironment.dist.isClient()) dev.tellus.client.ClientCurrent.told(push);
+                }));
+        NeoForge.EVENT_BUS.addListener(RiverCurrent::onEntityTick);
         NeoForge.EVENT_BUS.addListener(SpawnFinder::onCreateSpawn);
         NeoForge.EVENT_BUS.addListener(Pregen::onServerStarted);
         NeoForge.EVENT_BUS.addListener(Pregen::onServerTick);

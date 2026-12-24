@@ -33,5 +33,12 @@
   "biome.tellus_orogeny.alpine_meadow": "Alpine Meadow",
   "biome.tellus_orogeny.steppe": "Steppe",
   "biome.tellus_orogeny.semi_desert": "Semi-desert",
-  "biome.tellus_orogeny.tundra": "Tundra"
+  "biome.tellus_orogeny.tundra": "Tundra",
+  "biome.tellus_orogeny.jungle_river": "Jungle River",
+  "biome.tellus_orogeny.dark_river": "Dark River",
+  "biome.tellus_orogeny.mountain_river": "Mountain River",
+  "biome.tellus_orogeny.dry_river": "Silty River",
+  "biome.tellus_orogeny.taiga_river": "Taiga River",
+  "gamerule.tellusRiverCurrent": "River current strength (%)",
+  "gamerule.tellusRiverCurrent.description": "How strongly rivers of Tellus Orogeny carry boats, items and swimmers. 0 turns it off."
 }

@@ -132,6 +132,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private final int pregenRadius;
     /** One engine per world seed. The seed is read from the world's RandomState. */
     private final Map<Long, TerrainEngine> engines = new ConcurrentHashMap<>();
+    /** See {@link RiverCurrent}. */
+    final RiverCurrent.Fields currents = new RiverCurrent.Fields();
     private final ThreadLocal<TerrainEngine.Column> scratch = ThreadLocal.withInitial(TerrainEngine.Column::new);
 
     public TellusChunkGenerator(BiomeSource biomeSource, EngineSettings settings, int algorithmVersion, int pregenRadius) {
@@ -273,7 +275,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 int k = (dz + 1) * 18 + dx + 1;
                 h[k] = col.height;
                 water[k] = col.waterTop;
-                slide[k] = col.slide;
+                slide[k] = Surface.running(col);
                 kind[k] = Surface.kind(col);
                 beach[k] = Surface.isBeach(col);
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
@@ -536,6 +538,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         return EngineSettings.MIN_Y;
     }
 
+    /** Where a direction points to, an eighth of a turn each from east on over south. */
+    private static final String[] SIDES = {"E", "SE", "S", "SW", "W", "NW", "N", "NE"};
+
     @Override
     public void addDebugScreenInfo(List<String> info, RandomState random, BlockPos pos) {
         TerrainEngine.Column c = new TerrainEngine.Column();
@@ -549,6 +554,6 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         info.add(String.format("Tellus Orogeny climate %.1f C (sea level %.1f), humidity %.2f, wind from %s, %s",
                 TerrainEngine.temperatureAt(c), c.temperature, c.humidity, engine(random).wind(pos.getX(), pos.getZ()), dev.tellus.engine.Biomes.name(biome)));
         info.add(String.format("Tellus Orogeny water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
-                c.lake ? " lake" : c.flood ? " flooded" : ""));
+                c.lake ? " lake" : c.flood ? " flooded" : c.riverWidth > 0 ? String.format(", current %.2f to %s", c.power, SIDES[Math.floorMod(Math.round(Math.atan2(c.flowZ, c.flowX) / (Math.PI / 4)), 8)]) : ""));
     }
 }

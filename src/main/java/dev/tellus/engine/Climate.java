@@ -6,7 +6,8 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * How warm and how wet a place is.
  *
  * <p>Temperature: large zones (cold, temperate, hot) at sea level, and it gets colder with height,
- * see {@link #at}.
+ * see {@link #at}. The wind carries warmth and cold out of one zone into the next: a country lies half
+ * under the sky of its own zone and half in the air that comes to it. Behind a range the air is warmer than in front of it.
  *
  * <p>Humidity: most of it is the place, a little is chance. Every world has its own map of winds, which
  * turn slowly from country to country. The air fills with water over the sea and loses it over the
@@ -32,7 +33,7 @@ final class Climate {
     /** How far back along the wind we follow the air, leg by leg (blocks): almost ten thousand in all. */
     private static final int[] LEGS = new int[24];
     /** What is left of the dry share of the air after such a leg over the sea, and of its water after one over land. */
-    private static final double[] FILL = new double[LEGS.length], KEEP = new double[LEGS.length], SINK = new double[LEGS.length], BACK = new double[LEGS.length];
+    private static final double[] FILL = new double[LEGS.length], KEEP = new double[LEGS.length], SINK = new double[LEGS.length], BACK = new double[LEGS.length], HOLD = new double[LEGS.length];
     /** Water in the air far inland: what the land itself gives back to it. */
     private static final double INLAND = 0.42;
 
@@ -43,6 +44,7 @@ final class Climate {
             KEEP[s] = StrictMath.exp(-LEGS[s] / 9000.0);
             SINK[s] = StrictMath.exp(-LEGS[s] / 4000.0);
             BACK[s] = StrictMath.exp(-LEGS[s] / 5500.0);
+            HOLD[s] = StrictMath.exp(-LEGS[s] / 3500.0);
         }
     }
 
@@ -86,7 +88,10 @@ final class Climate {
 
     /** Fills in the column's sea-level temperature (degrees) and humidity (0 desert .. 1 rain forest). */
     void sample(double x, double z, TerrainEngine.Column out) {
-        double gx = x / STEP, gz = z / STEP;
+        // (Moving the place bends every border into bays and tongues. Noise added to the numbers themselves tore them to islands
+        // wherever the climate changes slowly.)
+        double gx = (x + SWAY * edge.sample(x / 640 + 11.3, z / 640 - 4.7) + 0.4 * SWAY * edge.sample(x / 230 - 7.7, z / 230 + 1.9)) / STEP;
+        double gz = (z + SWAY * edge.sample(x / 640 - 2.1, z / 640 + 9.4) + 0.4 * SWAY * edge.sample(x / 230 + 5.2, z / 230 - 3.3)) / STEP;
         int i = (int) Math.floor(gx), j = (int) Math.floor(gz);
         double fx = gx - i, fz = gz - j;
         Tile t = tile(Math.floorDiv(i, TILE), Math.floorDiv(j, TILE));
@@ -101,14 +106,25 @@ final class Climate {
         return a + (b - a) * fx;
     }
 
+    /** How far the climate of a place is moved to the side, in blocks. */
+    private static final double SWAY = 150;
+
+    /**
+     * What {@link #wobble} adds to the temperature at height y, in degrees. On a mountain a belt between two heights
+     * needs a ragged edge; in the lowlands a degree is a thousand blocks wide.
+     */
+    static double ragged(double wobble, double y) {
+        return (0.35 + 1.15 * MathUtil.smoothstep(90, 175, y)) * wobble;
+    }
+
     /** Wobble of climate borders, about -1..1: tongues and islands a few hundred blocks across. */
     double wobble(double x, double z) {
         return edge.fbm(x + aside(x, z), z + aside(z + 700, x - 300), 1.0 / 420, 2) * 1.5;
     }
 
-    /** Which of several plant communities grows here, about -1..1: patches of 500 to 1000 blocks. */
+    /** Which of several plant communities grows here, about -1..1: patches of 700 to 1500 blocks. */
     double variety(double x, double z) {
-        return edge.fbm(x + 30_000 + aside(x - 5_000, z), z - 30_000 + aside(z + 4_000, x), 1.0 / 1100, 3) * 1.7;
+        return edge.fbm(x + 30_000 + aside(x - 5_000, z), z - 30_000 + aside(z + 4_000, x), 1.0 / 1500, 2) * 1.75;
     }
 
     /**
@@ -125,7 +141,7 @@ final class Climate {
      * the shady side, more and more further up, and all white where the snowy biomes begin.
      */
     int snow(double x, double z, double y, double north, double hollow, double slope, double seaLevel, double rain) {
-        double t0 = seaLevel + 1.5 * wobble(x, z), colder = Biomes.snowLine(t0, rain) - at(t0, y);
+        double t0 = seaLevel + ragged(wobble(x, z), y), colder = Biomes.snowLine(t0, rain) - at(t0, y);
         // In the lowlands the edge would be a thousand blocks wide with as many degrees as on a mountain: the whole tundra was speckled.
         double mountain = MathUtil.smoothstep(4, 7, t0), wide = MathUtil.lerp(mountain, 0.45, 2.6);
         if (colder < -wide - 2) return TerrainEngine.NO_SNOW;
@@ -162,7 +178,7 @@ final class Climate {
         // The grid points of the tile and one more on every side.
         int n = TILE + 1, m = n + 2, stops = LEGS.length + 1;
         // First the ways the air came, then the land along them, then what is left of its water.
-        double[] px = new double[m * m * stops], pz = new double[m * m * stops], air = new double[m * m], mild = new double[m * m];
+        double[] px = new double[m * m * stops], pz = new double[m * m * stops], air = new double[m * m], mild = new double[m * m], brought = new double[m * m];
         java.util.Set<Long> needed = new java.util.LinkedHashSet<>();
         for (int q = 0; q < m * m; q++) {
             follow((ti * TILE + q / m - 1) * (double) STEP, (tj * TILE + q % m - 1) * (double) STEP, px, pz, q * stops);
@@ -171,17 +187,18 @@ final class Climate {
         Long[] list = needed.toArray(new Long[0]);
         team.each(list.length, q -> land((int) (list[q] >> 32), (int) (long) list[q]));
         team.rows(m * m, 8, (from, to) -> {
-            double[] got = new double[2];
+            double[] got = new double[3];
             for (int q = from; q < to; q++) {
                 carried(px, pz, q * stops, got);
                 air[q] = got[0];
                 mild[q] = got[1];
+                brought[q] = got[2];
             }
         });
         float[] temperature = new float[n * n], humidity = new float[n * n];
         for (int a = 0; a < n; a++) {
             for (int b = 0; b < n; b++) {
-                double x = (ti * TILE + a) * (double) STEP, z = (tj * TILE + b) * (double) STEP, sum = 0, soft = 0;
+                double x = (ti * TILE + a) * (double) STEP, z = (tj * TILE + b) * (double) STEP, sum = 0, soft = 0, warm = 0;
                 // The air mixes sideways as well: no sharp line where one wind comes over the sea
                 // and the one beside it along the coast.
                 for (int q = 0; q < 9; q++) {
@@ -189,15 +206,19 @@ final class Climate {
                     double part = (q == 4 ? 4 : (q & 1) == 1 ? 2 : 1) / 16.0;
                     sum += part * air[at];
                     soft += part * mild[at];
+                    warm += part * brought[at];
                 }
                 // Air from the sea is mild: less frost and less heat where it comes in.
-                double heat = seaLevelTemperature(x, z);
+                double heat = MathUtil.lerp(WIND, seaLevelTemperature(x, z), warm);
                 temperature[a * n + b] = (float) (heat + 0.3 * soft * (MILD - heat));
                 humidity[a * n + b] = (float) moisture(sum + CHANCE * (chance(x, z) - 0.5));
             }
         }
         return new Tile(ti, tj, temperature, humidity);
     }
+
+    /** How much of a place's warmth comes with the wind. */
+    private static final double WIND = 0.5;
 
     /** How much of the humidity is chance, and how the rain of a place (see {@link #carried}) becomes its humidity. */
     private static final double CHANCE = 0.2;
@@ -235,22 +256,24 @@ final class Climate {
         }
     }
 
-    /** How wet the wind makes the place at the start of such a way: 0 behind high mountains, 1 on a slope by the sea that faces it. And how much of its air comes from the sea. */
+    /** How wet the wind makes the place at the start of such a way: 0 behind high mountains, 1 on a slope by the sea that faces it. How much of its air comes from the sea, and how warm that air is. */
     private void carried(double[] px, double[] pz, int at, double[] out) {
-        double air = 0, crest = 0, before = 0, salt = 0;
+        double air = 0, crest = 0, before = 0, salt = 0, warm = 0;
         for (int s = LEGS.length; s >= 0; s--) {
             double x = px[at + s], z = pz[at + s];
             Land l = land(tileOf(x), tileOf(z));
-            double sea = l.at(l.sea, x, z), wall = l.at(l.wall, x, z) - EngineSettings.SEA_LEVEL;
+            double sea = l.at(l.sea, x, z), wall = l.at(l.wall, x, z) - EngineSettings.SEA_LEVEL, sky = seaLevelTemperature(x, z);
             if (s == LEGS.length) {
                 air = MathUtil.lerp(sea, INLAND, 0.95);
                 salt = sea;
                 crest = wall;
+                warm = sky;
                 continue;
             }
             air += (1 - air) * sea * (1 - FILL[s]);
             air += (INLAND - air) * (1 - sea) * (1 - (air > INLAND ? KEEP[s] : BACK[s]));
             salt += (sea - salt) * (1 - (sea > salt ? FILL[s] : BACK[s]));
+            warm += (sky - warm) * (1 - HOLD[s]);
             // The rain falls where the air climbs higher than it has been. Behind the ridge it sinks
             // and is dry; a second ridge as high as the first gets little.
             if (wall > crest) {
@@ -267,6 +290,8 @@ final class Climate {
         // (Air that comes down a slope warms up and takes water from the ground instead of giving any.)
         out[0] = MathUtil.clamp(air + (climb > 0 ? 0.55 : 0.25) * climb * Math.sqrt(air) + 0.08 * shore, 0, 1);
         out[1] = salt;
+        // (Air that has rained out over a range comes down warm on the other side.)
+        out[2] = warm + 2.4 * MathUtil.smoothstep(25, 170, crest - (here.at(here.wall, px[at], pz[at]) - EngineSettings.SEA_LEVEL)) - 0.8 * Math.max(0, climb);
     }
 
     /** The part of the humidity that is chance, 0..1. */
@@ -324,7 +349,7 @@ final class Climate {
 
     /** For maps and tools: the part of the humidity that comes with the wind, and the part that is chance. */
     double[] parts(double x, double z) {
-        double[] px = new double[LEGS.length + 1], pz = new double[LEGS.length + 1], out = new double[2];
+        double[] px = new double[LEGS.length + 1], pz = new double[LEGS.length + 1], out = new double[3];
         follow(x, z, px, pz, 0);
         carried(px, pz, 0, out);
         return new double[]{out[0], chance(x, z)};

@@ -39,11 +39,12 @@ public final class MapColors {
             {0xA9BA5C, 0x7E8A36, 0}, {0xD0C18A, 0x8A8A4A, 1}, {0x85955A, 0x4F6348, 2},
             {0x3C5AC8, 0, 0}, {0xA8BEE8, 0, 0}, {0xE2D6A2, 0, 0}, {0xF2F0E4, 0, 0}, {0x8E8E8A, 0, 0},
             {0x3560B0, 0, 0}, {0x1C3C82, 0, 0}, {0x33588F, 0, 0}, {0x1C3768, 0, 0}, {0x9FB6D8, 0, 0}, {0x5F7BAE, 0, 0},
-            {0x2F78B8, 0, 0}, {0x1C4E90, 0, 0}, {0x36A0C0, 0, 0}};
+            {0x2F78B8, 0, 0}, {0x1C4E90, 0, 0}, {0x36A0C0, 0, 0},
+            {0x4E8A4C, 0, 0}, {0x4F6A5A, 0, 0}, {0x46B8C2, 0, 0}, {0x5AA08A, 0, 0}, {0x34618F, 0, 0}};
 
     /** Colour of the ground cover (grass, snow, sand) of a biome. */
     public static int ground(int biome) {
-        return BIOME[biome == dev.tellus.engine.Biomes.RIVER ? dev.tellus.engine.Biomes.PLAINS : biome][0]; // (a bar in a river)
+        return BIOME[dev.tellus.engine.Biomes.isRiver(biome) ? dev.tellus.engine.Biomes.PLAINS : biome][0]; // (a bar in a river)
     }
 
     /** Colour of the tree crowns of a biome. */
@@ -58,7 +59,7 @@ public final class MapColors {
 
     /** A biome on a map, seen from above: ground cover with the trees over it. */
     public static int biome(int b) {
-        if (b == dev.tellus.engine.Biomes.RIVER) return 0xBDB59A; // (pebbles and sand of its bars)
+        if (dev.tellus.engine.Biomes.isRiver(b)) return 0xBDB59A; // (pebbles and sand of its bars)
         int g = BIOME[b][0], l = BIOME[b][1];
         double t = BIOME[b][2] / 100.0;
         return rgb(lerp(t, g >> 16 & 255, l >> 16 & 255), lerp(t, g >> 8 & 255, l >> 8 & 255), lerp(t, g & 255, l & 255));

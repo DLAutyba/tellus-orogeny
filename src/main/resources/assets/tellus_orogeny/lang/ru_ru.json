@@ -33,5 +33,12 @@
   "biome.tellus_orogeny.alpine_meadow": "Альпийский луг",
   "biome.tellus_orogeny.steppe": "Степь",
   "biome.tellus_orogeny.semi_desert": "Полупустыня",
-  "biome.tellus_orogeny.tundra": "Тундра"
+  "biome.tellus_orogeny.tundra": "Тундра",
+  "biome.tellus_orogeny.jungle_river": "Река в джунглях",
+  "biome.tellus_orogeny.dark_river": "Тёмная река",
+  "biome.tellus_orogeny.mountain_river": "Горная река",
+  "biome.tellus_orogeny.dry_river": "Мутная река",
+  "biome.tellus_orogeny.taiga_river": "Таёжная река",
+  "gamerule.tellusRiverCurrent": "Сила течения рек (%)",
+  "gamerule.tellusRiverCurrent.description": "Как сильно реки Tellus Orogeny несут лодки, предметы и пловцов. 0 выключает течение."
 }

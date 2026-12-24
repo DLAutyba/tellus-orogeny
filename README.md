@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.8.5). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.6). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -46,13 +46,14 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 | | Minimum | Better |
 |---|---|---|
 | Memory for the game | 2048 MB | 6128 MB |
-| Processor | 2 cores at about 4 GHz | more cores: chunks are made in parallel with C2ME |
+| Processor | 4 cores at about 4 GHz (2 cores work too, but are no longer tested) | more cores: chunks are made in parallel with C2ME |
 | View distance | up to 16 chunks | 32 chunks need the 6 GB: the world is 848 blocks high |
 
 ## How it developed
 
 | Version | What changed |
 |---|---|
+| 0.8.6 | Rivers have strength: it shapes their beds, and the current carries boats, items and swimmers; five kinds of river water from jungle to mountains; the wind carries warmth as well as rain; softer borders between biomes; broken rock beside waterfalls |
 | 0.8.5 | Rivers as smooth, even ribbons in three kinds of valleys, wider brooks, no trees or cane crowding the water, cleaner biome borders and slopes |
 | 0.8.4 | Wind, rain, relief and sand work together: rain shadows, woods on the shady side of hills, dunes across the wind, a snow line that follows the rain |
 | 0.8.3 | A river is one clean ribbon of water: nothing stands or lies across it, and its bed is of one tone |

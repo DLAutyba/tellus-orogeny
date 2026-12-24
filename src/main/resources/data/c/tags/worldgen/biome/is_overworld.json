@@ -4,6 +4,11 @@
     "tellus_orogeny:alpine_meadow",
     "tellus_orogeny:steppe",
     "tellus_orogeny:semi_desert",
-    "tellus_orogeny:tundra"
+    "tellus_orogeny:tundra",
+    "tellus_orogeny:jungle_river",
+    "tellus_orogeny:dark_river",
+    "tellus_orogeny:mountain_river",
+    "tellus_orogeny:dry_river",
+    "tellus_orogeny:taiga_river"
   ]
 }

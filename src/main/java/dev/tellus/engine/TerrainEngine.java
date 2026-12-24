@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 38;
+    public static final int ALGORITHM_VERSION = 39;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -23,6 +23,10 @@ public final class TerrainEngine {
         public double baseHeight;
         /** Width of the river this column is in, 0 outside rivers. */
         public double riverWidth;
+        /** How strong the current of the river is here or right beside here, 0 hardly moving .. 1 a torrent, and which way it runs (east, south). */
+        public double power, flowX, flowZ;
+        /** How far the water of the nearest river is, in blocks; 99 where there is none close by. */
+        double beside;
         /** True when the water here is a lake. */
         public boolean lake;
         /** True when a river delta built this ground. */
@@ -279,7 +283,8 @@ public final class TerrainEngine {
         shape(x, z, out, MAP);
         out.height += out.hills;
         out.baseHeight = out.height;
-        out.riverWidth = 0;
+        out.riverWidth = out.power = 0;
+        out.beside = 99;
         out.lake = false;
         out.delta = false;
         out.offshore = false;
@@ -326,7 +331,8 @@ public final class TerrainEngine {
         out.face = out.worn = 0;
         out.scree = out.ash = out.lava = out.dune = false;
         out.baseHeight = out.height + out.hills + worn;
-        out.riverWidth = 0;
+        out.riverWidth = out.power = 0;
+        out.beside = 99;
         out.lake = false;
         out.delta = false;
         out.offshore = false;
@@ -392,6 +398,11 @@ public final class TerrainEngine {
         out.moist = w.moist;
         out.floor = w.floor;
         out.riverWidth = w.riverWidth;
+        // (In a lake and out in the sea it soon dies away.)
+        out.power = w.lake ? 0 : w.offshore ? w.power * MathUtil.smoothstep(60, 0, w.seaward) : w.power;
+        out.beside = w.beside;
+        out.flowX = w.flowX;
+        out.flowZ = w.flowZ;
         out.lake = w.lake;
         out.delta = w.delta;
         out.offshore = w.offshore;

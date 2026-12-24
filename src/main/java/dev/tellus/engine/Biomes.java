@@ -19,7 +19,8 @@ public final class Biomes {
             SNOWY_SLOPES = 28, FROZEN_PEAKS = 29, JAGGED_PEAKS = 30, GROVE = 31, STEPPE = 32, SEMI_DESERT = 33, TUNDRA = 34,
             RIVER = 35, FROZEN_RIVER = 36, BEACH = 37, SNOWY_BEACH = 38, STONY_SHORE = 39, OCEAN = 40, DEEP_OCEAN = 41,
             COLD_OCEAN = 42, DEEP_COLD_OCEAN = 43, FROZEN_OCEAN = 44, DEEP_FROZEN_OCEAN = 45, LUKEWARM_OCEAN = 46,
-            DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48;
+            DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48,
+            JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53;
 
     private static final String[] NAMES = {
             "plains", "sunflower_plains", "forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
@@ -29,7 +30,8 @@ public final class Biomes {
             "tellus_orogeny:montane_forest", "tellus_orogeny:alpine_meadow", "stony_peaks", "snowy_slopes", "frozen_peaks",
             "jagged_peaks", "grove", "tellus_orogeny:steppe", "tellus_orogeny:semi_desert", "tellus_orogeny:tundra", "river", "frozen_river", "beach", "snowy_beach", "stony_shore", "ocean",
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
-            "deep_lukewarm_ocean", "warm_ocean"};
+            "deep_lukewarm_ocean", "warm_ocean", "tellus_orogeny:jungle_river", "tellus_orogeny:dark_river", "tellus_orogeny:mountain_river",
+            "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river"};
 
     public static int count() {
         return NAMES.length;
@@ -43,6 +45,28 @@ public final class Biomes {
 
     /** Rivers at least this wide get the river biome; streams stay part of the land around them. */
     private static final double RIVER_WIDTH = 6;
+    /** The same where the water has a colour of its own: a blue brook in a jungle would run into a green river. */
+    private static final double BROOK_WIDTH = 3;
+
+    /** Whether this is one of the rivers without ice. */
+    public static boolean isRiver(int b) {
+        return b == RIVER || b >= JUNGLE_RIVER;
+    }
+
+    /**
+     * What a river or a lake is like in this climate: murky green in the jungle, brown as tea in wet dark woods, pale green
+     * with silt in dry country, dark blue in the taiga, turquoise with the dust of rock below glaciers and high mountains.
+     * (By the climate alone and not by the biome beside it, which may be another every hundred blocks. And by the rain, for by
+     * the water itself even the desert is moist.)
+     */
+    private static int water(TerrainEngine.Column c, double t0, double t) {
+        double rain = c.rain;
+        if (t < CONIFERS) return t0 > 8.5 || t0 > 5 && t < TREELINE ? MOUNTAIN_RIVER : TAIGA_RIVER;
+        // (The hotter, the less rain it takes, as for the jungle itself: in thin jungle the rivers stayed blue.)
+        if (t > 17.5 && rain > Math.max(0.41, 0.62 - 0.06 * (t - 17.5))) return JUNGLE_RIVER;
+        if (t > 13.5 && rain < (t > 17 ? 0.4 : 0.24)) return DRY_RIVER;
+        return rain > 0.64 ? DARK_RIVER : RIVER;
+    }
 
     /** Colder than this no forest grows: the treeline. */
     static final double TREELINE = 1.5;
@@ -54,33 +78,46 @@ public final class Biomes {
         int sea = EngineSettings.SEA_LEVEL;
         double y = c.height;
         double wobble = climate.wobble(x, z);
-        // Ragged borders: the climate at a border shifts by a degree or two from place to place.
-        double t0 = c.temperature + 1.5 * wobble;
+        // Ragged borders of the belts on mountains.
+        double t0 = c.temperature + Climate.ragged(wobble, y);
         double t = Climate.at(t0, y);
-        double h = c.humidity + 0.07 * wobble;
+        double h = c.humidity + 0.02 * wobble;
 
         // (A bar that stands out of the water has the grass of the country around it.)
-        boolean river = c.riverWidth >= RIVER_WIDTH && !c.offshore && c.waterTop > Math.floor(c.height);
+        boolean river = c.riverWidth >= BROOK_WIDTH && !c.offshore && c.waterTop > Math.floor(c.height);
+        int water = river || c.lake ? water(c, t0, Climate.at(t0, Math.max(y, c.waterTop))) : RIVER;
+        if (water == RIVER && c.riverWidth < RIVER_WIDTH) river = false;
         if (river || c.lake) {
             // Fish live here, and nothing is built on it. Frozen exactly where the land around it
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.
             y = Math.max(y, c.waterTop);
-            int land = c.country = land(climate, c, x, z, t0, Climate.at(t0, y), h, y);
+            int land = c.country = land(climate, c, x, z, wobble, t0, Climate.at(t0, y), h, y);
             // (The middle of a deep lake stays open, unless the country is very cold.)
-            if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(Climate.at(t0, y), climate.variety(x, z)) ? RIVER : FROZEN_RIVER;
-            return !river && (land == SWAMP || land == MANGROVE) ? land : RIVER;
+            if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(Climate.at(t0, y), climate.variety(x, z)) ? water : FROZEN_RIVER;
+            return !river && (land == SWAMP || land == MANGROVE) ? land : water;
         }
         if (c.volcano.hot()) return c.country = STONY_PEAKS;
         // (By a waterfall the water is too fast for ice, and its spray melts the snow.)
-        if (c.rush && y >= sea - 1 && snowy(c.country = land(climate, c, x, z, t0, t, h, y))) return RIVER;
+        if (c.rush && y >= sea - 1 && snowy(c.country = land(climate, c, x, z, wobble, t0, t, h, y))) return RIVER;
         // (Low ground far from the coast is a pond, not a piece of ocean.)
-        if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(c.country = land(climate, c, x, z, t0, Climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
+        if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(c.country = land(climate, c, x, z, wobble, t0, Climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
         if (!c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
         if (Surface.isBeach(c)) {
             // (Snow lies on the beach exactly where it lies on the land behind it.)
-            return snowy(land(climate, c, x, z, t0, t, h, y)) ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
+            return snowy(land(climate, c, x, z, wobble, t0, t, h, y)) ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
         }
-        return onFloor(c, x, z, land(climate, c, x, z, t0, t, h, y));
+        int land = onFloor(c, x, z, land(climate, c, x, z, wobble, t0, t, h, y));
+        // The game knows one biome for four by four blocks and colours the water by it: the strip along a river with water of its own
+        // belongs to the river, or its edges would be blue.
+        // (And so does still water: an old bend beside the river it was cut from.)
+        if ((c.beside < 2.9 || !c.offshore && c.waterTop > Math.floor(c.height)) && !c.dryBed && !c.salt && land != SWAMP && land != MANGROVE && !snowy(land)) {
+            int own = water(c, t0, t);
+            if (own != RIVER) {
+                c.country = land;
+                return own;
+            }
+        }
+        return land;
     }
 
     /** On the floor of a broad river valley woods open up into meadows: high water stands there in spring. */
@@ -98,21 +135,24 @@ public final class Biomes {
     }
 
     /** What grows on dry land with temperature t (t0 at sea level) and humidity h, at height y. */
-    private static int land(Climate climate, TerrainEngine.Column c, double x, double z, double t0, double t, double h, double y) {
+    private static int land(Climate climate, TerrainEngine.Column c, double x, double z, double wobble, double t0, double t, double h, double y) {
         int sea = EngineSettings.SEA_LEVEL;
         double variety = climate.variety(x, z);
         if (t < TREELINE) return cold(c, t0, t, h, y, variety);
         // A border at one height alone is a contour line: straight and smooth on an even slope.
-        double wobble = (t0 - c.temperature) / 1.5;
         boolean lowland = y + 2.5 * wobble < sea + 9 && c.hillSize < 26, valley = y + 14 * wobble < sea + 120;
         if (t < CONIFERS) {
             if (t0 > 8.5) {
                 // The conifer belt on mountains, opening up towards the treeline.
-                return variety > 0.55 || t < TREELINE + 1.6 && variety > 0.1 ? ALPINE_MEADOW : MONTANE_FOREST;
+                // (Dry mountains are open country, with woods only here and there.)
+                double open = 0.55 - 1.5 * MathUtil.smoothstep(0.36, 0.2, h);
+                return variety > open || t < TREELINE + 1.6 && variety > 0.1 ? ALPINE_MEADOW : MONTANE_FOREST;
             }
             // (The last woods stand in islands in the tundra.)
             if (t < TREELINE + 1.7 && variety > 0.75 - 0.9 * (TREELINE + 1.7 - t)) return TUNDRA;
-            if (h < 0.24 && t > 3.5) return STEPPE;
+            // (Between yellow steppe and dark conifers there is always a strip of green grass.)
+            if (h < 0.24 && t > 4.2) return STEPPE;
+            if (h < 0.3 && t > 3.2) return PLAINS;
             if (h > 0.68) return variety > 0 ? OLD_SPRUCE : OLD_PINE;
             return TAIGA;
         }
@@ -135,8 +175,8 @@ public final class Biomes {
         if (t < 21) {
             if (lowland && h > 0.62) return t > 19 ? MANGROVE : SWAMP;
             if (h < 0.27) return h < 0.18 ? DESERT : SEMI_DESERT;
-            if (h < 0.42) return t < 18 && variety < 0 ? h < 0.31 ? STEPPE : PLAINS : SAVANNA;
-            if (h < 0.5) return variety > 0 ? FOREST : PLAINS;
+            if (h < 0.4) return t < 17.2 ? h < 0.32 ? STEPPE : PLAINS : SAVANNA;
+            if (h < 0.5) return h > 0.44 && variety > 0 ? FOREST : PLAINS;
             // (Between grassland and jungle there is always a strip of the kind in between.)
             if (h < 0.72) return variety < -0.6 && h < 0.65 ? PLAINS : FOREST;
             return t > 18 ? SPARSE_JUNGLE : valley ? DARK_FOREST : FOREST;
