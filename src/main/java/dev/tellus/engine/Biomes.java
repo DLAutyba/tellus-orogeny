@@ -79,7 +79,15 @@ public final class Biomes {
             // (Snow lies on the beach exactly where it lies on the land behind it.)
             return snowy(land(climate, c, x, z, t0, t, h, y)) ? SNOWY_BEACH : c.hillSize > Surface.ROCKY_COAST ? STONY_SHORE : BEACH;
         }
-        return land(climate, c, x, z, t0, t, h, y);
+        return onFloor(c, x, z, land(climate, c, x, z, t0, t, h, y));
+    }
+
+    /** On the floor of a broad river valley woods open up into meadows: high water stands there in spring. */
+    private static int onFloor(TerrainEngine.Column c, double x, double z, int b) {
+        boolean wood = b == FOREST || b == BIRCH_FOREST || b == OLD_BIRCH || b == DARK_FOREST || b == TAIGA || b == OLD_SPRUCE || b == OLD_PINE || b == MONTANE_FOREST || b == SNOWY_TAIGA;
+        if (!wood || c.floor < 0.4) return b;
+        if (Surface.islands(0xF100DL, x, z, 95) < 0.45 + 0.3 * (1 - c.floor)) return b;
+        return b == SNOWY_TAIGA ? SNOWY_PLAINS : b == MONTANE_FOREST ? ALPINE_MEADOW : PLAINS;
     }
 
     /** The depth up to which a lake is frozen over: shallow water by the shore first, in hard cold all of it. */

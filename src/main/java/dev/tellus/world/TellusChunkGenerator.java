@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.tellus.Tellus;
+import dev.tellus.engine.Crumbs;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.Grotto;
 import dev.tellus.engine.Hash;
@@ -94,6 +95,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     /** Water flowing over an edge (amount 7) and falling water below it. */
     private static final BlockState WATER_EDGE = WATER.setValue(LiquidBlock.LEVEL, 1);
     private static final BlockState WATER_FALLING = WATER.setValue(LiquidBlock.LEVEL, 8);
+    /** Running water by how full its block is, 1..7. */
+    private static final BlockState[] SLIDE = new BlockState[8];
+
+    static {
+        for (int i = 1; i < 8; i++) SLIDE[i] = WATER.setValue(LiquidBlock.LEVEL, 8 - i);
+    }
     private static final BlockState CLAY = Blocks.CLAY.defaultBlockState();
     private static final BlockState MUD = Blocks.MUD.defaultBlockState();
     private static final BlockState MOSSY = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
@@ -155,6 +162,20 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     @Override
     protected MapCodec<? extends ChunkGenerator> codec() {
         return CODEC;
+    }
+
+    /** How wet a place is, 0 desert .. 1 rain forest, with what rivers and lakes add: for the plants. */
+    public double humidity(WorldGenLevel level, int x, int z) {
+        TerrainEngine.Column c = scratch.get();
+        TerrainEngine engine = engine(level.getLevel().getChunkSource().randomState());
+        engine.sampleFar(x, z, c);
+        engine.biome(x, z, c);
+        return c.humidity;
+    }
+
+    /** Which way the wind blows there (see {@link TerrainEngine#windAngle}). */
+    public double wind(WorldGenLevel level, int x, int z) {
+        return engine(level.getLevel().getChunkSource().randomState()).windAngle(x, z);
     }
 
     public TerrainEngine engine(RandomState random) {
@@ -239,6 +260,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         // The chunk plus a 1-block border: slopes, and water next door (falls, rapids, banks).
         double[] h = new double[18 * 18];
         int[] water = new int[18 * 18];
+        byte[] slide = new byte[18 * 18];
         byte[] kind = new byte[18 * 18]; // 0 land or sea, 1 stream, 2 big river, 3 lake, 4 delta
         boolean[] beach = new boolean[18 * 18];
         double[] wall = new double[3 * 256]; // of walls: how far their layers stand out, the ground without them, how they lie
@@ -249,6 +271,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 int k = (dz + 1) * 18 + dx + 1;
                 h[k] = col.height;
                 water[k] = col.waterTop;
+                slide[k] = col.slide;
                 kind[k] = Surface.kind(col);
                 beach[k] = Surface.isBeach(col);
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
@@ -261,6 +284,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 }
             }
         }
+        Crumbs.clear(h, water, kind, 19, 18);
         engine.sample(bx + 8, bz + 8, col);
         List<Grotto> grottoes = engine.grottoes(bx, bz, bx + 15, bz + 15, col);
         Grotto.Cut cut = grottoes.isEmpty() ? null : new Grotto.Cut();
@@ -276,7 +300,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 Surface.Result res = columns[lz * 16 + lx] = new Surface.Result();
-                Surface.decide(h, water, kind, beach, biome, (lz + 1) * 18 + lx + 1, 18, bx + lx, bz + lz, res);
+                Surface.decide(h, water, slide, kind, beach, biome, (lz + 1) * 18 + lx + 1, 18, bx + lx, bz + lz, res);
                 lowest = Math.min(lowest, res.top);
             }
         }
@@ -331,6 +355,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     setBlock(chunk, lx, y, lz, WATER);
                 }
                 if (top + 1 <= waterTop) surface.update(lx, waterTop, lz, WATER);
+                if (res.slide < 8 && waterTop == res.waterTop && top + 1 <= waterTop) {
+                    // The river comes down to its next level little by little. Falling water under it: over still
+                    // water the slide would turn into still water itself as soon as something touched it.
+                    setBlock(chunk, lx, waterTop, lz, SLIDE[res.slide]);
+                    if (top + 2 <= waterTop) setBlock(chunk, lx, waterTop - 1, lz, WATER_FALLING);
+                }
                 if (res.plant == Surface.TALL_SEAGRASS && top + 2 <= waterTop) {
                     setBlock(chunk, lx, top + 1, lz, TALL_SEAGRASS_LOW);
                     setBlock(chunk, lx, top + 2, lz, TALL_SEAGRASS_HIGH);

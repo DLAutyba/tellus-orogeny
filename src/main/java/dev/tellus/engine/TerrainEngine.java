@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 34;
+    public static final int ALGORITHM_VERSION = 35;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -17,6 +17,8 @@ public final class TerrainEngine {
         public double height;
         /** Y of the top water block (sea, river or lake), or below the ground when dry. */
         public int waterTop;
+        /** How full the top water block is, 1..8: 8 still water, less where a river comes down to its next level. */
+        public byte slide;
         /** Ground height before rivers and lakes shaped it. */
         public double baseHeight;
         /** Width of the river this column is in, 0 outside rivers. */
@@ -68,8 +70,10 @@ public final class TerrainEngine {
         public double temperature;
         /** 0 desert .. 1 rain forest. */
         public double humidity;
-        /** What the lakes around add to it. */
-        double lakeAir;
+        /** What the lakes around add to it, and what rivers do through the ground ({@link Hydrology#moisten}). */
+        double lakeAir, moist;
+        /** How much this is the floor of a broad river valley, 0..1. */
+        public double floor;
         /** How mountainous the ground is, 0..1: young ranges at plate edges and old worn ones. */
         public double rugged;
         /** Continentalness, -1 deep ocean .. 1 deep inland. */
@@ -169,7 +173,8 @@ public final class TerrainEngine {
     /** The biome ({@link Biomes} number) of a column just sampled into {@code c}; fills in its climate. */
     public int biome(int x, int z, Column c) {
         climate.sample(x, z, c);
-        c.humidity = Math.min(1, c.humidity + c.lakeAir);
+        // (In humid country the ground is moist all over.)
+        c.humidity = Math.min(1, c.humidity + c.lakeAir + c.moist * (1 - MathUtil.smoothstep(0.4, 0.6, c.humidity)));
         c.country = -1;
         // (By the height before erosion, so that it is the same however the column was sampled.)
         double height = c.height;
@@ -211,6 +216,11 @@ public final class TerrainEngine {
         return from[Math.floorMod(Math.round(climate.wind(x, z) / (Math.PI / 4)), 8)];
     }
 
+    /** Which way the wind blows at a place: an angle, 0 is east, a quarter turn is south. */
+    public double windAngle(double x, double z) {
+        return climate.wind(x, z);
+    }
+
     /** Temperature at the ground of a column whose climate is filled in. */
     public static double temperatureAt(Column c) {
         return Climate.at(c.temperature, c.height);
@@ -233,8 +243,9 @@ public final class TerrainEngine {
         out.damp = false;
         out.bank = 0;
         out.rush = false;
+        out.slide = 8;
         out.worn = 0;
-        out.lakeAir = 0;
+        out.lakeAir = out.moist = out.floor = 0;
         out.scree = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
         out.beach = 0.006;
@@ -262,7 +273,7 @@ public final class TerrainEngine {
     private void sample(int x, int z, Column out, boolean wear) {
         sampleBase(x, z, out);
         out.face = 0;
-        out.lakeAir = 0;
+        out.lakeAir = out.moist = out.floor = 0;
         // Water and frost wear down the mountains only; the plains know nothing of it.
         double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0, face = out.face;
         out.face = out.worn = 0;
@@ -279,6 +290,7 @@ public final class TerrainEngine {
         out.damp = false;
         out.bank = 0;
         out.rush = false;
+        out.slide = 8;
         int sea = EngineSettings.SEA_LEVEL;
         out.beach = Surface.NO_BEACH;
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
@@ -324,6 +336,9 @@ public final class TerrainEngine {
         }
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
         out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
+        Hydrology.moisten(x, z, w, out.height - out.worn);
+        out.moist = w.moist;
+        out.floor = w.floor;
         out.riverWidth = w.riverWidth;
         out.lake = w.lake;
         out.delta = w.delta;
@@ -339,6 +354,7 @@ public final class TerrainEngine {
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
         out.waterTop = top;
+        if (w.slide < 8 && top == (int) Math.floor(w.surface)) out.slide = (byte) w.slide;
         if (out.continent < 0.06 && out.continent > -0.1 && out.height < sea + 3 && out.height >= sea - 2 && !out.lake) out.beach = beach(x, z, out);
     }
 

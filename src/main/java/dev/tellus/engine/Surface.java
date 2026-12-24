@@ -24,7 +24,7 @@ public final class Surface {
 
     // Kinds of water a column belongs to.
     public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
-            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23;
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23, EARTH = 24, STONES = 25;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -34,7 +34,7 @@ public final class Surface {
 
     public static byte kind(TerrainEngine.Column c) {
         return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? c.bank != 0 ? c.bank : DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
-                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? ROCKS : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.ash ? ASH : c.scree ? SCREE : LAND;
+                : (c.bank == ROCKS || c.bank == STONES) && c.waterTop <= Math.floor(c.height) ? c.bank : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 && c.bank != EARTH ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.ash ? ASH : c.scree ? SCREE : c.bank;
     }
 
     /** For {@link TerrainEngine.Column#beach}: grass, forest or rock down to the water. */
@@ -54,6 +54,8 @@ public final class Surface {
         public int top, waterTop;
         /** Falling water from waterTop + 1 up to pour - 1, flowing water at pour; none if pour <= waterTop. */
         public int pour;
+        /** How full the top block of water is, 1..8: see {@link TerrainEngine.Column#slide}. */
+        public int slide;
         public int topBlock, filler, fillerDepth;
         /** Layers under the filler (see {@link Surface#below}) and how deep they go under the top. */
         int strata, strataDepth;
@@ -87,13 +89,35 @@ public final class Surface {
         return 0.65 * blob(salt, x / 7.0, z / 7.0) + 0.35 * blob(salt + 1, x / 2.5, z / 2.5);
     }
 
-    /** Larger stains of the ground about size blocks wide, 0..1, turned and bent so that none runs along the axes, with edges that crumble. */
+    /** Larger stains of the ground about size blocks wide, 0..1, with edges that crumble. */
     private static double stains(long salt, int x, int z, double size) {
+        return islands(salt, x, z, size) + 0.11 * (Hash.unit(Hash.cell(salt + 4, x, z)) - 0.5);
+    }
+
+    /** The same with whole edges: turned and bent so that none runs along the axes. */
+    static double islands(long salt, double x, double z, double size) {
         double bend = 0.9 * size, near = 0.6 * size;
         double wx = x + bend * (blob(salt + 2, x / near, z / near) - 0.5), wz = z + bend * (blob(salt + 3, x / near, z / near) - 0.5);
         double fine = 0.27 * size;
-        return 0.72 * blob(salt, (0.8 * wx + 0.6 * wz) / size, (0.8 * wz - 0.6 * wx) / size) + 0.11 * (Hash.unit(Hash.cell(salt + 4, x, z)) - 0.5)
+        return 0.72 * blob(salt, (0.8 * wx + 0.6 * wz) / size, (0.8 * wz - 0.6 * wx) / size)
                 + 0.28 * blob(salt + 1, (0.36 * x - 0.93 * z) / fine, (0.93 * x + 0.36 * z) / fine);
+    }
+
+    /**
+     * Whether one of the tufts of dry country stands here. Each needs the water of the ground around it, so they
+     * keep their distance and never grow together; {@code share} is how many of the places are taken.
+     */
+    private static boolean tuft(long salt, int x, int z, double share) {
+        int cx = Math.floorDiv(x, 5), cz = Math.floorDiv(z, 5);
+        for (int i = cx - 1; i <= cx + 1; i++) {
+            for (int j = cz - 1; j <= cz + 1; j++) {
+                long own = Hash.cell(salt, i, j);
+                if (Hash.unit(own) >= share) continue;
+                double size = Hash.unit(Hash.mix(own + 1)), dx = 5 * (i + 0.1 + 0.8 * Hash.unit(Hash.mix(own + 2))) - x - 0.5, dz = 5 * (j + 0.1 + 0.8 * Hash.unit(Hash.mix(own + 3))) - z - 0.5;
+                if (dx * dx + dz * dz < MathUtil.sq(0.55 + 0.75 * size * size)) return true;
+            }
+        }
+        return false;
     }
 
     /** No layer goes deeper than this under the top. */
@@ -133,10 +157,10 @@ public final class Surface {
 
     /**
      * Decides column k of the grid (stride = grid width) at world position (x, z). The grid
-     * holds height, water top, kind, beach flag and biome (that of the country around, for water:
+     * holds height, water top, how full that water is ({@link TerrainEngine.Column#slide}, or null), kind, beach flag and biome (that of the country around, for water:
      * {@link TerrainEngine.Column#country}) of the sampled columns.
      */
-    public static void decide(double[] h, int[] water, byte[] kind, boolean[] beach, byte[] biome, int k, int stride,
+    public static void decide(double[] h, int[] water, byte[] slide, byte[] kind, boolean[] beach, byte[] biome, int k, int stride,
                               int x, int z, Result r) {
         int sea = EngineSettings.SEA_LEVEL;
         int top = (int) Math.floor(h[k]);
@@ -149,7 +173,7 @@ public final class Surface {
         // One style of shore for about a hundred blocks of it; the next one mixes in over a few blocks. And smooth patches for what lies on beds and bars.
         // (Two sizes in each: one alone has straight borders along the grid it is made on.)
         double middle = blob(0x5EDEL, x / 9.0 + 0.4, z / 9.0 + 0.7);
-        double style = blob(0x5EDCL, x / 105.0, z / 105.0) + 0.18 * (middle - 0.5) + 0.05 * (Hash.unit(rnd) - 0.5), soft = 0.7 * blob(0x5EDDL, x / 21.0, z / 21.0) + 0.3 * middle;
+        double style = blob(0x5EDCL, x / 105.0, z / 105.0) + 0.18 * (middle - 0.5) + 0.01 * (Hash.unit(rnd) - 0.5), soft = 0.7 * blob(0x5EDDL, x / 21.0, z / 21.0) + 0.3 * middle;
         boolean high = h[k] >= sea + 100;
         int waterTop = water[k];
         boolean wet = waterTop > top;
@@ -163,7 +187,8 @@ public final class Surface {
             nextWet = Math.max(nextWet, water[m]);
             if (water[m] == waterTop) around++;
             if (kind[m] != MARSH) nearKind = Math.max(nearKind, kind[m] == BROOK ? STREAM : kind[m]);
-            if (wet && water[m] > waterTop) pour = Math.max(pour, water[m]);
+            // (Not where that water has come down to this one as a slide.)
+            if (wet && water[m] > waterTop && (slide == null || slide[m] == 8 || water[m] > waterTop + 1)) pour = Math.max(pour, water[m]);
         }
         // No puddle and no islet of a single block by a river.
         if (kind[k] == RIVER || kind[k] == STREAM || kind[k] == MARSH) {
@@ -188,7 +213,7 @@ public final class Surface {
         }
 
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
-        int b = biome[k], soaked = wet || slope > 1.6 && kind[k] != ROCKS && kind[k] != ASH ? -1 : kind[k] == ASH ? ash(b, slope, v, soft, x, z, top) : kind[k] == CRATER ? lavaLake(x, z) : kind[k] == BAR ? (soft > 0.72 ? -1 : shore(b, style, high, ON_BAR))
+        int b = biome[k], soaked = wet || slope > 1.6 && kind[k] != ROCKS && kind[k] != STONES && kind[k] != ASH ? -1 : kind[k] == STONES ? stone(b, x, z) : kind[k] == ASH ? ash(b, slope, v, soft, x, z, top) : kind[k] == CRATER ? lavaLake(x, z) : kind[k] == BAR ? (soft > 0.72 ? -1 : shore(b, style, high, ON_BAR))
                 : kind[k] == CUT ? cutSoil(b, high, soft) : kind[k] == ROCKS ? fallRock(rnd) : kind[k] == SCAR ? scarSoil(b, soft)
                 : kind[k] == SCREE ? scree(b, slope, top - sea, v, soft) : kind[k] == EDGE ? shore(b, style, high, MARGIN) : kind[k] == HIGH_EDGE || kind[k] == VERGE ? shore(b, style, high, STRIP) : kind[k] == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = kind[k] == DRY_BED || kind[k] == DRY_SIDE || kind[k] == DRY_BIG;
@@ -207,6 +232,7 @@ public final class Surface {
         }
         r.strata = PLAIN;
         r.strataDepth = 0;
+        boolean running = wet && slide != null && slide[k] < 8;
         if (wet) {
             int depth = waterTop - top;
             if (top < sea - 18) {
@@ -218,6 +244,9 @@ public final class Surface {
                 // (Mountain lakes have a stony edge.)
                 double down = depth + 5 * (soft - 0.5);
                 topBlock = down < 9 ? riverBed(b, style, soft, top >= sea + 45, depth, false) : wetland(b) || style < 0.45 ? MUD : CLAY;
+            } else if (running && (kind[k] == RIVER || kind[k] == STREAM) && !sandy(b)) {
+                // Fast water leaves no sand or mud on its bed.
+                topBlock = v < 0.36 ? COBBLE : GRAVEL;
             } else if (kind[k] == RIVER) {
                 topBlock = riverBed(b, style, soft, high, depth, true);
             } else if (kind[k] == MARSH) {
@@ -245,13 +274,10 @@ public final class Surface {
                 }
             }
             filler = topBlock == STONE ? STONE : topBlock == CLAY || topBlock == MOSSY || topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
-        } else if ((kind[k] == RIVER || kind[k] == STREAM) && top <= nextWet + 1) {
-            // A bar in the river, just above the water: sand and gravel, no grass.
-            topBlock = shore(b, style, high, ON_BAR);
-            filler = topBlock;
-        } else if (kind[k] == RIVER && slope < 1.5 && top >= sea - 1) {
-            // The back of a wide bar, away from the water: bare soil, and grass begins to grow over it.
-            double grown = 0.6 * blob(0xBA25L, x / 17.0, z / 17.0) + 0.4 * middle;
+        } else if (kind[k] == STREAM && top <= nextWet + 1 || kind[k] == RIVER && (top <= nextWet + 1 || slope < 1.5 && top >= sea - 1)) {
+            // A bar in the river: sand and gravel, further back bare soil, and grass that begins to grow over it.
+            // (In patches: with the bare ground only right by the water it had a kerb one block wide.)
+            double grown = 0.6 * blob(0xBA25L, x / 17.0, z / 17.0) + 0.4 * middle - (top <= nextWet + 1 ? 0.06 : 0);
             int strip = shore(b, style, high, STRIP);
             topBlock = grown > 0.52 ? GRASS : grown > 0.38 && strip >= 0 ? strip : shore(b, style, high, ON_BAR);
             filler = topBlock == SAND || topBlock == RED_SAND || topBlock == GRAVEL ? topBlock : DIRT;
@@ -286,14 +312,16 @@ public final class Surface {
             fillerDepth = 0;
         } else if (soaked >= 0) {
             topBlock = soaked;
-            filler = kind[k] == CRATER ? MAGMA : kind[k] == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : kind[k] == ROCKS ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
-        } else if (nearKind == LAKE && kind[k] == LAND && top <= nextWet && shore(b, style, high, MARGIN) >= 0) {
+            filler = kind[k] == CRATER ? MAGMA : kind[k] == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : kind[k] == ROCKS ? STONE : kind[k] == STONES || soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
+        } else if (nearKind == LAKE && (kind[k] == LAND || kind[k] == EARTH) && top <= nextWet && shore(b, style, high, MARGIN) >= 0) {
             // The wet edge of a lake, level with its water (a strip on top of a bank looked like a
             // kerb). Rivers have theirs from {@link Hydrology}; a brook has grass down to the water.
             topBlock = shore(b, style, high, MARGIN);
             filler = topBlock == SAND || topBlock == RED_SAND || topBlock == GRAVEL ? topBlock : DIRT;
         } else {
-            topBlock = ground(b, kind[k] == SOFT && slope < 2.8 ? 0.5 * slope : slope, v, x, z, top, r);
+            // (The sides of a broad valley are of earth: the river cut them into its own old plains. Only hard layers stand bare.)
+            boolean earth = kind[k] == SOFT || kind[k] == EARTH && slope > 0.5 && Strata.hard(top + Strata.fold(x, z)) < 0.75;
+            topBlock = ground(b, earth && slope < 2.8 ? 0.5 * slope : slope, v, x, z, top, r);
             // (The bank of a river in the desert is the sand it cut into, not a kerb of sandstone.)
             if (topBlock == SANDSTONE && nearKind != LAND && top <= nextWet + 3) topBlock = v < 0.62 ? SAND : v < 0.8 ? PACKED_MUD : COARSE;
             filler = topBlock == GRASS || topBlock == PODZOL || topBlock == COARSE ? DIRT : topBlock;
@@ -301,7 +329,8 @@ public final class Surface {
         }
         // Water plants in patches on soft beds of rivers, lakes and deltas (the sea has its own).
         r.plant = NO_PLANT;
-        if (wet && kind[k] != LAND && pour == Integer.MIN_VALUE && waterTop - top >= 2 && top >= sea - 14
+        r.slide = wet && waterTop == water[k] && slide != null ? slide[k] : 8;
+        if (wet && kind[k] != LAND && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14
                 && topBlock != COBBLE && topBlock != MOSSY && topBlock != STONE) {
             double g = blob(0x6EA55L, x / 10.0, z / 10.0);
             int roll = (int) ((rnd >>> 30) % 100);
@@ -384,6 +413,13 @@ public final class Surface {
     private static int fallRock(long rnd) {
         int pick = (int) (rnd >>> 9 & 15);
         return pick < 6 ? STONE : pick < 9 ? ANDESITE : pick < 12 ? COBBLE : MOSSY;
+    }
+
+    /** The stones in a riffle: each group of one kind, that of the country. */
+    private static int stone(int b, int x, int z) {
+        double kind = blob(0x5701EL, x / 6.0, z / 6.0);
+        if (sandy(b)) return b == Biomes.DESERT ? SANDSTONE : kind < 0.5 ? TERRACOTTA : BROWN_TERRACOTTA;
+        return kind < (wetland(b) ? 0.7 : 0.4) ? MOSSY : kind < 0.55 ? COBBLE : kind < 0.75 ? ANDESITE : STONE;
     }
 
     /** Soil laid bare on the slope over a river. (No plain dirt: grass would grow over it in a day.) */
@@ -522,11 +558,8 @@ public final class Surface {
             case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> v < 0.27 ? COARSE : GRASS;
             case Biomes.WINDSWEPT_SAVANNA -> v < 0.3 ? STONE : v < 0.45 ? COARSE : GRASS;
             case Biomes.STEPPE -> stains(0x5EE1L, x, z, 24) < 0.25 ? COARSE : GRASS;
-            // Sand blown together between the last grass.
-            case Biomes.SEMI_DESERT -> {
-                double sand = 0.2 * v + 0.8 * stains(0x5EE5L, x, z, 25);
-                yield sand < 0.545 ? SAND : GRASS;
-            }
+            // Bare sandy ground with single tufts, here more of them, there less.
+            case Biomes.SEMI_DESERT -> tuft(0x5EE5L, x, z, 1.5 * (0.7 * blob(0x5EE6L, x / 73.0, z / 73.0) + 0.3 * blob(0x5EE7L, x / 21.0, z / 21.0)) - 0.25) ? GRASS : SAND;
             // Frost lifts stones to the top; moss and grass between them.
             case Biomes.TUNDRA -> {
                 double bare = stains(0x5EE9L, x, z, 21);

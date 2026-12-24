@@ -210,7 +210,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     }
 
     /** A low bush, one to five blocks wide and never square; it may hang over the water. */
-    private static void bush(WorldGenLevel level, RandomSource rnd, BlockPos at, Block leaves) {
+    static void bush(WorldGenLevel level, RandomSource rnd, BlockPos at, Block leaves) {
         BlockPos root = at.immutable();
         if (!level.getBlockState(root.below()).isSolid()) return;
         BlockState state = leaves.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);

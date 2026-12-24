@@ -1,6 +1,7 @@
 package dev.tellus.engine.tools;
 
 import dev.tellus.engine.Biomes;
+import dev.tellus.engine.Crumbs;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.Hash;
 import dev.tellus.engine.Surface;
@@ -123,6 +124,10 @@ public final class RenderTool {
                 country[k] = (byte) c.country;
             }
         });
+        // (Chunk by chunk, as the game does it.)
+        for (int j = Math.floorMod(-z0 - 1, 16) + 1; j + 16 < n; j += 16) {
+            for (int i = Math.floorMod(-x0 - 1, 16) + 1; i + 16 < n; i += 16) Crumbs.clear(h, water, kind, j * n + i, n);
+        }
         top = new int[n * n];
         fluid = new int[n * n];
         wtop = new int[n * n];
@@ -140,7 +145,7 @@ public final class RenderTool {
                     wtop[k] = fluid[k] = Math.max(water[k], top[k]);
                     continue;
                 }
-                Surface.decide(h, water, kind, beach, country, k, n, x0 + i, z0 + j, r);
+                Surface.decide(h, water, null, kind, beach, country, k, n, x0 + i, z0 + j, r);
                 top[k] = ground[k] = r.top;
                 wtop[k] = Math.max(r.waterTop, r.top);
                 fluid[k] = Math.max(wtop[k], r.pour);
