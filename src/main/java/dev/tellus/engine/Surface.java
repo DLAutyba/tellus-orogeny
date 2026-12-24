@@ -57,6 +57,8 @@ public final class Surface {
         public int topBlock, filler, fillerDepth;
         /** Layers under the filler (see {@link Surface#below}) and how deep they go under the top. */
         int strata, strataDepth;
+        /** How the layers of rock lie here (see {@link Strata#fold}); only where there is rock. */
+        double fold;
         /** Per-column random bits (also used for bedrock). */
         public long rnd;
         /** A water plant standing on the bed: NO_PLANT, SEAGRASS or TALL_SEAGRASS. */
@@ -93,7 +95,7 @@ public final class Surface {
         int d = r.top - y;
         if (d < r.fillerDepth) return r.filler;
         if (d >= r.strataDepth) return STONE;
-        return r.strata == BANDS ? band(x, z, y) : r.strata == ROCK ? rock(x, z, y) : SANDSTONE;
+        return r.strata == BANDS ? band(x, z, y) : r.strata == ROCK ? rock(x, z, y, r.fold) : SANDSTONE;
     }
 
     /** Level bands of coloured clay, the same over a whole badlands. */
@@ -104,23 +106,20 @@ public final class Surface {
                 : u < 0.79 ? BROWN_TERRACOTTA : u < 0.88 ? RED_TERRACOTTA : u < 0.95 ? WHITE_TERRACOTTA : GRAY_TERRACOTTA;
     }
 
-    /** Bare rock: stone with gently tilted layers of another kind, which one depends on the region. */
-    static int rock(int x, int z, int y) {
-        double at = (y + 14 * blob(0x20C4L, x / 160.0, z / 160.0)) / 3.0;
-        int layer = (int) Math.floor(at);
-        long own = Hash.cell(0x20C5L, layer, 0);
-        double u = Hash.unit(own);
-        if (u < 0.6) return STONE;
-        // Every layer thins out and changes at places of its own: with one border for the whole
-        // region all the stripes of a mountain ended on one vertical line. (And it gets thinner
-        // before it ends, or it would look cut off.)
-        double strong = (blob(own, x / 130.0, z / 130.0) + 0.35 * blob(own + 1, x / 37.0, z / 37.0) - 0.18 - 0.4) * 0.3 + 0.62;
-        if (u < strong + 0.05 && Math.abs(at - layer - 0.5) > 0.5 * Math.min(1, (u - strong) / 0.05)) return STONE;
-        double region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.3 * (Hash.unit(Hash.mix(own)) - 0.5) + 0.05 * (blob(0x20C7L, x / 23.0, z / 23.0) - 0.5);
-        if (region < 0.38) return u < 0.85 ? ANDESITE : TUFF;
-        if (region < 0.52) return u < 0.8 ? GRANITE : STONE;
-        if (region < 0.6) return u < 0.64 ? CALCITE : u < 0.75 ? TUFF : ANDESITE;
-        return u < 0.8 ? ANDESITE : STONE;
+    /**
+     * Bare rock, layer by layer (see {@link Strata}). Which kinds of stone a mountain is made of depends on
+     * the region; the harder layers are the lighter ones, so that ledges stand out in colour, too.
+     */
+    static int rock(int x, int z, int y, double fold) {
+        double at = y + 0.5 + fold, hard = Strata.hard(at);
+        long own = Hash.cell(0x20C5L, Strata.layer(at), 0);
+        double u = Hash.unit(own), region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.06 * (blob(0x20C7L, x / 23.0, z / 23.0) - 0.5);
+        // (No layer is the same all through a massif: here and there it turns into plain stone.)
+        if (blob(own, x / 110.0, z / 110.0) + 0.3 * blob(own + 1, x / 31.0, z / 31.0) < 0.42) return STONE;
+        if (region < 0.38) return hard > 0.7 ? ANDESITE : hard > 0.35 ? STONE : u < 0.6 ? TUFF : STONE;
+        if (region < 0.49) return hard > 0.75 ? GRANITE : hard > 0.5 ? ANDESITE : STONE;
+        if (region < 0.64) return hard > 0.75 ? u < 0.55 ? CALCITE : DIORITE : hard > 0.5 ? DIORITE : hard > 0.25 ? ANDESITE : STONE;
+        return hard > 0.88 ? DIORITE : hard > 0.55 ? ANDESITE : u < 0.35 ? TUFF : STONE;
     }
 
     /**
@@ -262,7 +261,7 @@ public final class Surface {
         } else if (kind[k] == SHORE && (slope > 1 || soft > 0.3) && beachStones(b)) {
             // Along a mountain lake: pebbles washed out by the waves, rock where it is steep, here
             // and there grass down to the water.
-            topBlock = slope > 1 ? rock(x, z, top) : style < 0.35 && b != Biomes.DESERT ? COARSE : GRAVEL;
+            topBlock = slope > 1 ? rock(x, z, top, Strata.fold(x, z)) : style < 0.35 && b != Biomes.DESERT ? COARSE : GRAVEL;
             filler = slope > 1 ? STONE : topBlock == COARSE ? DIRT : GRAVEL;
         } else if (kind[k] == DELTA) {
             // Delta islands: low marsh of grass and mud.
@@ -497,9 +496,10 @@ public final class Surface {
         double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW ? 1.05 : 1.45;
         if (steep > limit) {
             r.strata = ROCK;
+            r.fold = Strata.fold(x, z);
             r.strataDepth = 6 + (int) Math.min(60, 3 * slope);
             // Loose stones on the gentler of the bare slopes.
-            return b == Biomes.STONY_PEAKS && steep < 0.8 && v > 0.62 ? GRAVEL : rock(x, z, top);
+            return b == Biomes.STONY_PEAKS && steep < 0.8 && v > 0.62 ? GRAVEL : rock(x, z, top, r.fold);
         }
         if (snow) return b == Biomes.FROZEN_PEAKS && v < 0.3 ? PACKED_ICE : SNOW;
         // Soil thins out before the bare rock. (High up it is rubble: couloirs are grey, not brown.)

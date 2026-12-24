@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 31;
+    public static final int ALGORITHM_VERSION = 32;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -43,6 +43,8 @@ public final class TerrainEngine {
         double worn;
         /** Loose rock that {@link Erosion} left here, in blocks, and whether it shows: scree and fans of rubble. */
         double loose;
+        /** Of a wall: how far its layers of rock stand out, in blocks (0 elsewhere), its ground without them, and how the layers lie. */
+        public double face, plain, fold;
         boolean scree;
         /** The tile of {@link Erosion} used last. */
         float[] wornTile;
@@ -259,10 +261,11 @@ public final class TerrainEngine {
 
     private void sample(int x, int z, Column out, boolean wear) {
         sampleBase(x, z, out);
-        out.worn = 0;
+        out.face = 0;
         out.lakeAir = 0;
         // Water and frost wear down the mountains only; the plains know nothing of it.
-        double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0;
+        double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0, face = out.face;
+        out.face = out.worn = 0;
         out.scree = out.ash = out.lava = false;
         out.baseHeight = out.height + out.hills + worn;
         out.riverWidth = 0;
@@ -311,6 +314,13 @@ public final class TerrainEngine {
             out.worn = worn * room;
             if (worn != 0 && out.loose * room > 0.9) out.scree = out.loose * room > 1.5 + 0.9 * detail.sample(x / 19.0 + 4.4, z / 19.0 - 7.1) + 0.5 * detail.sample(x / 7.0, z / 7.0 + 3.3);
             ground = MathUtil.softCap(ground, 640, EngineSettings.MAX_Y - 12);
+            if (face * room > 0.3 && out.volcano.volcano == null) {
+                out.face = face * room;
+                out.plain = ground;
+                out.fold = Strata.fold(x, z);
+                ground = Strata.top(ground, out.face, out.fold);
+                out.worn += ground - out.plain;
+            }
         }
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
         out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
@@ -473,7 +483,9 @@ public final class TerrainEngine {
         // Where a belt is broad, its middle is a high plain between the outer ranges.
         double tableland = MathUtil.smoothstep(0.2, 0.72, ps.beltCore) * land * (1 - 0.8 * valley);
         double up = MathUtil.smoothstep(0, 1, ps.uplift);
-        double mountain = 0, crest = 0;
+        // Where a crest runs along the edge of a belt, its outer side is a slope like any other: less than 1.
+        // (The valleys took it for the crest, too, and left a smooth wall.)
+        double mountain = 0, crest = 0, front = 1;
         double[] range = new double[3];
         if (up > 0) {
             // Titans: rare giant ranges inside the strongest continent collisions.
@@ -490,6 +502,7 @@ public final class TerrainEngine {
             if (peak > 430) most *= MathUtil.softCap(peak, 430, 520) / peak;
             mountain = most * (0.1 + 1.25 * range[0]);
             crest = mountain * range[1] * open;
+            front = 0.35 + 0.65 * MathUtil.smoothstep(0.15, 0.85, ps.inside);
         }
 
         // Old mountains, long worn down (Urals, Appalachians): long winding belts inside the
@@ -512,9 +525,11 @@ public final class TerrainEngine {
                 double height = 0.62 * s.mountainHeight() * old * range[0] * open;
                 mountain += height;
                 crest += height * range[1] * open;
+                front = MathUtil.lerp(height / Math.max(1, mountain), front, 1);
             }
         }
         out[at + Macro.CREST] = (float) (mountain > 0 ? crest / mountain : 0);
+        out[at + Macro.FRONT] = (float) front;
         // Where glaciers lay when the world was colder: on cold land everywhere, in the hot zones on
         // the highest ranges only.
         out[at + Macro.ICE] = mountain <= 0 ? 0 : (float) MathUtil.smoothstep(10, 3, climate.seaLevelTemperature(x, z) - Climate.LAPSE * (mountain + 10));
@@ -587,7 +602,9 @@ public final class TerrainEngine {
         double n = mountains.fbm(mx, mz, 1.0 / 3500, 2), side = n / Math.sqrt(n * n + 0.02);
         // (The highest would be a wall of six hundred blocks: they lean less.)
         double block = MathUtil.smoothstep(0.1, 0.26, mountains.fbm(x + 71_000, z + 23_000, 1.0 / 9000, 2)) * (1 - 0.6 * MathUtil.smoothstep(240, 480, height));
-        double d = away / (1330 + (500 - 300 * block) * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + (330 + 500 * block) * side);
+        // (And they are broader, or their sides would be walls from top to bottom.)
+        double d = away / ((1330 + (500 - 300 * block) * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + (330 + 500 * block) * side)
+                * (1 + 0.3 * MathUtil.smoothstep(240, 480, height)));
         double crest = Math.exp(-2.3 * (Math.sqrt(d * d + 0.0009) - 0.03));
         // Side ranges leave the main one and sink with the distance from it, as in the Caucasus.
         double branch = (0.3 + 0.62 * crest) * Math.exp(-2.3 * (Math.sqrt(aside * aside + 1600) - 40) / 800);
@@ -599,8 +616,10 @@ public final class TerrainEngine {
         out[2] = summits;
     }
 
+    /** How steep the sides of the ranges are, for the valleys in them. (Those of the highest are not cut as deep as they could be.) */
     private static double steepness(double[] v, double land, double noRift) {
-        return Math.min(0.85, v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]) / 480) * land * noRift;
+        double s = v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]) / 480;
+        return MathUtil.softCap(s, 0.38, 0.62) * land * noRift;
     }
 
     /** What the valleys ask for: see {@link Valleys.Range}. */
@@ -610,7 +629,7 @@ public final class TerrainEngine {
         else macro.sample(x, z, st.macro);
         double land = MathUtil.smoothstep(-0.04, 0.2, v[Macro.CONTINENT]);
         st.steep = steepness(v, land, 1 - MathUtil.smoothstep(0, 0.5, v[Macro.RIFT] * land));
-        st.crest = v[Macro.CREST];
+        st.crest = v[Macro.CREST] * v[Macro.FRONT];
         st.ice = v[Macro.ICE];
         st.height = v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]);
         volcanoes.at(x, z, false, st.volcano);
@@ -688,7 +707,7 @@ public final class TerrainEngine {
         // (The highest ranges end not far below the top of the world: a peak cut off there would be a table.)
         double room = (640 - 130) / v[Macro.MOUNTAIN] - body(v[Macro.MOUNTAIN]);
         if (room < 0.4) top *= Math.max(0.25, room / 0.4);
-        out.crest = crest;
+        out.crest = crest * v[Macro.FRONT];
         out.top = top;
     }
 

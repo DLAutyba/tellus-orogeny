@@ -28,16 +28,18 @@ final class Plates {
         double foreland;
         /** Middle of a broad mountain belt, between its outer ranges (Altiplano, Tibet), 0..1. */
         double beltCore;
+        /** 1 inside a mountain belt, falling to 0 at its edges, however strong the push is. */
+        double inside;
         /** How well volcanoes fit here: 1 above an edge where a plate of the ocean dives under another one. (Not for averages between places.) */
         double arc;
         /** Id of the nearest plate (debug only; jumps at boundaries by nature). */
         long plateId;
 
         /** The fields that change smoothly from place to place, for averages between places. */
-        static final int KEPT = 6;
+        static final int KEPT = 7;
 
         double[] keep() {
-            return new double[]{continent, uplift, rift, titanZone, foreland, beltCore};
+            return new double[]{continent, uplift, rift, titanZone, foreland, beltCore, inside};
         }
 
         void restore(double[] kept) {
@@ -47,6 +49,7 @@ final class Plates {
             titanZone = kept[3];
             foreland = kept[4];
             beltCore = kept[5];
+            inside = kept[6];
         }
 
         // Scratch: nearest plate centers, in plate units.
@@ -137,14 +140,16 @@ final class Plates {
         double twin = MathUtil.smoothstep(0.55, 0.9, broad);
         // Nothing in nature keeps an even distance from a plate edge.
         double wander = breadth.fbm(x + 12_000, z - 31_000, 1.0 / 3300, 3);
-        double uplift = 0, rift = 0, titan = 0, foreland = 0, core = 0, arc = 0;
+        double uplift = 0, rift = 0, titan = 0, foreland = 0, core = 0, arc = 0, inside = 0;
         double edge = Double.MAX_VALUE, edgeConv = 0;
         for (int i = 0; i < count; i++) {
             for (int j = i + 1; j < count; j++) {
                 // A pair is the local boundary when its farther plate is the second nearest.
                 double excess = Math.max(out.dist[i], out.dist[j]) - d2;
-                if (excess >= belt) continue;
-                double gate = 1 - MathUtil.smoothstep(0, belt, excess);
+                // (This grows twice as fast as the way into the third plate: a belt that ended within
+                // its own width there ended in a wall.)
+                if (excess >= 1.7 * belt) continue;
+                double gate = 1 - MathUtil.smoothstep(0, 1.7 * belt, excess);
 
                 double nx = out.cx[j] - out.cx[i], nz = out.cz[j] - out.cz[i];
                 double len = Math.sqrt(nx * nx + nz * nz);
@@ -186,6 +191,7 @@ final class Plates {
                         arc = Math.max(arc, strength * MathUtil.bump(d0 / (belt * 0.45)));
                     }
                     uplift = Math.max(uplift, u);
+                    if (strength > 0) inside = Math.max(inside, gate * u / Math.max(strength, 0.3 * gate));
                 } else if (conv < -0.15) {
                     double strength = MathUtil.smoothstep(0.15, 0.7, -conv) * gate;
                     // The same side counts as positive whichever of the two plates is nearer.
@@ -198,6 +204,7 @@ final class Plates {
         out.titanZone = titan;
         out.foreland = foreland;
         out.beltCore = core;
+        out.inside = inside;
         out.arc = arc;
         out.boundaryDistance = (edge == Double.MAX_VALUE ? 0 : edge) * p;
         out.convergence = edgeConv;
@@ -205,7 +212,7 @@ final class Plates {
 
     /** Uplift across a belt, -1..1 from edge to edge: one crest, or full height nearly to the edges. */
     private static double range(double t, double twin) {
-        double wide = MathUtil.bump(Math.max(0, Math.abs(t) - 0.62) / 0.45);
+        double wide = MathUtil.bump(Math.max(0, Math.abs(t) - 0.44) / 0.88);
         return MathUtil.lerp(twin, MathUtil.bump(t), wide);
     }
 

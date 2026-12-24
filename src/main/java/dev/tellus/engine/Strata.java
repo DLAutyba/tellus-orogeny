@@ -1,0 +1,82 @@
+package dev.tellus.engine;
+
+/**
+ * Layers of rock. They run through the mountains as bodies, tilted and folded, thick and thin, hard
+ * and soft. On a bare wall the hard ones stand out as ledges where snow and grass can lie; the soft
+ * ones have crumbled away under them. The colours of the rock ({@link Surface#rock}) are the same layers.
+ */
+public final class Strata {
+    /** After so many blocks the layers repeat (more than the world is high). */
+    private static final int PERIOD = 2048;
+    /** Which layer it is, at every block across the layers. */
+    private static final short[] LAYER = new short[PERIOD];
+    /** How hard that layer is, 0..1. */
+    private static final float[] HARD = new float[PERIOD];
+    /** How far the rock stands out of a wall there, -1 for the softest to 1 for the hardest; even between layers. */
+    private static final float[] OUT = new float[PERIOD];
+
+    static {
+        int layer = 0;
+        for (int y = 0; y < PERIOD; layer++) {
+            long own = Hash.cell(0x57A7AL, layer, 0);
+            double u = Hash.unit(own);
+            int thick = 3 + (int) (13 * u * u);
+            if (PERIOD - y - thick < 3) thick = PERIOD - y;
+            // Mostly by turns, or there would be neither walls nor ledges for a long way.
+            double hard = 0.5 * Hash.unit(Hash.mix(own)) + ((layer & 1) == 0 ? 0.5 : 0);
+            for (int k = 0; k < thick; k++, y++) {
+                LAYER[y] = (short) layer;
+                HARD[y] = (float) hard;
+            }
+        }
+        for (int y = 0; y < PERIOD; y++) {
+            double sum = 0;
+            for (int k = -1; k <= 1; k++) sum += HARD[Math.floorMod(y + k, PERIOD)];
+            OUT[y] = (float) (2 * sum / 3 - 1);
+        }
+    }
+
+    private Strata() {}
+
+    /** How much higher the layers lie at (x, z) than elsewhere: add it to a height to get the place in the layers. */
+    public static double fold(double x, double z) {
+        return 150 * (Surface.blob(0x57A7BL, x / 720, z / 720) - 0.5) + 46 * (Surface.blob(0x57A7CL, x / 230, z / 230) - 0.5)
+                + 6 * (Surface.blob(0x57A7DL, x / 47, z / 47) - 0.5);
+    }
+
+    static int layer(double at) {
+        return LAYER[Math.floorMod((int) Math.floor(at), PERIOD)];
+    }
+
+    /** Soft rock 0 to hard rock 1. */
+    static double hard(double at) {
+        return HARD[Math.floorMod((int) Math.floor(at), PERIOD)];
+    }
+
+    /** How far a layer stands out, -1..1. */
+    private static double out(double at) {
+        int i = (int) Math.floor(at);
+        double f = at - i;
+        return OUT[Math.floorMod(i, PERIOD)] * (1 - f) + OUT[Math.floorMod(i + 1, PERIOD)] * f;
+    }
+
+    /**
+     * The top of the rock in a column of a wall: the ground without layers moved up or down by as much
+     * as {@code face} blocks, by the layer that is there.
+     */
+    static double top(double ground, double face, double fold) {
+        double y = ground + face, over = ground + face * out(y + fold) - y;
+        while (over < 0) {
+            double below = ground + face * out(y - 1 + fold) - (y - 1);
+            if (below >= 0) return y - 1 + below / (below - over);
+            y--;
+            over = below;
+        }
+        return y;
+    }
+
+    /** Whether block y of such a column, somewhere below its top, is gone: a hollow under a ledge. */
+    public static boolean hollow(int y, double ground, double face, double fold) {
+        return ground + face * out(y + 0.5 + fold) - (y + 0.5) < -0.25;
+    }
+}

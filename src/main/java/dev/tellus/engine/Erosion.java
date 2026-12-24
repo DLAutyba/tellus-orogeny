@@ -19,9 +19,11 @@ final class Erosion {
     private static final int STEPS = 34, SCREE = 8, MARGIN = STEPS + SCREE + 30, WIDE = TILE + 2 * MARGIN, ROW = TILE + 1;
     /** Width of the three sizes of gullies in blocks, and their depth where they are deepest. */
     private static final double[] SIZE = {54, 27, 13.5}, DEEP = {7.5, 4, 1.8};
+    /** How far hard layers of rock stand out of a wall, and the depth of the cracks in it. */
+    private static final double LEDGE = 4.6, CRACK = 6;
     /** What a drop moves, for there are fewer of them than cells. */
     private static final double DROP = 5 / 3.0;
-    /** Tiles kept: about 130 KB each. */
+    /** Tiles kept: about 200 KB each. */
     private static final int KEEP = 128;
 
     private final TerrainEngine engine;
@@ -38,7 +40,7 @@ final class Erosion {
     private final Teams<float[]> teams = new Teams<>();
 
     /** For flat land. */
-    private static final float[] NOTHING = new float[2 * ROW * ROW];
+    private static final float[] NOTHING = new float[3 * ROW * ROW];
 
     Erosion(long seed, TerrainEngine engine) {
         this.seed = seed;
@@ -48,7 +50,7 @@ final class Erosion {
 
     /**
      * How much higher (or lower, mostly) the ground at a column of the mountains is than without
-     * erosion. Into {@code out} goes how much loose rock came down to it.
+     * erosion. Into {@code out} goes how much loose rock came down to it and how much of a wall it is.
      */
     double at(int x, int z, TerrainEngine.Column out) {
         int tx = Math.floorDiv(x, TILE * CELL), tz = Math.floorDiv(z, TILE * CELL);
@@ -64,6 +66,7 @@ final class Erosion {
         u -= i;
         v -= j;
         out.loose = between(c, k + ROW * ROW, u, v);
+        out.face = between(c, k + 2 * ROW * ROW, u, v);
         return between(c, k, u, v);
     }
 
@@ -102,15 +105,41 @@ final class Erosion {
         gullies(h, n, ox, oz, team);
         float[] loose = rain(h, hard, n, ox, oz), before = h.clone();
         scree(h, hard, n);
-        float[] out = new float[2 * ROW * ROW];
+        float[] wall = walls(h, n, ox, oz);
+        float[] out = new float[3 * ROW * ROW];
         for (int j = 0; j < ROW; j++) {
             for (int i = 0; i < ROW; i++) {
                 int k = (j + MARGIN) * n + i + MARGIN;
                 out[j * ROW + i] = h[k] - first[k];
                 out[ROW * ROW + j * ROW + i] = loose[k] + Math.max(0, h[k] - before[k]);
+                out[2 * ROW * ROW + j * ROW + i] = wall[k];
             }
         }
         return out;
+    }
+
+    /**
+     * How far the layers of rock may stand out of the ground, in blocks: not on slopes, and more or
+     * less from place to place on walls. Those are split by cracks, too.
+     */
+    private float[] walls(float[] h, int n, int ox, int oz) {
+        float[] wall = new float[n * n], s = new float[n * n], t = new float[n * n];
+        blur(h, s, t, n, 2);
+        int a = 2;
+        for (int j = MARGIN - 1; j < n - MARGIN + 2; j++) {
+            for (int i = MARGIN - 1; i < n - MARGIN + 2; i++) {
+                int k = j * n + i;
+                double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
+                double on = MathUtil.smoothstep(0.8, 1.5, Math.sqrt(gx * gx + gz * gz));
+                if (on <= 0) continue;
+                double x = (ox + i) * CELL, z = (oz + j) * CELL;
+                double own = MathUtil.clamp(0.75 + 1.1 * kinds.sample(x / 95 + 13.1, z / 95 - 40.4), 0.15, 1.35);
+                wall[k] = (float) (LEDGE * on * own);
+                double crack = Math.abs(kinds.sample(x / 52 + 0.5 * own, z / 52 + 71.3)) / 0.075;
+                if (crack < 1) h[k] -= (float) (CRACK * on * (1 - crack) * MathUtil.smoothstep(-0.25, 0.35, kinds.sample(x / 170 - 5.2, z / 170 + 8.8)));
+            }
+        }
+        return wall;
     }
 
     /** Whether there is a slope at all that water or frost would work on. (The least one is below what the steps ask for.) */
@@ -154,11 +183,8 @@ final class Erosion {
 
     /** Soft rock 0 to hard rock 1: in tilted layers some twenty blocks thick, and harder or softer as a whole from massif to massif. */
     private double hardness(int x, int z, double y) {
-        double layer = (y + 14 * Surface.blob(0x20C4L, x / 160.0, z / 160.0)) / 19;
-        int l = (int) Math.floor(layer);
-        double f = MathUtil.smoothstep(0.2, 0.8, layer - l);
-        double here = MathUtil.lerp(f, Hash.unit(Hash.cell(0xE60DEL, l, 0)), Hash.unit(Hash.cell(0xE60DEL, l + 1, 0)));
-        return MathUtil.clamp(0.5 + 0.9 * (here - 0.5) + 0.9 * kinds.sample(x / 1900.0 + 7.3, z / 1900.0 - 2.9), 0, 1);
+        double here = Strata.hard(y + Strata.fold(x, z));
+        return MathUtil.clamp(0.5 + 0.7 * (here - 0.5) + 0.9 * kinds.sample(x / 1900.0 + 7.3, z / 1900.0 - 2.9), 0, 1);
     }
 
     /**
@@ -187,6 +213,8 @@ final class Erosion {
                 double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
                 double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(0.3, 0.95, g);
                 if (on <= 0) continue;
+                // (On walls they would be stripes from top to bottom.)
+                on *= 1 - 0.6 * MathUtil.smoothstep(1.1, 2.1, g);
                 int wx = (ox + i) * CELL, wz = (oz + j) * CELL;
                 double own = 0.7 + 1.0 * kinds.sample(wx / 1300.0 + 31.7 * o, wz / 1300.0 - 17.9 * o) + 0.9 * kinds.sample(wx / (3.4 * size) - 9.1 * o, wz / (3.4 * size) + 4.4);
                 if (own <= 0) continue;
@@ -277,7 +305,7 @@ final class Erosion {
                     for (int q = 0; q < 2; q++) {
                         int m = q == 0 ? k + 1 : k + n;
                         double d = h[k] - h[m], top = d > 0 ? hard[k] : hard[m];
-                        double most = CELL * (0.95 + 2.2 * top * top), over = Math.abs(d) - most;
+                        double most = CELL * (0.9 + 1.5 * top * top), over = Math.abs(d) - most;
                         if (over <= 0) continue;
                         float s = (float) (Math.signum(d) * Math.min(1.5, 0.16 * over));
                         move[k] -= s;

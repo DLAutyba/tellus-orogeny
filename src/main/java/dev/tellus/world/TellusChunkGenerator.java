@@ -7,6 +7,7 @@ import dev.tellus.Tellus;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.Grotto;
 import dev.tellus.engine.Hash;
+import dev.tellus.engine.Strata;
 import dev.tellus.engine.Surface;
 import dev.tellus.engine.TerrainEngine;
 import net.minecraft.Util;
@@ -240,6 +241,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         int[] water = new int[18 * 18];
         byte[] kind = new byte[18 * 18]; // 0 land or sea, 1 stream, 2 big river, 3 lake, 4 delta
         boolean[] beach = new boolean[18 * 18];
+        double[] wall = new double[3 * 256]; // of walls: how far their layers stand out, the ground without them, how they lie
         byte[] biome = new byte[18 * 18];
         for (int dz = -1; dz <= 16; dz++) {
             for (int dx = -1; dx <= 16; dx++) {
@@ -252,6 +254,10 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
                     engine.biome(bx + dx, bz + dz, col);
                     biome[k] = (byte) col.country;
+                    int q = 3 * (dz * 16 + dx);
+                    wall[q] = col.face;
+                    wall[q + 1] = col.plain;
+                    wall[q + 2] = col.fold;
                 }
             }
         }
@@ -296,6 +302,13 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                         state = m == Surface.STONE ? plain : BLOCKS[m];
                     }
                     if (y >= filled || state != plain) setBlock(chunk, lx, y, lz, state);
+                }
+                int w = 3 * (lz * 16 + lx);
+                if (wall[w] > 0 && waterTop <= top) {
+                    // Under a ledge of hard rock the soft one has crumbled away.
+                    for (int y = top - 1, end = (int) (wall[w + 1] - wall[w]) - 1; y > end; y--) {
+                        if (Strata.hollow(y, wall[w + 1], wall[w], wall[w + 2])) setBlock(chunk, lx, y, lz, AIR);
+                    }
                 }
                 if (cut != null && waterTop <= top) {
                     for (Grotto g : grottoes) {
@@ -424,7 +437,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             int x = bx + (k & 15), z = bz + (k >> 4), q = ((k >> 4) + m) * w + (k & 15) + m;
             double east = (h[q + 1] - h[q - 1]) * 0.5, south = (h[q + w] - h[q - w]) * 0.5;
             double hollow = (h[q + m] + h[q - m] + h[q + m * w] + h[q - m * w]) * 0.25 - h[q];
-            int snow = engine.snow(x, z, h[q] - 1, south, hollow, Math.sqrt(east * east + south * south), col);
+            // (On the edge of a ledge snow lies as well: it is steep only below it.)
+            int rise = Math.max(Math.max(h[q + 1], h[q - 1]), Math.max(h[q + w], h[q - w])) - h[q];
+            int snow = engine.snow(x, z, h[q] - 1, south, hollow, Math.min(Math.max(rise, 0) + 0.3, Math.sqrt(east * east + south * south)), col);
             if (snow == TerrainEngine.SNOW) continue;
             int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
             BlockState there = level.getBlockState(at.set(x, top, z)), ground = level.getBlockState(under.set(x, top - 1, z));
