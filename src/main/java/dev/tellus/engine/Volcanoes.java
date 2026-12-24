@@ -41,6 +41,12 @@ final class Volcanoes {
         /** Distance from the middle in widths of the crater. */
         double inside;
         Volcano volcano;
+
+        /** In a crater with lava: too hot for snow and trees. */
+        boolean hot() {
+            return volcano != null && volcano.lava() && inside < 1.05;
+        }
+
         private final Volcano[] near = new Volcano[9];
         private int count, ci, cj;
         private Volcanoes owner;

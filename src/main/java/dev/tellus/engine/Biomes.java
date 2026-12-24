@@ -69,6 +69,7 @@ public final class Biomes {
             if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(Climate.at(t0, y), climate.variety(x, z)) ? RIVER : FROZEN_RIVER;
             return !river && (land == SWAMP || land == MANGROVE) ? land : RIVER;
         }
+        if (c.volcano.hot()) return c.country = STONY_PEAKS;
         // (By a waterfall the water is too fast for ice, and its spray melts the snow.)
         if (c.rush && y >= sea - 1 && snowy(c.country = land(climate, c, x, z, t0, t, h, y))) return RIVER;
         // (Low ground far from the coast is a pond, not a piece of ocean.)

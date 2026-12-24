@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 30;
+    public static final int ALGORITHM_VERSION = 31;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -197,6 +197,8 @@ public final class TerrainEngine {
      * north then, away from the sun), how much lower it lies than the ground around it and how steep it is.
      */
     public int snow(int x, int z, double y, double south, double hollow, double slope, Column c) {
+        volcanoes.at(x, z, true, c.volcano);
+        if (c.volcano.hot()) return NO_SNOW;
         climate.sample(x, z, c);
         return climate.snow(x, z, y, south, hollow, slope, c.temperature);
     }
@@ -645,9 +647,11 @@ public final class TerrainEngine {
             out.craterFloor = Math.floor(out.inner.height) + 0.5;
             out.crater = v;
         }
-        out.lava = st.inside < 0.45;
+        // (With a ragged shore: as a circle the pool looked like a coin.)
+        double pool = st.inside * (1 + 0.34 * detail.sample(1.4 * dx / d + 5.1 * v.i(), 1.4 * dz / d - 8.7 * v.j()) + 0.16 * detail.sample(x / 9.0 - 6.3, z / 9.0));
+        out.lava = pool < 0.45;
         out.ash = !out.lava;
-        return out.lava ? out.craterFloor : Math.max(ground, out.craterFloor + 1.2 + 5 * (st.inside - 0.45));
+        return out.lava ? out.craterFloor : Math.max(ground, out.craterFloor + 1.2 + 5 * (pool - 0.45));
     }
 
     /** How deep water has cut into the side of a volcano, as steepness for {@link Valleys}: old ones are all ribs and gullies. */

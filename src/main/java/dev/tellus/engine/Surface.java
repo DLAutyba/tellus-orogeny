@@ -180,7 +180,7 @@ public final class Surface {
         }
 
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
-        int b = biome[k], soaked = wet || slope > 1.6 && kind[k] != ROCKS && kind[k] != ASH ? -1 : kind[k] == ASH ? ash(b, slope, v, soft, x, z, top) : kind[k] == CRATER ? LAVA : kind[k] == BAR ? (soft > 0.72 ? -1 : shore(b, style, high, ON_BAR))
+        int b = biome[k], soaked = wet || slope > 1.6 && kind[k] != ROCKS && kind[k] != ASH ? -1 : kind[k] == ASH ? ash(b, slope, v, soft, x, z, top) : kind[k] == CRATER ? lavaLake(x, z) : kind[k] == BAR ? (soft > 0.72 ? -1 : shore(b, style, high, ON_BAR))
                 : kind[k] == CUT ? cutSoil(b, high, soft) : kind[k] == ROCKS ? fallRock(rnd) : kind[k] == SCAR ? scarSoil(b, soft)
                 : kind[k] == SCREE ? scree(b, slope, top - sea, v, soft) : kind[k] == EDGE ? shore(b, style, high, MARGIN) : kind[k] == HIGH_EDGE || kind[k] == VERGE ? shore(b, style, high, STRIP) : kind[k] == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = kind[k] == DRY_BED || kind[k] == DRY_SIDE || kind[k] == DRY_BIG;
@@ -467,6 +467,12 @@ public final class Surface {
             return u < 0.4 ? SMOOTH_BASALT : u < 0.65 ? BASALT : u < 0.8 ? ANDESITE : TUFF;
         }
         return soft < 0.34 ? SMOOTH_BASALT : soft < 0.5 ? TUFF : soft < 0.72 ? GRAVEL : v < 0.5 ? COARSE : TUFF;
+    }
+
+    /** The lava lake of a crater: a dark crust forms on it and breaks into plates. */
+    private static int lavaLake(int x, int z) {
+        double crust = blob(0xC7A5L, x / 7.0, z / 7.0) + 0.4 * (blob(0xC7A6L, x / 3.0, z / 3.0) - 0.5);
+        return crust > 0.75 ? SMOOTH_BASALT : crust > 0.66 ? MAGMA : LAVA;
     }
 
     /** Top block of dry land: by biome, and bare rock where it is too steep for soil. */
