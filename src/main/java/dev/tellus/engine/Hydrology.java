@@ -4015,7 +4015,9 @@ final class Hydrology {
                     && bedNoise.sample(x / 26 + 14.8, z / 26 + 83.5) + 0.3 * rough > 0.36 + 0.35 * Math.max(-0.6, Math.min(0.6, inside))) return Surface.SCAR;
             if (up >= 2 || gap > 8) continue;
             // Belts: the wet edge, a strip of bare soil behind it, then the ground of the country.
-            if (gap < 1.5 + 0.6 * rough) return ground < level + 1 ? Surface.EDGE : Surface.HIGH_EDGE;
+            // (A small stream comes down a slope in steps: its edge is level with the water and above
+            // it by turns, and would be striped. It has the soil only.)
+            if (gap < 1.5 + 0.6 * rough) return ground < level + 1 && (half > 3 || p.calm[nearK[i]] > 0.5) ? Surface.EDGE : Surface.HIGH_EDGE;
             if (half > 1.6 && gap < 3 + Math.min(2.5, 0.12 * half) + 1.6 * rough) return Surface.VERGE;
         }
         return 0;

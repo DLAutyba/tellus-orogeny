@@ -71,7 +71,7 @@ public final class TellusBiomeSource extends BiomeSource {
         }
         if (c.keys[slot] != key || c.values[slot] < 0) {
             int x = (qx << 2) + 2, z = (qz << 2) + 2;
-            e.sample(x, z, c.column);
+            e.sampleFar(x, z, c.column);
             c.keys[slot] = key;
             c.values[slot] = (byte) e.biome(x, z, c.column);
         }

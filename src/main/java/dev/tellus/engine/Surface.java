@@ -23,7 +23,7 @@ public final class Surface {
 
     // Kinds of water a column belongs to.
     public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
-            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20;
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -33,7 +33,7 @@ public final class Surface {
 
     public static byte kind(TerrainEngine.Column c) {
         return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? c.bank != 0 ? c.bank : DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
-                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? ROCKS : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 ? c.bank : c.damp ? DAMP : LAND;
+                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? ROCKS : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 ? c.bank : c.damp ? DAMP : c.scree ? SCREE : LAND;
     }
 
     /** For {@link TerrainEngine.Column#beach}: grass, forest or rock down to the water. */
@@ -105,14 +105,17 @@ public final class Surface {
 
     /** Bare rock: stone with gently tilted layers of another kind, which one depends on the region. */
     static int rock(int x, int z, int y) {
-        int layer = (int) Math.floor((y + 14 * blob(0x20C4L, x / 160.0, z / 160.0)) / 3.0);
+        double at = (y + 14 * blob(0x20C4L, x / 160.0, z / 160.0)) / 3.0;
+        int layer = (int) Math.floor(at);
         long own = Hash.cell(0x20C5L, layer, 0);
         double u = Hash.unit(own);
         if (u < 0.6) return STONE;
         // Every layer thins out and changes at places of its own: with one border for the whole
-        // region all the stripes of a mountain ended on one vertical line.
-        if (u < 0.62 + 0.3 * (blob(own, x / 130.0, z / 130.0) - 0.4)) return STONE;
-        double region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.3 * (Hash.unit(Hash.mix(own)) - 0.5);
+        // region all the stripes of a mountain ended on one vertical line. (And it gets thinner
+        // before it ends, or it would look cut off.)
+        double strong = (blob(own, x / 130.0, z / 130.0) + 0.35 * blob(own + 1, x / 37.0, z / 37.0) - 0.18 - 0.4) * 0.3 + 0.62;
+        if (u < strong + 0.05 && Math.abs(at - layer - 0.5) > 0.5 * Math.min(1, (u - strong) / 0.05)) return STONE;
+        double region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.3 * (Hash.unit(Hash.mix(own)) - 0.5) + 0.05 * (blob(0x20C7L, x / 23.0, z / 23.0) - 0.5);
         if (region < 0.38) return u < 0.85 ? ANDESITE : TUFF;
         if (region < 0.52) return u < 0.8 ? GRANITE : STONE;
         if (region < 0.6) return u < 0.64 ? CALCITE : u < 0.75 ? TUFF : ANDESITE;
@@ -178,7 +181,7 @@ public final class Surface {
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
         int b = biome[k], soaked = wet || slope > 1.6 && kind[k] != ROCKS ? -1 : kind[k] == BAR ? (soft > 0.72 ? -1 : shore(b, style, high, ON_BAR))
                 : kind[k] == CUT ? cutSoil(b, high, soft) : kind[k] == ROCKS ? fallRock(rnd) : kind[k] == SCAR ? scarSoil(b, soft)
-                : kind[k] == EDGE ? shore(b, style, high, MARGIN) : kind[k] == HIGH_EDGE || kind[k] == VERGE ? shore(b, style, high, STRIP) : kind[k] == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
+                : kind[k] == SCREE ? scree(b, slope, top - sea, v, soft) : kind[k] == EDGE ? shore(b, style, high, MARGIN) : kind[k] == HIGH_EDGE || kind[k] == VERGE ? shore(b, style, high, STRIP) : kind[k] == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = kind[k] == DRY_BED || kind[k] == DRY_SIDE || kind[k] == DRY_BIG;
         int dry = -1;
         if (dryBed && !wet) {
@@ -442,6 +445,19 @@ public final class Surface {
         }
     }
 
+    /**
+     * Rubble that came down a mountain. High up and on steep ground it is bare and coarse; further down
+     * it gets finer and the grass takes it back, from the flat end of the fan upwards.
+     */
+    private static int scree(int b, double slope, int up, double v, double soft) {
+        if (b == Biomes.DESERT || b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS || Biomes.snowy(b)) return -1;
+        double bare = 0.5 * MathUtil.smoothstep(60, 170, up) + 0.75 * MathUtil.smoothstep(0.3, 1.1, slope);
+        double cover = bare + 0.9 * (soft - 0.5);
+        if (cover < 0.35) return -1;
+        if (cover < 0.5 && b != Biomes.STONY_PEAKS && up < 100) return COARSE;
+        return v > 0.78 - 0.25 * bare ? COBBLE : GRAVEL;
+    }
+
     /** Top block of dry land: by biome, and bare rock where it is too steep for soil. */
     private static int ground(int b, double slope, double v, int x, int z, int top, Result r) {
         double steep = slope + 0.5 * (v - 0.5); // ragged edges between rock and soil
@@ -469,8 +485,8 @@ public final class Surface {
             return b == Biomes.STONY_PEAKS && steep < 0.8 && v > 0.62 ? GRAVEL : rock(x, z, top);
         }
         if (snow) return b == Biomes.FROZEN_PEAKS && v < 0.3 ? PACKED_ICE : SNOW;
-        // Soil thins out before the bare rock.
-        if (steep > limit - 0.18 && v < 0.5) return b == Biomes.STONY_PEAKS || b == Biomes.ALPINE_MEADOW ? GRAVEL : COARSE;
+        // Soil thins out before the bare rock. (High up it is rubble: couloirs are grey, not brown.)
+        if (steep > limit - 0.18 && v < 0.5) return b == Biomes.STONY_PEAKS || b == Biomes.ALPINE_MEADOW || top >= EngineSettings.SEA_LEVEL + 100 ? GRAVEL : COARSE;
         return switch (b) {
             case Biomes.STONY_PEAKS -> v < 0.4 ? GRAVEL : GRASS;
             case Biomes.ICE_SPIKES -> SNOW;

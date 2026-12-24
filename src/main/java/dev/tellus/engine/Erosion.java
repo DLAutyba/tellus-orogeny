@@ -1,0 +1,289 @@
+package dev.tellus.engine;
+
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * What water and frost do to the sides of mountains: gullies that run down the slope and join,
+ * rain that carries rock down them and drops it at their feet, and scree under steep walls.
+ *
+ * <p>The land is worked out in tiles. Every step of the work only looks a limited way around (a drop
+ * runs {@link #STEPS} cells and no further, and never sees what other drops did), and a tile is made
+ * with a margin wider than all of them together: so neighbouring tiles agree exactly, whichever was
+ * made first, and nothing has to be blended. Drops start from places given by the world, not the tile.
+ */
+final class Erosion {
+    /** Size of a cell and of a tile in cells: 256 blocks. */
+    private static final int CELL = 2, TILE = 128;
+    private static final int STEPS = 34, SCREE = 8, MARGIN = STEPS + SCREE + 30, WIDE = TILE + 2 * MARGIN, ROW = TILE + 1;
+    /** Width of the three sizes of gullies in blocks, and their depth where they are deepest. */
+    private static final double[] SIZE = {54, 27, 13.5}, DEEP = {7.5, 4, 1.8};
+    /** What a drop moves, for there are fewer of them than cells. */
+    private static final double DROP = 5 / 3.0;
+    /** Tiles kept: about 130 KB each. */
+    private static final int KEEP = 128;
+
+    private final TerrainEngine engine;
+    private final long seed;
+    private final Noise kinds;
+
+    /** The most recently used tiles. (A tile being made is there already, so that it is made once.) */
+    private final Map<Long, Tile> tiles = new LinkedHashMap<>(KEEP * 2, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, Tile> eldest) {
+            return size() > KEEP;
+        }
+    };
+
+    private static final class Tile {
+        volatile float[] change;
+    }
+
+    /** For flat land. */
+    private static final float[] NOTHING = new float[2 * ROW * ROW];
+
+    Erosion(long seed, TerrainEngine engine) {
+        this.seed = seed;
+        this.engine = engine;
+        this.kinds = new Noise(Hash.derive(seed, 1));
+    }
+
+    /**
+     * How much higher (or lower, mostly) the ground at a column of the mountains is than without
+     * erosion. Into {@code out} goes how much loose rock came down to it.
+     */
+    double at(int x, int z, TerrainEngine.Column out) {
+        int tx = Math.floorDiv(x, TILE * CELL), tz = Math.floorDiv(z, TILE * CELL);
+        float[] c = tile(tx, tz);
+        double u = (x + 0.5) / CELL - (double) tx * TILE, v = (z + 0.5) / CELL - (double) tz * TILE;
+        int i = Math.min(TILE - 1, (int) u), j = Math.min(TILE - 1, (int) v), k = j * ROW + i;
+        u -= i;
+        v -= j;
+        out.loose = between(c, k + ROW * ROW, u, v);
+        return between(c, k, u, v);
+    }
+
+    private static double between(float[] c, int k, double u, double v) {
+        return (c[k] * (1 - u) + c[k + 1] * u) * (1 - v) + (c[k + ROW] * (1 - u) + c[k + ROW + 1] * u) * v;
+    }
+
+    private float[] tile(int tx, int tz) {
+        long key = (long) tx << 32 | tz & 0xffffffffL;
+        Tile t;
+        synchronized (tiles) {
+            t = tiles.computeIfAbsent(key, q -> new Tile());
+        }
+        float[] c = t.change;
+        if (c != null) return c;
+        synchronized (t) {
+            if (t.change == null) t.change = make(tx, tz);
+            return t.change;
+        }
+    }
+
+    /** Change of the ground at the corners of the cells of a tile, and after that the loose rock there. */
+    private float[] make(int tx, int tz) {
+        int n = WIDE, ox = tx * TILE - MARGIN, oz = tz * TILE - MARGIN;
+        float[] first = ground(n, ox, oz), hard = new float[n * n];
+        if (!steep(first, n)) return NOTHING;
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) hard[j * n + i] = (float) hardness((ox + i) * CELL, (oz + j) * CELL, first[j * n + i]);
+        }
+        float[] h = first.clone();
+        gullies(h, n, ox, oz);
+        float[] loose = rain(h, hard, n, ox, oz), before = h.clone();
+        scree(h, hard, n);
+        float[] out = new float[2 * ROW * ROW];
+        for (int j = 0; j < ROW; j++) {
+            for (int i = 0; i < ROW; i++) {
+                int k = (j + MARGIN) * n + i + MARGIN;
+                out[j * ROW + i] = h[k] - first[k];
+                out[ROW * ROW + j * ROW + i] = loose[k] + Math.max(0, h[k] - before[k]);
+            }
+        }
+        return out;
+    }
+
+    /** Whether there is a slope at all that water or frost would work on. (The least one is below what the steps ask for.) */
+    private static boolean steep(float[] h, int n) {
+        for (int j = 1; j < n; j++) {
+            for (int k = j * n + 1; k < (j + 1) * n; k++) {
+                double a = h[k] - h[k - 1], b = h[k] - h[k - n];
+                if (a * a + b * b > 0.06) return true;
+            }
+        }
+        return false;
+    }
+
+    /** The land before erosion, worked out at every other cell (it has nothing finer) and drawn smoothly between. */
+    private float[] ground(int n, int ox, int oz) {
+        int m = n / 2 + 3;
+        float[] few = new float[m * m], rows = new float[m * n], all = new float[n * n];
+        TerrainEngine.Column c = new TerrainEngine.Column();
+        for (int j = 0; j < m; j++) {
+            for (int i = 0; i < m; i++) {
+                engine.sampleBase((ox + 2 * (i - 1)) * CELL, (oz + 2 * (j - 1)) * CELL, c);
+                few[j * m + i] = (float) (c.height + c.hills);
+            }
+        }
+        for (int j = 0; j < m; j++) {
+            for (int i = 0; i < n; i++) {
+                int k = j * m + i / 2 + 1;
+                rows[j * n + i] = (i & 1) == 0 ? few[k] : 0.5625f * (few[k] + few[k + 1]) - 0.0625f * (few[k - 1] + few[Math.min(j * m + m - 1, k + 2)]);
+            }
+        }
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                int k = (j / 2 + 1) * n + i;
+                all[j * n + i] = (j & 1) == 0 ? rows[k] : 0.5625f * (rows[k] + rows[k + n]) - 0.0625f * (rows[k - n] + rows[Math.min((m - 1) * n + i, k + 2 * n)]);
+            }
+        }
+        return all;
+    }
+
+    /** Soft rock 0 to hard rock 1: in tilted layers some twenty blocks thick, and harder or softer as a whole from massif to massif. */
+    private double hardness(int x, int z, double y) {
+        double layer = (y + 14 * Surface.blob(0x20C4L, x / 160.0, z / 160.0)) / 19;
+        int l = (int) Math.floor(layer);
+        double f = MathUtil.smoothstep(0.2, 0.8, layer - l);
+        double here = MathUtil.lerp(f, Hash.unit(Hash.cell(0xE60DEL, l, 0)), Hash.unit(Hash.cell(0xE60DEL, l + 1, 0)));
+        return MathUtil.clamp(0.5 + 0.9 * (here - 0.5) + 0.9 * kinds.sample(x / 1900.0 + 7.3, z / 1900.0 - 2.9), 0, 1);
+    }
+
+    /**
+     * Gullies side by side down the slope, sharp ribs between them; the smaller ones follow the sides
+     * of the bigger. (Stripes across the slope around scattered points, blended: where the slope
+     * turns they fork and join.) Every massif has its own mixture of sizes.
+     */
+    private void gullies(float[] h, int n, int ox, int oz) {
+        float[] s = new float[n * n], t = new float[n * n];
+        for (int o = 0; o < SIZE.length; o++) {
+            double size = SIZE[o];
+            blur(h, s, t, n, (int) Math.round(size / 12));
+            int a = Math.max(1, (int) Math.round(size / 16));
+            for (int j = a; j < n - a; j++) {
+                for (int i = a; i < n - a; i++) {
+                    int k = j * n + i;
+                    double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
+                    double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(0.3, 0.95, g);
+                    if (on <= 0) continue;
+                    int wx = (ox + i) * CELL, wz = (oz + j) * CELL;
+                    double own = 0.7 + 1.0 * kinds.sample(wx / 1300.0 + 31.7 * o, wz / 1300.0 - 17.9 * o) + 0.9 * kinds.sample(wx / (3.4 * size) - 9.1 * o, wz / (3.4 * size) + 4.4);
+                    if (own <= 0) continue;
+                    // (Bent, or they would stand side by side like the teeth of a comb.)
+                    double x = wx / size + 0.42 * kinds.sample(wx / (2.8 * size) + 3.1, wz / (2.8 * size) + 60.2 * o);
+                    double z = wz / size + 0.42 * kinds.sample(wx / (2.8 * size) - 44.7, wz / (2.8 * size) + 21.5 * o);
+                    double ax = -gz / g, az = gx / g, p = 0, q = 0, w = 0;
+                    int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            long e = Hash.cell(seed + o, ix + dx, iz + dz);
+                            double px = x - ix - dx - Hash.unit(e), pz = z - iz - dz - Hash.unit(Hash.mix(e + 1)), r = px * px + pz * pz;
+                            if (r >= 1.6) continue;
+                            double f = 1 - r / 1.6;
+                            f *= f * f;
+                            double phase = 2 * Math.PI * (px * ax + pz * az);
+                            p += f * Math.cos(phase);
+                            q += f * Math.sin(phase);
+                            w += f;
+                        }
+                    }
+                    double len = Math.sqrt(p * p + q * q);
+                    if (len < 1e-6) continue;
+                    double half = Math.sqrt(0.5 * (1 + p / len)), sure = MathUtil.smoothstep(0, 0.35, len / w);
+                    t[k] = (float) (-DEEP[o] * Math.min(1.5, own) * on * sure * (half - 0.35));
+                }
+            }
+            for (int k = 0; k < n * n; k++) h[k] += t[k];
+        }
+    }
+
+    /** Rain: every drop runs down the slope, takes rock with it where it is fast and leaves it where the slope ends. Returns how much it left. */
+    private float[] rain(float[] h, float[] hard, int n, int ox, int oz) {
+        float[] take = new float[n * n], put = new float[n * n], t = new float[n * n];
+        for (int j = 2; j < n - 2; j++) {
+            for (int i = 2; i < n - 2; i++) {
+                long e = Hash.cell(seed + 77, ox + i, oz + j);
+                if ((e & 7) > 2) continue; // three drops to eight cells
+                double x = i + Hash.unit(Hash.mix(e + 1)), z = j + Hash.unit(Hash.mix(e + 2)), dx = 0, dz = 0, v = 1, w = 1, load = 0;
+                for (int step = 0; step < STEPS; step++) {
+                    int a = (int) x, b = (int) z, k = b * n + a;
+                    double fx = x - a, fz = z - b;
+                    double p = h[k], q = h[k + 1], r = h[k + n], s = h[k + n + 1];
+                    double gx = (q - p) * (1 - fz) + (s - r) * fz, gz = (r - p) * (1 - fx) + (s - q) * fx;
+                    dx = 0.2 * dx - gx;
+                    dz = 0.2 * dz - gz;
+                    double l = Math.sqrt(dx * dx + dz * dz);
+                    if (l < 0.02) break;
+                    dx /= l;
+                    dz /= l;
+                    x += dx;
+                    z += dz;
+                    if (x < 1 || z < 1 || x >= n - 2 || z >= n - 2) break;
+                    double fall = -(gx * dx + gz * dz);
+                    double can = 1.1 * Math.max(0, fall - 0.3) * v * w;
+                    if (load > can) {
+                        double d = (load - can) * 0.075;
+                        load -= d;
+                        put[k] += (float) (DROP * d);
+                    } else {
+                        double d = Math.min(can - load, 0.4 * Math.max(0, fall)) * 0.2 * (1.5 - hard[k]);
+                        load += d;
+                        take[k] += (float) (DROP * d);
+                    }
+                    v = Math.min(3, Math.sqrt(Math.max(0.1, 0.85 * v * v + 0.35 * fall)));
+                    w *= 0.975;
+                    dx *= l;
+                    dz *= l;
+                }
+            }
+        }
+        blur(take, take, t, n, 1);
+        // (A cone, not a heap: what comes out of a gully spreads to all sides.)
+        for (int q = 0; q < 3; q++) blur(put, put, t, n, 3);
+        for (int k = 0; k < n * n; k++) {
+            put[k] = (float) (10 * (1 - Math.exp(-1.7 * put[k] / 10)));
+            h[k] += (float) (put[k] - 12 * (1 - Math.exp(-take[k] / 12)));
+        }
+        return put;
+    }
+
+    /** Loose rock slides until no slope is steeper than it can lie: hard rock stands as a cliff, soft rock comes down as scree. */
+    private static void scree(float[] h, float[] hard, int n) {
+        float[] move = new float[n * n];
+        for (int round = 0; round < SCREE; round++) {
+            Arrays.fill(move, 0);
+            for (int j = 1; j < n - 1; j++) {
+                for (int i = 1; i < n - 1; i++) {
+                    int k = j * n + i;
+                    for (int q = 0; q < 2; q++) {
+                        int m = q == 0 ? k + 1 : k + n;
+                        double d = h[k] - h[m], top = d > 0 ? hard[k] : hard[m];
+                        double most = CELL * (0.95 + 2.2 * top * top), over = Math.abs(d) - most;
+                        if (over <= 0) continue;
+                        float s = (float) (Math.signum(d) * Math.min(1.5, 0.16 * over));
+                        move[k] -= s;
+                        move[m] += s;
+                    }
+                }
+            }
+            for (int k = 0; k < n * n; k++) h[k] += move[k];
+        }
+    }
+
+    /** Mean of the square of 2 rad + 1 cells around each cell. (from and to may be the same.) */
+    private static void blur(float[] from, float[] to, float[] t, int n, int rad) {
+        for (int j = 0; j < n; j++) line(from, t, j * n, 1, n, rad);
+        for (int i = 0; i < n; i++) line(t, to, i, n, n, rad);
+        Arrays.fill(t, 0);
+    }
+
+    private static void line(float[] from, float[] to, int at, int step, int n, int rad) {
+        for (int i = 0; i < n; i++) {
+            float sum = 0;
+            for (int q = -rad; q <= rad; q++) sum += from[at + Math.max(0, Math.min(n - 1, i + q)) * step];
+            to[at + i * step] = sum / (2 * rad + 1);
+        }
+    }
+}

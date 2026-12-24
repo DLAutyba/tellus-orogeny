@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 25;
+    public static final int ALGORITHM_VERSION = 26;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -39,6 +39,11 @@ public final class TerrainEngine {
         public boolean damp;
         /** Fast water above and below a waterfall, and the ground right by it: never frozen. */
         public boolean rush;
+        /** How much of the height is the work of {@link Erosion} (mostly less than nothing). */
+        double worn;
+        /** Loose rock that {@link Erosion} left here, in blocks, and whether it shows: scree and fans of rubble. */
+        double loose;
+        boolean scree;
         /** The biome, but for rivers and lakes the one of the land around them (filled in with the biome). */
         public int country;
         /** The kind of ground by a river or in a dry bed ({@link Surface#BAR} and others), or 0. */
@@ -125,6 +130,7 @@ public final class TerrainEngine {
         this.regions = new Noise(Hash.derive(seed, 18));
         this.macro = new Macro(plates, this::macroFields, new Lines(this::crestNoise), new Lines(this::branchNoise), new Lines(this::valleyNoise));
         this.valleys = new Valleys(Hash.derive(seed, 19), this::mountainAt);
+        this.erosion = new Erosion(Hash.derive(seed, 40), this);
         this.climate = new Climate(seed, this);
         this.hydrology = new Hydrology(seed, this);
     }
@@ -132,6 +138,7 @@ public final class TerrainEngine {
     private final Climate climate;
     private final Macro macro;
     private final Valleys valleys;
+    private final Erosion erosion;
 
     Climate climate() {
         return climate;
@@ -141,7 +148,11 @@ public final class TerrainEngine {
     public int biome(int x, int z, Column c) {
         climate.sample(x, z, c);
         c.country = -1;
+        // (By the height before erosion, so that it is the same however the column was sampled.)
+        double height = c.height;
+        c.height -= c.worn;
         int b = Biomes.pick(climate, c, x, z);
+        c.height = height;
         if (c.country < 0) c.country = b;
         return b;
     }
@@ -168,6 +179,8 @@ public final class TerrainEngine {
         out.damp = false;
         out.bank = 0;
         out.rush = false;
+        out.worn = 0;
+        out.scree = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
         out.beach = 0.006;
     }
@@ -180,8 +193,24 @@ public final class TerrainEngine {
 
     /** Fills {@code out} for the column at (x, z), with rivers and lakes. */
     public void sample(int x, int z, Column out) {
+        sample(x, z, out, true);
+    }
+
+    /**
+     * The same without the wear of the mountains, for single places far apart (which biome is
+     * there?): erosion is worked out for a whole tile of 256 x 256 blocks at a time.
+     */
+    public void sampleFar(int x, int z, Column out) {
+        sample(x, z, out, false);
+    }
+
+    private void sample(int x, int z, Column out, boolean wear) {
         sampleBase(x, z, out);
-        out.baseHeight = out.height + out.hills;
+        out.worn = 0;
+        // Water and frost wear down the mountains only; the plains know nothing of it.
+        double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0;
+        out.scree = false;
+        out.baseHeight = out.height + out.hills + worn;
         out.riverWidth = 0;
         out.lake = false;
         out.delta = false;
@@ -220,8 +249,12 @@ public final class TerrainEngine {
         Hydrology.Water w = out.water;
         hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
         double ground = w.ground;
-        if (out.hills > 0 && !w.lake && Double.isNaN(w.surface)) {
-            ground += out.hills * hydrology.hillRoom(x, z, out.hillSize, w, out.lakes);
+        if ((out.hills > 0 || worn != 0) && !w.lake && Double.isNaN(w.surface)) {
+            // (Like hills, it stands back from rivers and lakes.)
+            double room = hydrology.hillRoom(x, z, out.hillSize, w, out.lakes);
+            ground += (out.hills + worn) * room;
+            out.worn = worn * room;
+            if (worn != 0 && out.loose * room > 0.9) out.scree = out.loose * room > 1.5 + 0.9 * detail.sample(x / 19.0 + 4.4, z / 19.0 - 7.1) + 0.5 * detail.sample(x / 7.0, z / 7.0 + 3.3);
             ground = MathUtil.softCap(ground, 600, EngineSettings.MAX_Y - 12);
         }
         out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
