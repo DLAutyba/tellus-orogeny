@@ -28,17 +28,14 @@ final class Erosion {
     private final long seed;
     private final Noise kinds;
 
-    /** The most recently used tiles. (A tile being made is there already, so that it is made once.) */
-    private final Map<Long, Tile> tiles = new LinkedHashMap<>(KEEP * 2, 0.75f, true) {
+    /** The most recently used tiles. */
+    private final Map<Long, float[]> tiles = new LinkedHashMap<>(KEEP * 2, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, Tile> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Long, float[]> eldest) {
             return size() > KEEP;
         }
     };
-
-    private static final class Tile {
-        volatile float[] change;
-    }
+    private final Teams<float[]> teams = new Teams<>();
 
     /** For flat land. */
     private static final float[] NOTHING = new float[2 * ROW * ROW];
@@ -55,7 +52,13 @@ final class Erosion {
      */
     double at(int x, int z, TerrainEngine.Column out) {
         int tx = Math.floorDiv(x, TILE * CELL), tz = Math.floorDiv(z, TILE * CELL);
-        float[] c = tile(tx, tz);
+        long key = (long) tx << 32 | tz & 0xffffffffL;
+        if (out.wornOwner != this || out.wornKey != key) {
+            out.wornTile = tile(tx, tz, key);
+            out.wornKey = key;
+            out.wornOwner = this;
+        }
+        float[] c = out.wornTile;
         double u = (x + 0.5) / CELL - (double) tx * TILE, v = (z + 0.5) / CELL - (double) tz * TILE;
         int i = Math.min(TILE - 1, (int) u), j = Math.min(TILE - 1, (int) v), k = j * ROW + i;
         u -= i;
@@ -68,30 +71,35 @@ final class Erosion {
         return (c[k] * (1 - u) + c[k + 1] * u) * (1 - v) + (c[k + ROW] * (1 - u) + c[k + ROW + 1] * u) * v;
     }
 
-    private float[] tile(int tx, int tz) {
-        long key = (long) tx << 32 | tz & 0xffffffffL;
-        Tile t;
+    private float[] tile(int tx, int tz, long key) {
+        float[] c = kept(key);
+        return c != null ? c : teams.get(key, () -> kept(key), team -> {
+            float[] made = make(tx, tz, team);
+            synchronized (tiles) {
+                tiles.put(key, made);
+            }
+            return made;
+        });
+    }
+
+    private float[] kept(long key) {
         synchronized (tiles) {
-            t = tiles.computeIfAbsent(key, q -> new Tile());
-        }
-        float[] c = t.change;
-        if (c != null) return c;
-        synchronized (t) {
-            if (t.change == null) t.change = make(tx, tz);
-            return t.change;
+            return tiles.get(key);
         }
     }
 
     /** Change of the ground at the corners of the cells of a tile, and after that the loose rock there. */
-    private float[] make(int tx, int tz) {
+    private float[] make(int tx, int tz, Teams.Team<float[]> team) {
         int n = WIDE, ox = tx * TILE - MARGIN, oz = tz * TILE - MARGIN;
-        float[] first = ground(n, ox, oz), hard = new float[n * n];
+        float[] first = ground(n, ox, oz, team), hard = new float[n * n];
         if (!steep(first, n)) return NOTHING;
-        for (int j = 0; j < n; j++) {
-            for (int i = 0; i < n; i++) hard[j * n + i] = (float) hardness((ox + i) * CELL, (oz + j) * CELL, first[j * n + i]);
-        }
+        team.rows(n, 8, (from, to) -> {
+            for (int j = from; j < to; j++) {
+                for (int i = 0; i < n; i++) hard[j * n + i] = (float) hardness((ox + i) * CELL, (oz + j) * CELL, first[j * n + i]);
+            }
+        });
         float[] h = first.clone();
-        gullies(h, n, ox, oz);
+        gullies(h, n, ox, oz, team);
         float[] loose = rain(h, hard, n, ox, oz), before = h.clone();
         scree(h, hard, n);
         float[] out = new float[2 * ROW * ROW];
@@ -117,16 +125,18 @@ final class Erosion {
     }
 
     /** The land before erosion, worked out at every other cell (it has nothing finer) and drawn smoothly between. */
-    private float[] ground(int n, int ox, int oz) {
+    private float[] ground(int n, int ox, int oz, Teams.Team<float[]> team) {
         int m = n / 2 + 3;
         float[] few = new float[m * m], rows = new float[m * n], all = new float[n * n];
-        TerrainEngine.Column c = new TerrainEngine.Column();
-        for (int j = 0; j < m; j++) {
-            for (int i = 0; i < m; i++) {
-                engine.sampleBase((ox + 2 * (i - 1)) * CELL, (oz + 2 * (j - 1)) * CELL, c);
-                few[j * m + i] = (float) (c.height + c.hills);
+        team.rows(m, 12, (from, to) -> {
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            for (int j = from; j < to; j++) {
+                for (int i = 0; i < m; i++) {
+                    engine.sampleBase((ox + 2 * (i - 1)) * CELL, (oz + 2 * (j - 1)) * CELL, c);
+                    few[j * m + i] = (float) (c.height + c.hills);
+                }
             }
-        }
+        });
         for (int j = 0; j < m; j++) {
             for (int i = 0; i < n; i++) {
                 int k = j * m + i / 2 + 1;
@@ -156,46 +166,53 @@ final class Erosion {
      * of the bigger. (Stripes across the slope around scattered points, blended: where the slope
      * turns they fork and join.) Every massif has its own mixture of sizes.
      */
-    private void gullies(float[] h, int n, int ox, int oz) {
+    private void gullies(float[] h, int n, int ox, int oz, Teams.Team<float[]> team) {
         float[] s = new float[n * n], t = new float[n * n];
         for (int o = 0; o < SIZE.length; o++) {
             double size = SIZE[o];
             blur(h, s, t, n, (int) Math.round(size / 12));
             int a = Math.max(1, (int) Math.round(size / 16));
-            for (int j = a; j < n - a; j++) {
-                for (int i = a; i < n - a; i++) {
-                    int k = j * n + i;
-                    double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
-                    double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(0.3, 0.95, g);
-                    if (on <= 0) continue;
-                    int wx = (ox + i) * CELL, wz = (oz + j) * CELL;
-                    double own = 0.7 + 1.0 * kinds.sample(wx / 1300.0 + 31.7 * o, wz / 1300.0 - 17.9 * o) + 0.9 * kinds.sample(wx / (3.4 * size) - 9.1 * o, wz / (3.4 * size) + 4.4);
-                    if (own <= 0) continue;
-                    // (Bent, or they would stand side by side like the teeth of a comb.)
-                    double x = wx / size + 0.42 * kinds.sample(wx / (2.8 * size) + 3.1, wz / (2.8 * size) + 60.2 * o);
-                    double z = wz / size + 0.42 * kinds.sample(wx / (2.8 * size) - 44.7, wz / (2.8 * size) + 21.5 * o);
-                    double ax = -gz / g, az = gx / g, p = 0, q = 0, w = 0;
-                    int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
-                    for (int dz = -1; dz <= 1; dz++) {
-                        for (int dx = -1; dx <= 1; dx++) {
-                            long e = Hash.cell(seed + o, ix + dx, iz + dz);
-                            double px = x - ix - dx - Hash.unit(e), pz = z - iz - dz - Hash.unit(Hash.mix(e + 1)), r = px * px + pz * pz;
-                            if (r >= 1.6) continue;
-                            double f = 1 - r / 1.6;
-                            f *= f * f;
-                            double phase = 2 * Math.PI * (px * ax + pz * az);
-                            p += f * Math.cos(phase);
-                            q += f * Math.sin(phase);
-                            w += f;
-                        }
-                    }
-                    double len = Math.sqrt(p * p + q * q);
-                    if (len < 1e-6) continue;
-                    double half = Math.sqrt(0.5 * (1 + p / len)), sure = MathUtil.smoothstep(0, 0.35, len / w);
-                    t[k] = (float) (-DEEP[o] * Math.min(1.5, own) * on * sure * (half - 0.35));
-                }
-            }
+            int octave = o;
+            team.rows(n - 2 * a, 8, (from, to) -> strip(s, t, n, ox, oz, octave, a, a + from, a + to));
             for (int k = 0; k < n * n; k++) h[k] += t[k];
+        }
+    }
+
+    /** The gullies of size o in the rows from {@code from} to {@code to} - 1, drawn on the slopes of s into t. */
+    private void strip(float[] s, float[] t, int n, int ox, int oz, int o, int a, int from, int to) {
+        double size = SIZE[o];
+        for (int j = from; j < to; j++) {
+            for (int i = a; i < n - a; i++) {
+                int k = j * n + i;
+                double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
+                double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(0.3, 0.95, g);
+                if (on <= 0) continue;
+                int wx = (ox + i) * CELL, wz = (oz + j) * CELL;
+                double own = 0.7 + 1.0 * kinds.sample(wx / 1300.0 + 31.7 * o, wz / 1300.0 - 17.9 * o) + 0.9 * kinds.sample(wx / (3.4 * size) - 9.1 * o, wz / (3.4 * size) + 4.4);
+                if (own <= 0) continue;
+                // (Bent, or they would stand side by side like the teeth of a comb.)
+                double x = wx / size + 0.42 * kinds.sample(wx / (2.8 * size) + 3.1, wz / (2.8 * size) + 60.2 * o);
+                double z = wz / size + 0.42 * kinds.sample(wx / (2.8 * size) - 44.7, wz / (2.8 * size) + 21.5 * o);
+                double ax = -gz / g, az = gx / g, p = 0, q = 0, w = 0;
+                int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        long e = Hash.cell(seed + o, ix + dx, iz + dz);
+                        double px = x - ix - dx - Hash.unit(e), pz = z - iz - dz - Hash.unit(Hash.mix(e + 1)), r = px * px + pz * pz;
+                        if (r >= 1.6) continue;
+                        double f = 1 - r / 1.6;
+                        f *= f * f;
+                        double phase = 2 * Math.PI * (px * ax + pz * az);
+                        p += f * Math.cos(phase);
+                        q += f * Math.sin(phase);
+                        w += f;
+                    }
+                }
+                double len = Math.sqrt(p * p + q * q);
+                if (len < 1e-6) continue;
+                double half = Math.sqrt(0.5 * (1 + p / len)), sure = MathUtil.smoothstep(0, 0.35, len / w);
+                t[k] = (float) (-DEEP[o] * Math.min(1.5, own) * on * sure * (half - 0.35));
+            }
         }
     }
 

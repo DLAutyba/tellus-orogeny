@@ -36,6 +36,7 @@ final class Climate {
     private final Noise edge;
     private final int windI, windJ;
     private final AtomicReferenceArray<Tile> tiles = new AtomicReferenceArray<>(SLOTS * SLOTS);
+    private final Teams<Tile> teams = new Teams<>();
 
     Climate(long seed, TerrainEngine engine) {
         this.engine = engine;
@@ -86,35 +87,41 @@ final class Climate {
 
     private Tile tile(int ti, int tj) {
         int slot = (ti & (SLOTS - 1)) * SLOTS + (tj & (SLOTS - 1));
-        Tile t = tiles.get(slot);
-        if (t == null || t.ti != ti || t.tj != tj) {
-            t = build(ti, tj);
-            tiles.set(slot, t);
-        }
-        return t;
+        Tile t = kept(slot, ti, tj);
+        return t != null ? t : teams.get((long) ti << 32 | tj & 0xffffffffL, () -> kept(slot, ti, tj), team -> {
+            Tile made = build(ti, tj, team);
+            tiles.set(slot, made);
+            return made;
+        });
     }
 
-    private Tile build(int ti, int tj) {
+    private Tile kept(int slot, int ti, int tj) {
+        Tile t = tiles.get(slot);
+        return t != null && t.ti == ti && t.tj == tj ? t : null;
+    }
+
+    private Tile build(int ti, int tj, Teams.Team<Tile> team) {
         int n = TILE + 1;
         // Ground heights of the tile and of the land upwind of it.
         int i0 = ti * TILE - (windI > 0 ? FETCH : 0), j0 = tj * TILE - (windJ > 0 ? FETCH : 0);
         int ni = n + (windI != 0 ? FETCH : 0), nj = n + (windJ != 0 ? FETCH : 0);
         float[] height = new float[ni * nj], inland = new float[ni * nj];
-        TerrainEngine.Column c = new TerrainEngine.Column();
         // How high the land stands in the way of the wind: ridges count more than the valleys between.
         float[] wall = new float[ni * nj];
-        Lines.Near[] around = engine.around(i0 * (double) STEP - PART, j0 * (double) STEP - PART, Math.max(ni, nj) * (double) STEP + PART);
         // Two points per grid step, and one more on every side.
         int pi = 2 * ni + 1, pj = 2 * nj + 1;
         float[] ground = new float[pi * pj], away = new float[pi * pj];
-        for (int a = 0; a < pi; a++) {
-            for (int b = 0; b < pj; b++) {
-                if ((a + b & 1) != 0) continue; // the grid points and the middles between four of them
-                engine.rough(i0 * STEP + (a - 1) * PART, j0 * STEP + (b - 1) * PART, around, c);
-                ground[a * pj + b] = (float) Math.max(EngineSettings.SEA_LEVEL, c.height + 0.5 * c.hillSize);
-                away[a * pj + b] = (float) c.continent;
+        team.rows(pi, 16, (from, to) -> {
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            Lines.Near[] around = engine.around(i0 * (double) STEP - PART, j0 * (double) STEP - PART, Math.max(ni, nj) * (double) STEP + PART);
+            for (int a = from; a < to; a++) {
+                for (int b = a & 1; b < pj; b += 2) { // the grid points and the middles between four of them
+                    engine.rough(i0 * STEP + (a - 1) * PART, j0 * STEP + (b - 1) * PART, around, c);
+                    ground[a * pj + b] = (float) Math.max(EngineSettings.SEA_LEVEL, c.height + 0.5 * c.hillSize);
+                    away[a * pj + b] = (float) c.continent;
+                }
             }
-        }
+        });
         for (int a = 0; a < ni; a++) {
             for (int b = 0; b < nj; b++) {
                 double sum = 0, far = 0, top = 0;

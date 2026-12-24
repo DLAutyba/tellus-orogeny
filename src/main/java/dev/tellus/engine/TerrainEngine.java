@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 26;
+    public static final int ALGORITHM_VERSION = 27;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -44,6 +44,10 @@ public final class TerrainEngine {
         /** Loose rock that {@link Erosion} left here, in blocks, and whether it shows: scree and fans of rubble. */
         double loose;
         boolean scree;
+        /** The tile of {@link Erosion} used last. */
+        float[] wornTile;
+        long wornKey;
+        Erosion wornOwner;
         /** The biome, but for rivers and lakes the one of the land around them (filled in with the biome). */
         public int country;
         /** The kind of ground by a river or in a dry bed ({@link Surface#BAR} and others), or 0. */

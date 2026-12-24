@@ -30,6 +30,7 @@ final class Macro {
     private final Plates plates;
     private final Lines[] lines;
     private final AtomicReferenceArray<Tile> tiles = new AtomicReferenceArray<>(SLOTS);
+    private final Teams<Tile> teams = new Teams<>();
 
     /** lines: noises whose zero lines the source wants to know the distance to. */
     Macro(Plates plates, Source source, Lines... lines) {
@@ -76,37 +77,53 @@ final class Macro {
     private Tile tile(int i, int j) {
         // Any 32 x 16 tiles (16 x 16 with little memory) side by side have slots of their own.
         int slot = SLOTS == 512 ? (j & 15) << 5 | i & 31 : (j & 15) << 4 | i & 15;
+        Tile t = kept(slot, i, j);
+        return t != null ? t : teams.get((long) i << 32 | j & 0xffffffffL, () -> kept(slot, i, j), team -> {
+            Tile made = make(i, j, team);
+            tiles.set(slot, made);
+            return made;
+        });
+    }
+
+    private Tile kept(int slot, int i, int j) {
         Tile t = tiles.get(slot);
-        if (t != null && t.i == i && t.j == j) return t;
+        return t != null && t.i == i && t.j == j ? t : null;
+    }
+
+    private Tile make(int i, int j, Teams.Team<Tile> team) {
         float[] v = new float[SIDE * SIDE * FIELDS];
-        Plates.Sample plates = new Plates.Sample();
         // Plates change slowest of all: known at every second point, halfway between them the mean.
         double[][] coarse = new double[COARSE * COARSE][];
-        double x0 = (i * CELLS - 1) * (double) STEP, z0 = (j * CELLS - 1) * (double) STEP, size = (SIDE - 1) * (double) STEP;
-        Lines.Near[] around = around(x0, z0, size);
-        for (int a = 0; a < SIDE; a++) {
-            for (int b = 0; b < SIDE; b++) {
-                plates(i * CELLS + a - 1, j * CELLS + b - 1, i * CELLS / 2 - 1, j * CELLS / 2 - 1, coarse, plates);
-                source.fields(x0 + a * (double) STEP, z0 + b * (double) STEP, plates, around, v, (a * SIDE + b) * FIELDS);
+        int i0 = i * CELLS / 2 - 1, j0 = j * CELLS / 2 - 1;
+        team.rows(COARSE, 5, (from, to) -> {
+            Plates.Sample here = new Plates.Sample();
+            for (int k = from * COARSE; k < to * COARSE; k++) {
+                plates.sample(2.0 * (i0 + k / COARSE) * STEP, 2.0 * (j0 + k % COARSE) * STEP, here);
+                coarse[k] = here.keep();
             }
-        }
-        t = new Tile(i, j, v);
-        tiles.set(slot, t);
-        return t;
+        });
+        double x0 = (i * CELLS - 1) * (double) STEP, z0 = (j * CELLS - 1) * (double) STEP, size = (SIDE - 1) * (double) STEP;
+        team.rows(SIDE, 7, (from, to) -> {
+            Plates.Sample here = new Plates.Sample();
+            Lines.Near[] around = around(x0, z0, size);
+            for (int a = from; a < to; a++) {
+                for (int b = 0; b < SIDE; b++) {
+                    plates(i * CELLS + a - 1, j * CELLS + b - 1, i0, j0, coarse, here);
+                    source.fields(x0 + a * (double) STEP, z0 + b * (double) STEP, here, around, v, (a * SIDE + b) * FIELDS);
+                }
+            }
+        });
+        return new Tile(i, j, v);
     }
 
     /** The plates at point (i, j) of the whole lattice; coarse begins at (i0, j0), counted in double steps. */
-    private void plates(int i, int j, int i0, int j0, double[][] coarse, Plates.Sample out) {
+    private static void plates(int i, int j, int i0, int j0, double[][] coarse, Plates.Sample out) {
         int di = i & 1, dj = j & 1;
         double share = 1.0 / ((1 + di) * (1 + dj));
         double[] sum = new double[Plates.Sample.KEPT];
         for (int u = i >> 1; u <= (i >> 1) + di; u++) {
             for (int w = j >> 1; w <= (j >> 1) + dj; w++) {
                 int at = (u - i0) * COARSE + w - j0;
-                if (coarse[at] == null) {
-                    plates.sample(2.0 * u * STEP, 2.0 * w * STEP, out);
-                    coarse[at] = out.keep();
-                }
                 for (int q = 0; q < sum.length; q++) sum[q] += share * coarse[at][q];
             }
         }

@@ -317,28 +317,38 @@ final class Hydrology {
         int slot = (ti * 31 + tj) & 1023;
         Tile t = (Tile) TILES.getAcquire(fast, slot);
         if (t != null && t.ti == ti && t.tj == tj) return t;
-        long key = id(ti, tj);
-        synchronized (tiles) {
-            t = tiles.get(key);
-        }
-        if (t == null) {
-            t = buildTile(ti, tj);
-            synchronized (tiles) {
-                Tile other = tiles.get(key);
-                if (other != null) t = other;
-                else tiles.put(key, t);
-            }
-        }
+        t = kept(ti, tj);
+        if (t == null) t = making(ti, tj);
         TILES.setRelease(fast, slot, t); // release: readers also see the heights inside
         return t;
     }
 
-    private Tile buildTile(int ti, int tj) {
-        Tile t = new Tile(ti, tj);
+    private final Teams<Tile> teams = new Teams<>();
+
+    private Tile kept(int ti, int tj) {
+        synchronized (tiles) {
+            return tiles.get(id(ti, tj));
+        }
+    }
+
+    private Tile making(int ti, int tj) {
+        return teams.get(id(ti, tj), () -> kept(ti, tj), team -> {
+            Tile t = new Tile(ti, tj);
+            // In squares of 8 x 8 nodes: neighbours ask for the same valleys.
+            team.each(16, q -> survey(t, (q >> 2) * 8, (q & 3) * 8));
+            synchronized (tiles) {
+                tiles.put(id(ti, tj), t);
+            }
+            return t;
+        });
+    }
+
+    /** Places 8 x 8 nodes of a new tile and looks at the land and the climate there. */
+    private void survey(Tile t, int a0, int b0) {
         TerrainEngine.Column c = new TerrainEngine.Column();
-        for (int a = 0; a < TILE; a++) {
-            for (int b = 0; b < TILE; b++) {
-                int i = ti * TILE + a, j = tj * TILE + b;
+        for (int a = a0; a < a0 + 8; a++) {
+            for (int b = b0; b < b0 + 8; b++) {
+                int i = t.ti * TILE + a, j = t.tj * TILE + b;
                 int k = a * TILE + b;
                 settle(t, k, i, j, c);
                 double x = i * (double) G + t.dx[k], z = j * (double) G + t.dz[k];
@@ -363,7 +373,6 @@ final class Hydrology {
                 t.maxCut[k] = (float) (12 + 6 * up + 22 * c.plateau);
             }
         }
-        return t;
     }
 
     private static int idx(long n) {
@@ -3116,6 +3125,12 @@ final class Hydrology {
         /** Used by {@link #apply}: see {@link #lakeShore} and {@link #shoreLine}. */
         double smooth;
         final double[] line = new double[2];
+        /** What the steps of {@link #apply} hand on to each other. */
+        double riverDist, rag, lakeOff, wetDist, shoreRim, hEff;
+        boolean stony, crust, soaked;
+        double channel, bed, dryTop, shape1, shape2, wallMin, wallLevel, otherMin, otherLevel;
+        int shape1Of;
+        double evenOut, lie, spur, broad, open, bedWater, sideWater, rise, calm;
         /** River pieces near the column: how many, and for each its distance from the channel's edge, half width and reach. */
         int near;
         double[] nearRiver = new double[48];
@@ -3218,7 +3233,7 @@ final class Hydrology {
     /**
      * The shore of a lake at (x, z): bays, a beach, rocks, and what the ground there is made of
      * (shore, salt and damp of {@code out}; smooth is the ground without the rocks). Returns the ground.
-     * (Not part of {@link #apply}, which has to stay under 8000 bytes of bytecode: Java never
+     * (Not part of {@link #apply}: no method may pass 8000 bytes of bytecode, for Java never
      * compiles a longer method, and everything would be many times slower. MethodSizeTest checks it.)
      */
     private double lakeShore(double x, double z, int ci, int cj, Lake wet, double wetDist, double level, double rim,
@@ -3330,13 +3345,15 @@ final class Hydrology {
     /**
      * Carves river channels and valleys into {@code h} at (x, z) and fills lakes. Only lowers
      * ground, except for low banks that keep water from leaking out.
+     *
+     * <p>In steps, each a method of its own: whenever Java meets a place of a new kind (the first
+     * lake, the first fall) it throws its fast version of the method away and makes another. For
+     * one method with everything in it that took half a second each time, a dozen times over.
      */
     void apply(double x, double z, double h, double detail, List<Piece> pieces, Water out) {
-        double ground = h;
-        double surface = Double.NaN;
-        double riverW = 0;
+        out.ground = h;
+        out.surface = Double.NaN;
         out.deltaChannel = 0;
-        boolean lake = false;
         // First the nearest point of each piece (for its levee), and how far the column is from
         // the nearest channel of any river.
         double[] near = NEAR.get();
@@ -3349,6 +3366,133 @@ final class Hydrology {
             nearK = new int[pieces.size() * 2];
             NEAR_K.set(nearK);
         }
+        nearest(x, z, pieces, near, nearK, out);
+
+        // A 4x4 window anchored at the lattice cell holds every node closer than WINDOW blocks,
+        // wherever the column is, so nothing jumps when the column crosses into the next cell.
+        int ci = Math.floorDiv((int) Math.floor(x), G) - 1, cj = Math.floorDiv((int) Math.floor(z), G) - 1;
+        Lake wet = lakeAround(x, z, h, detail, ci, cj, pieces, near, out);
+        basinFloor(x, z, h, detail, ci, cj, wet, out);
+        double ground = out.ground, surface = out.surface, hEff = out.hEff, riverW = 0, shoreRim = out.shoreRim, wetDist = out.wetDist;
+        boolean lake = out.lake;
+
+        // River deltas: low islands and channels built out into the sea in front of a big mouth.
+        boolean delta = false;
+        if (!lake && h - detail < EngineSettings.SEA_LEVEL + 4) {
+            double land = deltaGround(x, z, ground, h - detail, out);
+            riverW = out.deltaChannel;
+            if (land != ground) {
+                ground = land;
+                delta = true;
+                hEff = Math.max(hEff, land + detail);
+            }
+        }
+
+        double[] levees = LEVEES.get();
+        if (levees.length < pieces.size()) {
+            levees = new double[pieces.size() * 2];
+            LEVEES.set(levees);
+        }
+        double preRiver = ground;
+        rivers(x, z, h, detail, pieces, near, nearK, levees, wet, preRiver, out);
+        double channel = out.channel, bed = out.bed, dryTop = out.dryTop, shape1 = out.shape1, shape2 = out.shape2;
+        double wallMin = out.wallMin, wallLevel = out.wallLevel, otherMin = out.otherMin, otherLevel = out.otherLevel;
+        int shape1Of = out.shape1Of, count = pieces.size();
+        riverW = Math.max(riverW, out.riverWidth);
+        boolean flood = false;
+        if (wallMin < Double.POSITIVE_INFINITY) {
+            // (The rounding of the corner must not push level ground under the water.)
+            double corner = Math.min(ground, wallMin);
+            ground = Math.max(MathUtil.smoothMin(ground, wallMin, 3), Math.min(corner, wallLevel + 0.05));
+            // Low ground beside a river, under its water: only where nothing lower is near.
+            flood = !lake && !delta && out.deltaChannel == 0 && Double.isNaN(channel) && wallMin < wallLevel
+                    && ground < wallLevel && ground > wallLevel - 1.5 && preRiver > wallLevel
+                    && (otherMin > wallLevel || otherLevel == wallLevel);
+            if (flood) surface = wallLevel + 0.5;
+            else if (ground < wallLevel && preRiver > wallLevel) ground = wallLevel + 0.05;
+            // The valley of a river that runs lower than a lake does not cut through its shore or bed.
+            if (ground < shoreRim) {
+                ground = shoreRim;
+                flood = false;
+            }
+        }
+        double bankTo = Double.NEGATIVE_INFINITY, bankOver = Double.NEGATIVE_INFINITY, bankDry = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < count; i++) {
+            if (levees[i] == Double.NEGATIVE_INFINITY) continue;
+            double cap = i == shape1Of ? shape2 : shape1;
+            // Right by its own channel a stream keeps its bank even where a lower valley cuts the
+            // land beside it: otherwise its water would spill down into that valley.
+            // (Fading out over a few blocks, so the bank slopes down instead of ending in a wall.)
+            double own = 1 - MathUtil.smoothstep(2, 9, near[i * 3] - near[i * 3 + 2]);
+            double capped = Math.min(levees[i], cap);
+            double bank = capped + (levees[i] - capped) * own;
+            // Beside a lake that lies lower the bank comes down to the shore right behind the
+            // stream, or it would end over the lake as a wall.
+            if (wet != null) {
+                double off = Math.max(0, wetDist - LAKE_REACH);
+                double shore = atMost(bank, Math.floor(wet.water) + 2 + 0.25 * off, MathUtil.smoothstep(0.25, 1, off / LAKE_BANK));
+                bank = MathUtil.lerp(MathUtil.smoothstep(1.5, 9, near[i * 3] - near[i * 3 + 2]), bank, shore);
+            }
+            bankTo = Math.max(bankTo, bank);
+            if (Math.floor(near[i * 3 + 1] + 1e-4) > wallLevel) bankOver = Math.max(bankOver, bank);
+            // (One block higher is the same stream a step further up; the bank right by it is raised with the surface.)
+            if (Math.floor(near[i * 3 + 1] + 1e-4) > dryTop + 1) bankDry = Math.max(bankDry, bank);
+        }
+        // The bank of a stream that runs higher slopes down into the marsh; it does not end there.
+        if (flood && ground < bankOver) {
+            flood = false;
+            surface = Double.NaN;
+        }
+        // A river entering a lake joins it: the lake keeps its level over the channel. (Letting
+        // the river keep a lower water there stood walls of lake water beside it.)
+        boolean basin = lake, dryBed = false;
+        if (!Double.isNaN(channel)) {
+            // The channel keeps its own shape: deeper ground is filled up to the bed, so a river
+            // on its deposits is not a deep trench. Inside a lake basin it only digs: filling
+            // there would stand a wall of the bed's height beside the lake floor.
+            if (basin) {
+                ground = Math.min(ground, bed);
+            } else if (preRiver < EngineSettings.SEA_LEVEL - 1) {
+                // Out in the sea the channel does not build up the floor, and it fades away as the
+                // water deepens: no trench or raised tongue ending abruptly off the coast.
+                double deep = MathUtil.smoothstep(1, 7, EngineSettings.SEA_LEVEL - 1 - preRiver);
+                ground = MathUtil.lerp(deep, Math.min(preRiver, bed), preRiver);
+            } else {
+                ground = bed;
+            }
+            if (!lake) surface = channel;
+        } else if (dryTop < Double.POSITIVE_INFINITY && !lake && !flood && out.deltaChannel == 0 && preRiver >= EngineSettings.SEA_LEVEL - 1) {
+            // Where the bed goes on from water at its own level it stays open, level with that
+            // water; only a stream that runs higher keeps its bank across it.
+            dryBed = bankDry <= dryTop;
+            // (It only digs: a gully never runs along a dam.)
+            ground = Math.max(Math.min(dryTop, ground), dryBed ? Math.min(bankTo, dryTop) : bankTo);
+        } else if (!lake && !flood && ground < bankTo && out.deltaChannel == 0) {
+            // (A levee never fills a delta channel: that would cut the river off from its delta.)
+            ground = bankTo;
+        }
+        // Fills, banks and levees fade out towards the sea, which is not shaped here.
+        // (Growing faster further up: a river on the floor of a deep filled basin needs all of it.)
+        double above = Math.max(0, hEff - detail - (EngineSettings.SEA_LEVEL - 1));
+        double maxRaise = above * (1.5 + 0.08 * above);
+        if (ground > hEff + maxRaise) ground = hEff + maxRaise;
+        out.ground = ground;
+        out.surface = surface;
+        out.riverWidth = riverW;
+        out.lake = lake;
+        out.delta = delta;
+        out.flood = flood;
+        out.dryBed = dryBed;
+        out.shore = out.stony && !lake && Double.isNaN(surface) && !dryBed;
+        out.salt = out.crust && !lake && Double.isNaN(surface) && !dryBed;
+        out.offshore = !lake && !Double.isNaN(channel) && preRiver < EngineSettings.SEA_LEVEL - 1;
+        out.damp = !lake && Double.isNaN(surface) && !dryBed && !out.shore && !out.salt && (out.soaked || soaked(x, z, ground, pieces, near, count));
+        out.bank = lake || !Double.isNaN(surface) || delta ? 0 : bankOf(x, z, ground, dryBed, pieces, near, nearK, count);
+        out.rush = !lake && !delta && byFall(x, z, pieces, near, nearK, count, out);
+    }
+
+    /** First step of {@link #apply}: the nearest point of every piece, into near (distance, bank there, half width) and nearK (its segment). */
+    private void nearest(double x, double z, List<Piece> pieces, double[] near, int[] nearK, Water out) {
         double riverDist = Double.MAX_VALUE, rag = 0;
         int pi = 0, near2 = 0;
         for (Piece p : pieces) {
@@ -3427,11 +3571,14 @@ final class Hydrology {
             pi++;
         }
         out.near = near2;
+        out.riverDist = riverDist;
+        out.rag = rag;
+    }
 
-        // A 4x4 window anchored at the lattice cell holds every node closer than WINDOW blocks,
-        // wherever the column is, so nothing jumps when the column crosses into the next cell.
-        int ci = Math.floorDiv((int) Math.floor(x), G) - 1, cj = Math.floorDiv((int) Math.floor(z), G) - 1;
-
+    /** Second step: the lake at the column, or by it, and its shore. Null if there is none. */
+    private Lake lakeAround(double x, double z, double h, double detail, int ci, int cj, List<Piece> pieces, double[] near, Water out) {
+        double ground = h, surface = Double.NaN;
+        boolean lake = false;
         // Lakes: the distance to the nearest wet node shapes a tent-like rim (the bed rises to the
         // level at the edge of the nodes' reach, then a bank slopes down to the land).
         Lake wet = null;
@@ -3544,7 +3691,22 @@ final class Hydrology {
                 shoreRim = wetDist < LAKE_REACH ? Math.max(rim, Math.min(ground, level)) : rim - ridge;
             }
         }
+        out.ground = ground;
+        out.surface = surface;
+        out.lake = lake;
+        out.wetDist = wetDist;
+        out.lakeOff = lakeOff;
+        out.shoreRim = shoreRim;
+        out.stony = stony;
+        out.crust = salt;
+        out.soaked = soaked;
+        return wet;
+    }
 
+    /** Third step: hollows that sediment has filled up. */
+    private void basinFloor(double x, double z, double h, double detail, int ci, int cj, Lake wet, Water out) {
+        double ground = out.ground;
+        boolean lake = out.lake, salt = out.crust;
         // The land that counts for how far from the sea a column is: a basin filled up with sediment
         // is land, however far below sea level its rock lies.
         double hEff = h;
@@ -3603,36 +3765,25 @@ final class Hydrology {
                 hEff = Math.max(hEff, fill + 0.65 * detail);
             }
         }
+        out.ground = ground;
+        out.hEff = hEff;
+        out.crust = salt;
+    }
 
-        // River deltas: low islands and channels built out into the sea in front of a big mouth.
-        boolean delta = false;
-        if (!lake && h - detail < EngineSettings.SEA_LEVEL + 4) {
-            double land = deltaGround(x, z, ground, h - detail, out);
-            riverW = out.deltaChannel;
-            if (land != ground) {
-                ground = land;
-                delta = true;
-                hEff = Math.max(hEff, land + detail);
-            }
-        }
-
+    /** The step before the last: the channels, banks and valleys of the rivers. (levees gets the bank of every piece.) */
+    private void rivers(double x, double z, double h, double detail, List<Piece> pieces, double[] near, int[] nearK, double[] levees, Lake wet, double preRiver, Water out) {
         // Rivers, segment by segment: each segment has its own channel and valley, and the ground
         // is their smooth minimum. (Taking only the nearest point would jump inside bends.)
         // Water in a channel: each piece's own (from its nearest segment). Where the channels of
         // two rivers overlap at a confluence, the bigger river's water: the tributary ends at its
         // bank in one clean line, no patchwork of two levels. (Equal rivers: the lower water.)
-        double channel = Double.NaN, channelW = 0;
+        double channel = Double.NaN, channelW = 0, riverW = 0;
+        double riverDist = out.riverDist, rag = out.rag, wetDist = out.wetDist, lakeOff = out.lakeOff;
         double bed = Double.POSITIVE_INFINITY, dryTop = Double.POSITIVE_INFINITY;
         // Per piece: its lowest shape here and its highest levee. A levee may not rise above
         // another river's shape, or a higher stream would wall off a lower one.
         double shape1 = Double.POSITIVE_INFINITY, shape2 = Double.POSITIVE_INFINITY;
         int shape1Of = -1, pieceIndex = -1;
-        double[] levees = LEVEES.get();
-        if (levees.length < pieces.size()) {
-            levees = new double[pieces.size() * 2];
-            LEVEES.set(levees);
-        }
-        double preRiver = ground;
         // The lowest valley wall of all segments. Blending the ground with each segment in turn
         // would sink the floodplain below every wall where many segments are equally near (in a
         // bend, at a confluence): a trench behind a ridge along the river.
@@ -3662,6 +3813,11 @@ final class Hydrology {
             // (Not where the land lies so low that the river floods it. By the large waves of the land alone: over a short way the side would stand up as a fold.)
             open *= MathUtil.smoothstep(-1.5, -0.2, low);
         }
+        out.evenOut = evenOut;
+        out.lie = lie;
+        out.spur = spur;
+        out.broad = broad;
+        out.open = open;
         // (Its river's level, and the lowest wall of a river at another level.)
         double wallLevel = 0, otherMin = Double.POSITIVE_INFINITY, otherLevel = 0;
         for (Piece p : pieces) {
@@ -3728,6 +3884,7 @@ final class Hydrology {
                 // (Where a brook thins out to nothing above its source there is no water: it would
                 // stand in single blocks.)
                 boolean bed1 = d < half && half >= 0.72;
+                double cross = vx * qz - vz * qx; // positive on one side of the river, negative on the other
                 if (bed1 && p.dry) {
                     // A dry bed: level ground where the water would stand, with a bar here and there.
                     double bs = Math.floor(atMost(p.surface(tg, d, true), lakeCap, lakeFree) + 1e-4) + 0.05;
@@ -3740,36 +3897,7 @@ final class Hydrology {
                     dryTop = Math.min(dryTop, bs);
                     shape = Math.min(shape, bs);
                 } else if (bed1) {
-                    // Channel: parabolic bed under a flat water surface, deeper in plunge pools.
-                    double bs = atMost(p.surface(tg, d, true, falls ? p.lip((vx * qz - vz * qx) >= 0 ? d : -d, bw) : 0), lakeCap, lakeFree);
-                    // A stream that crosses the beach before it joins its river comes down to the
-                    // sea's level by the shoreline, evenly along its lower half (no step above the sea).
-                    if (p.tribToSea > 0) bs -= p.tribToSea * MathUtil.clamp((tg - 0.5) / (p.coastTg - 0.5), 0, 1);
-                    double r = d / half;
-                    // Natural bed, not a clean trough: the deepest line wanders from bank to
-                    // bank, deep pools alternate with shallow riffles, and the floor is bumpy.
-                    double u = (vx * qz - vz * qx) >= 0 ? r : -r; // across the channel, -1..1
-                    // In a bend the current scours the outer bank (deep, steep cut bank) and drops
-                    // sand on the inner one (a shallow point bar); on straight reaches the deep
-                    // line wanders on its own.
-                    double sk = MathUtil.clamp(0.3 * bedNoise.sample(x / (5 * bw + 24), z / (5 * bw + 24)) * (1 - Math.abs(bend))
-                            + 0.6 * bend, -0.7, 0.7);
-                    double rr = u < sk ? (u - sk) / (1 + sk) : (u - sk) / (1 - sk);
-                    double riffle = 1 + 0.3 * bedNoise.sample(x / (3 * bw + 14) + 91.7, z / (3 * bw + 14) - 33.1);
-                    double grain = 0.3 * bedNoise.sample(x * 0.09 + 17.3, z * 0.09 - 5.1) * Math.min(1, bw / 6) * (1 - r * r);
-                    // A channel running out into the sea gets shallower towards its end, so it
-                    // merges into the sea floor instead of ending in a rounded pit.
-                    // (Only offshore: on land the river keeps its depth to the coast.)
-                    double offshore = MathUtil.smoothstep(-0.5, 1.5, EngineSettings.SEA_LEVEL - 1 - preRiver);
-                    double toSea = p.sea || p.coastal ? 1 - offshore * (1 - MathUtil.smoothstep(1.0, 0.55, tg)) : 1;
-                    // Across the beach the channel already shoals towards the sea floor (but keeps
-                    // some depth: it never dries before the sea).
-                    if (p.coastal) toSea *= 1 - 0.55 * MathUtil.smoothstep(30, 0, (p.coastTg - tg) * p.length);
-                    double bk = bs - (depth(bw) * riffle * (1 - rr * rr) + 0.6 - grain) * toSea;
-                    // (Always under the water's block: with a fractional level the 0.6 alone could
-                    // leave the channel's edge level with the water, a dry strip inside it.)
-                    bk = Math.min(bk, Math.min(bs - 0.6, Math.floor(bs) - 0.05)) - p.pool(tg, d);
-                    if (!falls && (bw >= 14 || (bw >= 6 && Math.abs(bend) > 0.25))) bk = bars(x, z, bk, bs, bw, bend, sk, u, p.bar == null ? 0 : MathUtil.lerp(t, p.bar[k], p.bar[k + 1]));
+                    double bk = channelBed(x, z, p, k, t, tg, d, half, bw, bend, cross, preRiver, lakeCap, lakeFree, out), bs = out.bedWater;
                     // (By a fall only the nearest part of the river makes the bed: the part below it would dig out the one above.)
                     if (falls) bk = rocks(x, z, bk, bs, p, tg, d, half, bw);
                     else bed = Math.min(bed, bk);
@@ -3782,63 +3910,12 @@ final class Hydrology {
                     }
                     riverW = Math.max(riverW, bw);
                 } else {
-                    // Valley: flat floodplain, then walls rising with the local steepness. The
-                    // wall bends up steeply before REACH, so a valley never ends at a cell edge.
-                    double damp = MathUtil.lerp(t, p.damp[k], p.damp[k + 1]);
-                    double flood = floodplain(bw, p.steep, damp);
-                    // Outside a bend the river cuts into the valley side; inside it the floodplain
-                    // widens over the old point bars.
-                    if (bend != 0) {
-                        // (By degrees around the end of a piece, where one side passes into the other.)
-                        double side = (vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
-                        flood *= side > 0 ? 1 - 0.7 * side : 1 - 0.8 * side;
-                    }
-                    flood *= broadness(broad, bw);
-                    double seep = p.seep == null ? 0 : MathUtil.lerp(t, p.seep[k], p.seep[k + 1]);
-                    double green = MathUtil.lerp(t, p.green[k], p.green[k + 1]);
-                    double hollow = falls || p.dry || open == 0 ? 0 : open * hollow(bw, green, p.steep) * (1 - seep);
-                    flood *= 1 - 0.85 * hollow;
-                    flood += SEEP * (1 + p.niche) * seep;
-                    double edge = Math.max(0, d - (p.reach - p.rim));
-                    if (falls) {
-                        bank = p.beside(tgBack, d - half, crag, evenOut);
-                    }
-                    // Where the land stands far above the river (a plateau, a mountain flank), the
-                    // valley side climbs to it within a limited distance: an escarpment, not a
-                    // ramp cut hundreds of blocks into the high ground (which would leave the
-                    // streams up there perched above it).
-                    // (Around a spring the slope stands closer: a hollow in the hillside, not a long cut.)
-                    double climb = Math.max(Math.max(p.steep, (1.2 + 1.6 * p.niche) * seep), (h - detail - bank - 1) / (VALLEY_CLIMB + 3 * bw));
-                    // The lie of the land by the water. Dry country and the outer side of a bend
-                    // have a bank of some blocks; in wet lowlands the water is level with the
-                    // grass, and low places behind the bank stand under water. Where the river
-                    // comes down in rapids it always keeps a bank.
-                    double calm = MathUtil.lerp(t, p.calm[k], p.calm[k + 1]);
-                    double water = Math.floor(bank + 1e-4);
-                    double across = (vx * qz - vz * qx) / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
-                    double rise = bankRise(green, lie, across, p.steep);
-                    // (Brooks and land that lies no higher than the water stay dry.)
-                    double under = MathUtil.smoothstep(3.5, 7, bw) * MathUtil.smoothstep(0.4, 1.6, preRiver - water)
-                            * (1 - MathUtil.smoothstep(0.35, 0.6, p.steep)) * (1 - hollow);
-                    // (Nor behind the bar of a big river: it would be a dam between two waters.)
-                    if (p.bar != null) under *= 1 - MathUtil.smoothstep(0.05, 0.3, Math.abs(MathUtil.lerp(t, p.bar[k], p.bar[k + 1])));
-                    if (p.dry) {
-                        // Gullies are shallow, with clear but sloping sides (not a crack in the ground).
-                        under = 0;
-                        rise = MathUtil.clamp(rise + 0.2, 0.75, 3);
-                    }
-                    // (A high bank slopes up from the water, steeply only where the river undercuts it.)
-                    double slope = p.dry ? 0.5 : 0.4 + 0.45 * Math.max(0, across);
-                    rise = MathUtil.clamp(rise, 0.1 - 1.05 * under, Math.min(4, 0.95 + (p.dry ? 0 : 1.3 * (1 - green) + 2.2 * Math.max(0, across - 0.28)) + slope * (d - half)));
-                    rise = MathUtil.lerp(calm, Piece.RAPIDS_BANK, Math.min(rise, 4 - 3.7 * seep));
+                    double wall = valleySide(p, k, t, tgBack, d, half, bw, bend, cross, len2, bank, crag, h, detail, preRiver, out);
+                    double water = out.sideWater;
                     if (k == nearK[pieceIndex]) {
-                        nearRise = rise;
-                        nearCalm = calm;
+                        nearRise = out.rise;
+                        nearCalm = out.calm;
                     }
-                    double foot = Math.max(0, d - half - flood + spur * p.spurs * (1 - seep));
-                    double wall = MathUtil.lerp(calm, bank, water) + rise + foot * climb + 0.03 * edge * edge;
-                    // (Lower over an undercut bank, which is steep as it is.)
-                    if (hollow > 0) wall += hollow * (1 - 0.6 * Math.max(0, across)) * rounded(foot, h - detail - water - 1.5);
                     if (wall < wallMin) {
                         if (water != wallLevel) {
                             otherMin = wallMin;
@@ -3885,96 +3962,123 @@ final class Hydrology {
                 shape2 = shape;
             }
         }
-        boolean flood = false;
-        if (wallMin < Double.POSITIVE_INFINITY) {
-            // (The rounding of the corner must not push level ground under the water.)
-            double corner = Math.min(ground, wallMin);
-            ground = Math.max(MathUtil.smoothMin(ground, wallMin, 3), Math.min(corner, wallLevel + 0.05));
-            // Low ground beside a river, under its water: only where nothing lower is near.
-            flood = !lake && !delta && out.deltaChannel == 0 && Double.isNaN(channel) && wallMin < wallLevel
-                    && ground < wallLevel && ground > wallLevel - 1.5 && preRiver > wallLevel
-                    && (otherMin > wallLevel || otherLevel == wallLevel);
-            if (flood) surface = wallLevel + 0.5;
-            else if (ground < wallLevel && preRiver > wallLevel) ground = wallLevel + 0.05;
-            // The valley of a river that runs lower than a lake does not cut through its shore or bed.
-            if (ground < shoreRim) {
-                ground = shoreRim;
-                flood = false;
-            }
-        }
-        double bankTo = Double.NEGATIVE_INFINITY, bankOver = Double.NEGATIVE_INFINITY, bankDry = Double.NEGATIVE_INFINITY;
-        for (int i = 0; i <= pieceIndex; i++) {
-            if (levees[i] == Double.NEGATIVE_INFINITY) continue;
-            double cap = i == shape1Of ? shape2 : shape1;
-            // Right by its own channel a stream keeps its bank even where a lower valley cuts the
-            // land beside it: otherwise its water would spill down into that valley.
-            // (Fading out over a few blocks, so the bank slopes down instead of ending in a wall.)
-            double own = 1 - MathUtil.smoothstep(2, 9, near[i * 3] - near[i * 3 + 2]);
-            double capped = Math.min(levees[i], cap);
-            double bank = capped + (levees[i] - capped) * own;
-            // Beside a lake that lies lower the bank comes down to the shore right behind the
-            // stream, or it would end over the lake as a wall.
-            if (wet != null) {
-                double off = Math.max(0, wetDist - LAKE_REACH);
-                double shore = atMost(bank, Math.floor(wet.water) + 2 + 0.25 * off, MathUtil.smoothstep(0.25, 1, off / LAKE_BANK));
-                bank = MathUtil.lerp(MathUtil.smoothstep(1.5, 9, near[i * 3] - near[i * 3 + 2]), bank, shore);
-            }
-            bankTo = Math.max(bankTo, bank);
-            if (Math.floor(near[i * 3 + 1] + 1e-4) > wallLevel) bankOver = Math.max(bankOver, bank);
-            // (One block higher is the same stream a step further up; the bank right by it is raised with the surface.)
-            if (Math.floor(near[i * 3 + 1] + 1e-4) > dryTop + 1) bankDry = Math.max(bankDry, bank);
-        }
-        // The bank of a stream that runs higher slopes down into the marsh; it does not end there.
-        if (flood && ground < bankOver) {
-            flood = false;
-            surface = Double.NaN;
-        }
-        // A river entering a lake joins it: the lake keeps its level over the channel. (Letting
-        // the river keep a lower water there stood walls of lake water beside it.)
-        boolean basin = lake, dryBed = false;
-        if (!Double.isNaN(channel)) {
-            // The channel keeps its own shape: deeper ground is filled up to the bed, so a river
-            // on its deposits is not a deep trench. Inside a lake basin it only digs: filling
-            // there would stand a wall of the bed's height beside the lake floor.
-            if (basin) {
-                ground = Math.min(ground, bed);
-            } else if (preRiver < EngineSettings.SEA_LEVEL - 1) {
-                // Out in the sea the channel does not build up the floor, and it fades away as the
-                // water deepens: no trench or raised tongue ending abruptly off the coast.
-                double deep = MathUtil.smoothstep(1, 7, EngineSettings.SEA_LEVEL - 1 - preRiver);
-                ground = MathUtil.lerp(deep, Math.min(preRiver, bed), preRiver);
-            } else {
-                ground = bed;
-            }
-            if (!lake) surface = channel;
-        } else if (dryTop < Double.POSITIVE_INFINITY && !lake && !flood && out.deltaChannel == 0 && preRiver >= EngineSettings.SEA_LEVEL - 1) {
-            // Where the bed goes on from water at its own level it stays open, level with that
-            // water; only a stream that runs higher keeps its bank across it.
-            dryBed = bankDry <= dryTop;
-            // (It only digs: a gully never runs along a dam.)
-            ground = Math.max(Math.min(dryTop, ground), dryBed ? Math.min(bankTo, dryTop) : bankTo);
-        } else if (!lake && !flood && ground < bankTo && out.deltaChannel == 0) {
-            // (A levee never fills a delta channel: that would cut the river off from its delta.)
-            ground = bankTo;
-        }
-        // Fills, banks and levees fade out towards the sea, which is not shaped here.
-        // (Growing faster further up: a river on the floor of a deep filled basin needs all of it.)
-        double above = Math.max(0, hEff - detail - (EngineSettings.SEA_LEVEL - 1));
-        double maxRaise = above * (1.5 + 0.08 * above);
-        if (ground > hEff + maxRaise) ground = hEff + maxRaise;
-        out.ground = ground;
-        out.surface = surface;
+        out.channel = channel;
         out.riverWidth = riverW;
-        out.lake = lake;
-        out.delta = delta;
-        out.flood = flood;
-        out.dryBed = dryBed;
-        out.shore = stony && !lake && Double.isNaN(surface) && !dryBed;
-        out.salt = salt && !lake && Double.isNaN(surface) && !dryBed;
-        out.offshore = !lake && !Double.isNaN(channel) && preRiver < EngineSettings.SEA_LEVEL - 1;
-        out.damp = !lake && Double.isNaN(surface) && !dryBed && !out.shore && !out.salt && (soaked || soaked(x, z, ground, pieces, near, pieceIndex + 1));
-        out.bank = lake || !Double.isNaN(surface) || delta ? 0 : bankOf(x, z, ground, dryBed, pieces, near, nearK, pieceIndex + 1);
-        out.rush = !lake && !delta && byFall(x, z, pieces, near, nearK, pieceIndex + 1, out);
+        out.bed = bed;
+        out.dryTop = dryTop;
+        out.shape1 = shape1;
+        out.shape2 = shape2;
+        out.shape1Of = shape1Of;
+        out.wallMin = wallMin;
+        out.wallLevel = wallLevel;
+        out.otherMin = otherMin;
+        out.otherLevel = otherLevel;
+    }
+
+    /** The bed of piece p under a column in its channel, by segment k. The water over it goes into bedWater of {@code out}. */
+    private double channelBed(double x, double z, Piece p, int k, double t, double tg, double d, double half, double bw, double bend, double cross,
+                              double preRiver, double lakeCap, double lakeFree, Water out) {
+        boolean falls = p.falls();
+        // Channel: parabolic bed under a flat water surface, deeper in plunge pools.
+        double bs = atMost(p.surface(tg, d, true, falls ? p.lip(cross >= 0 ? d : -d, bw) : 0), lakeCap, lakeFree);
+        // A stream that crosses the beach before it joins its river comes down to the
+        // sea's level by the shoreline, evenly along its lower half (no step above the sea).
+        if (p.tribToSea > 0) bs -= p.tribToSea * MathUtil.clamp((tg - 0.5) / (p.coastTg - 0.5), 0, 1);
+        double r = d / half;
+        // Natural bed, not a clean trough: the deepest line wanders from bank to
+        // bank, deep pools alternate with shallow riffles, and the floor is bumpy.
+        double u = cross >= 0 ? r : -r; // across the channel, -1..1
+        // In a bend the current scours the outer bank (deep, steep cut bank) and drops
+        // sand on the inner one (a shallow point bar); on straight reaches the deep
+        // line wanders on its own.
+        double sk = MathUtil.clamp(0.3 * bedNoise.sample(x / (5 * bw + 24), z / (5 * bw + 24)) * (1 - Math.abs(bend))
+                + 0.6 * bend, -0.7, 0.7);
+        double rr = u < sk ? (u - sk) / (1 + sk) : (u - sk) / (1 - sk);
+        double riffle = 1 + 0.3 * bedNoise.sample(x / (3 * bw + 14) + 91.7, z / (3 * bw + 14) - 33.1);
+        double grain = 0.3 * bedNoise.sample(x * 0.09 + 17.3, z * 0.09 - 5.1) * Math.min(1, bw / 6) * (1 - r * r);
+        // A channel running out into the sea gets shallower towards its end, so it
+        // merges into the sea floor instead of ending in a rounded pit.
+        // (Only offshore: on land the river keeps its depth to the coast.)
+        double offshore = MathUtil.smoothstep(-0.5, 1.5, EngineSettings.SEA_LEVEL - 1 - preRiver);
+        double toSea = p.sea || p.coastal ? 1 - offshore * (1 - MathUtil.smoothstep(1.0, 0.55, tg)) : 1;
+        // Across the beach the channel already shoals towards the sea floor (but keeps
+        // some depth: it never dries before the sea).
+        if (p.coastal) toSea *= 1 - 0.55 * MathUtil.smoothstep(30, 0, (p.coastTg - tg) * p.length);
+        double bk = bs - (depth(bw) * riffle * (1 - rr * rr) + 0.6 - grain) * toSea;
+        // (Always under the water's block: with a fractional level the 0.6 alone could
+        // leave the channel's edge level with the water, a dry strip inside it.)
+        bk = Math.min(bk, Math.min(bs - 0.6, Math.floor(bs) - 0.05)) - p.pool(tg, d);
+        if (!falls && (bw >= 14 || (bw >= 6 && Math.abs(bend) > 0.25))) bk = bars(x, z, bk, bs, bw, bend, sk, u, p.bar == null ? 0 : MathUtil.lerp(t, p.bar[k], p.bar[k + 1]));
+        out.bedWater = bs;
+        return bk;
+    }
+
+    /**
+     * How high the side of the valley of piece p stands at a column beside its segment k. Into
+     * {@code out} go the level of the water there (sideWater), how much higher the bank is (rise)
+     * and whether the river keeps its level (calm).
+     */
+    private double valleySide(Piece p, int k, double t, double tgBack, double d, double half, double bw, double bend, double cross, double len2,
+                              double bank, double crag, double h, double detail, double preRiver, Water out) {
+        boolean falls = p.falls();
+        double lie = out.lie, spur = out.spur, broad = out.broad, open = out.open, evenOut = out.evenOut;
+        // Valley: flat floodplain, then walls rising with the local steepness. The
+        // wall bends up steeply before REACH, so a valley never ends at a cell edge.
+        double damp = MathUtil.lerp(t, p.damp[k], p.damp[k + 1]);
+        double flood = floodplain(bw, p.steep, damp);
+        // Outside a bend the river cuts into the valley side; inside it the floodplain
+        // widens over the old point bars.
+        if (bend != 0) {
+            // (By degrees around the end of a piece, where one side passes into the other.)
+            double side = cross / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
+            flood *= side > 0 ? 1 - 0.7 * side : 1 - 0.8 * side;
+        }
+        flood *= broadness(broad, bw);
+        double seep = p.seep == null ? 0 : MathUtil.lerp(t, p.seep[k], p.seep[k + 1]);
+        double green = MathUtil.lerp(t, p.green[k], p.green[k + 1]);
+        double hollow = falls || p.dry || open == 0 ? 0 : open * hollow(bw, green, p.steep) * (1 - seep);
+        flood *= 1 - 0.85 * hollow;
+        flood += SEEP * (1 + p.niche) * seep;
+        double edge = Math.max(0, d - (p.reach - p.rim));
+        if (falls) {
+            bank = p.beside(tgBack, d - half, crag, evenOut);
+        }
+        // Where the land stands far above the river (a plateau, a mountain flank), the
+        // valley side climbs to it within a limited distance: an escarpment, not a
+        // ramp cut hundreds of blocks into the high ground (which would leave the
+        // streams up there perched above it).
+        // (Around a spring the slope stands closer: a hollow in the hillside, not a long cut.)
+        double climb = Math.max(Math.max(p.steep, (1.2 + 1.6 * p.niche) * seep), (h - detail - bank - 1) / (VALLEY_CLIMB + 3 * bw));
+        // The lie of the land by the water. Dry country and the outer side of a bend
+        // have a bank of some blocks; in wet lowlands the water is level with the
+        // grass, and low places behind the bank stand under water. Where the river
+        // comes down in rapids it always keeps a bank.
+        double calm = MathUtil.lerp(t, p.calm[k], p.calm[k + 1]);
+        double water = Math.floor(bank + 1e-4);
+        double across = cross / Math.max(1e-9, Math.sqrt(len2) * d) * bend;
+        double rise = bankRise(green, lie, across, p.steep);
+        // (Brooks and land that lies no higher than the water stay dry.)
+        double under = MathUtil.smoothstep(3.5, 7, bw) * MathUtil.smoothstep(0.4, 1.6, preRiver - water)
+                * (1 - MathUtil.smoothstep(0.35, 0.6, p.steep)) * (1 - hollow);
+        // (Nor behind the bar of a big river: it would be a dam between two waters.)
+        if (p.bar != null) under *= 1 - MathUtil.smoothstep(0.05, 0.3, Math.abs(MathUtil.lerp(t, p.bar[k], p.bar[k + 1])));
+        if (p.dry) {
+            // Gullies are shallow, with clear but sloping sides (not a crack in the ground).
+            under = 0;
+            rise = MathUtil.clamp(rise + 0.2, 0.75, 3);
+        }
+        // (A high bank slopes up from the water, steeply only where the river undercuts it.)
+        double slope = p.dry ? 0.5 : 0.4 + 0.45 * Math.max(0, across);
+        rise = MathUtil.clamp(rise, 0.1 - 1.05 * under, Math.min(4, 0.95 + (p.dry ? 0 : 1.3 * (1 - green) + 2.2 * Math.max(0, across - 0.28)) + slope * (d - half)));
+        rise = MathUtil.lerp(calm, Piece.RAPIDS_BANK, Math.min(rise, 4 - 3.7 * seep));
+        double foot = Math.max(0, d - half - flood + spur * p.spurs * (1 - seep));
+        double wall = MathUtil.lerp(calm, bank, water) + rise + foot * climb + 0.03 * edge * edge;
+        // (Lower over an undercut bank, which is steep as it is.)
+        if (hollow > 0) wall += hollow * (1 - 0.6 * Math.max(0, across)) * rounded(foot, h - detail - water - 1.5);
+        out.sideWater = water;
+        out.rise = rise;
+        out.calm = calm;
+        return wall;
     }
 
     /**
@@ -4593,7 +4697,7 @@ final class Hydrology {
     /**
      * The lowest valley wall any segment of block b of piece p could give the column at x, z
      * (land level {@code land}), or minus infinity where the block may reach the channel.
-     * Mirrors the valley wall in {@link #apply} with each term at its most favourable.
+     * Mirrors the valley wall in {@link #valleySide} with each term at its most favourable.
      */
     private static double wallBound(Piece p, int b, double x, double z, double land, double spur, double broad) {
         double ex = Math.max(0, Math.max(p.bx0[b] - x, x - p.bx1[b])), ez = Math.max(0, Math.max(p.bz0[b] - z, z - p.bz1[b]));
