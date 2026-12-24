@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 28;
+    public static final int ALGORITHM_VERSION = 29;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -83,6 +83,18 @@ public final class TerrainEngine {
         final Plates.Sample plates = new Plates.Sample();
         final Macro.Sample macro = new Macro.Sample();
         final Valleys.State valleys = new Valleys.State(macro);
+        /** See {@link TerrainEngine#summit}. */
+        double crest, top;
+        /** What a volcano adds here. */
+        final Volcanoes.State volcano = new Volcanoes.State();
+        /** Bare young rock of a volcano. */
+        public boolean ash;
+        /** Lava in a crater, level with the ground around it. */
+        public boolean lava;
+        /** The ground in the middle of the crater asked for last. */
+        private Volcanoes.Volcano crater;
+        private double craterFloor;
+        private Column inner;
         // River pieces near the last sampled 64-block cell; columns are sampled in runs.
         final Hydrology.Water water = new Hydrology.Water();
         Hydrology riverOwner;
@@ -136,6 +148,7 @@ public final class TerrainEngine {
         this.regions = new Noise(Hash.derive(seed, 18));
         this.macro = new Macro(plates, this::macroFields, new Lines(this::crestNoise), new Lines(this::branchNoise), new Lines(this::valleyNoise));
         this.valleys = new Valleys(Hash.derive(seed, 19), this::mountainAt);
+        this.volcanoes = new Volcanoes(Hash.derive(seed, 41), plates, this::underVolcano);
         this.erosion = new Erosion(Hash.derive(seed, 40), this);
         this.climate = new Climate(seed, this);
         this.hydrology = new Hydrology(seed, this);
@@ -144,6 +157,7 @@ public final class TerrainEngine {
     private final Climate climate;
     private final Macro macro;
     private final Valleys valleys;
+    private final Volcanoes volcanoes;
     private final Erosion erosion;
 
     Climate climate() {
@@ -247,7 +261,7 @@ public final class TerrainEngine {
         out.lakeAir = 0;
         // Water and frost wear down the mountains only; the plains know nothing of it.
         double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0;
-        out.scree = false;
+        out.scree = out.ash = out.lava = false;
         out.baseHeight = out.height + out.hills + worn;
         out.riverWidth = 0;
         out.lake = false;
@@ -294,8 +308,9 @@ public final class TerrainEngine {
             ground += (out.hills + worn) * room;
             out.worn = worn * room;
             if (worn != 0 && out.loose * room > 0.9) out.scree = out.loose * room > 1.5 + 0.9 * detail.sample(x / 19.0 + 4.4, z / 19.0 - 7.1) + 0.5 * detail.sample(x / 7.0, z / 7.0 + 3.3);
-            ground = MathUtil.softCap(ground, 600, EngineSettings.MAX_Y - 12);
+            ground = MathUtil.softCap(ground, 640, EngineSettings.MAX_Y - 12);
         }
+        if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
         out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
         out.riverWidth = w.riverWidth;
         out.lake = w.lake;
@@ -457,16 +472,21 @@ public final class TerrainEngine {
         double tableland = MathUtil.smoothstep(0.2, 0.72, ps.beltCore) * land * (1 - 0.8 * valley);
         double up = MathUtil.smoothstep(0, 1, ps.uplift);
         double mountain = 0, crest = 0;
-        double[] range = new double[2];
+        double[] range = new double[3];
         if (up > 0) {
             // Titans: rare giant ranges inside the strongest continent collisions.
             double titan = ps.titanZone <= 0 ? 0 : ps.titanZone * MathUtil.smoothstep(0.35, 0.75, mountains.fbm(x, z, 1.0 / 6000, 2));
             double open = openness(lines[2].distance(x, z));
-            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), range);
-            mountain = up * (0.1 + 1.25 * range[0]) * (0.35 + 0.65 * land) * open
+            double most = up * (0.35 + 0.65 * land) * open
                     // The outer ranges stand higher than the high plain between them.
                     * (1 + 0.35 * MathUtil.smoothstep(0.02, 0.25, ps.beltCore) * (1 - tableland))
                     * (s.mountainHeight() + s.titanHeight() * titan);
+            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), most, range);
+            // A range too high for the world is made smaller as a whole: cut off at the top it
+            // would end in a table.
+            double peak = most * (0.1 + 1.25 * range[2]);
+            if (peak > 430) most *= MathUtil.softCap(peak, 430, 520) / peak;
+            mountain = most * (0.1 + 1.25 * range[0]);
             crest = mountain * range[1] * open;
         }
 
@@ -493,6 +513,9 @@ public final class TerrainEngine {
             }
         }
         out[at + Macro.CREST] = (float) (mountain > 0 ? crest / mountain : 0);
+        // Where glaciers lay when the world was colder: on cold land everywhere, in the hot zones on
+        // the highest ranges only.
+        out[at + Macro.ICE] = mountain <= 0 ? 0 : (float) MathUtil.smoothstep(10, 3, climate.seaLevelTemperature(x, z) - Climate.LAPSE * (mountain + 10));
 
         out[at + Macro.CONTINENT] = (float) c;
         out[at + Macro.UPLIFT] = (float) ps.uplift;
@@ -552,13 +575,17 @@ public final class TerrainEngine {
     /**
      * Young ranges, 0..1. The main crests are long winding lines from which side ranges branch
      * off; along them summits and passes follow each other. The sides run out into a long gentle foot; the valleys
-     * and spurs on them come later, see {@link Valleys}. Gives the height and how close the nearest
-     * crest is (1 on it).
+     * and spurs on them come later, see {@link Valleys}. Gives the height, how close the nearest
+     * crest is (1 on it), and how high the summits are around here.
      */
-    private void ranges(double x, double z, double mx, double mz, double away, double aside, double[] out) {
-        // Ranges are broad here and narrow there, and one side is steeper than the other.
+    private void ranges(double x, double z, double mx, double mz, double away, double aside, double height, double[] out) {
+        // Ranges are broad here and narrow there, and one side is steeper than the other. One in
+        // four is a block of crust tilted along a fault (Sierra Nevada, Tetons): a wall on this
+        // side, a long slope on that.
         double n = mountains.fbm(mx, mz, 1.0 / 3500, 2), side = n / Math.sqrt(n * n + 0.02);
-        double d = away / (1330 + 500 * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + 330 * side);
+        // (The highest would be a wall of six hundred blocks: they lean less.)
+        double block = MathUtil.smoothstep(0.1, 0.26, mountains.fbm(x + 71_000, z + 23_000, 1.0 / 9000, 2)) * (1 - 0.6 * MathUtil.smoothstep(240, 480, height));
+        double d = away / (1330 + (500 - 300 * block) * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + (330 + 500 * block) * side);
         double crest = Math.exp(-2.3 * (Math.sqrt(d * d + 0.0009) - 0.03));
         // Side ranges leave the main one and sink with the distance from it, as in the Caucasus.
         double branch = (0.3 + 0.62 * crest) * Math.exp(-2.3 * (Math.sqrt(aside * aside + 1600) - 40) / 800);
@@ -567,6 +594,7 @@ public final class TerrainEngine {
         double summits = 0.76 + 0.3 * mountains.fbm(x + 31_000, z - 12_000, 1.0 / 2300, 2) + 0.18 * mountains.fbm(x + 7000, z - 3000, 1.0 / 640, 2);
         out[0] = summits * crest;
         out[1] = crest;
+        out[2] = summits;
     }
 
     private static double steepness(double[] v, double land, double noRift) {
@@ -581,7 +609,88 @@ public final class TerrainEngine {
         double land = MathUtil.smoothstep(-0.04, 0.2, v[Macro.CONTINENT]);
         st.steep = steepness(v, land, 1 - MathUtil.smoothstep(0, 0.5, v[Macro.RIFT] * land));
         st.crest = v[Macro.CREST];
+        st.ice = v[Macro.ICE];
         st.height = v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]);
+        volcanoes.at(x, z, false, st.volcano);
+        if (st.volcano.part > 0) {
+            double part = st.volcano.part;
+            st.height += st.volcano.lift - UNDER * part * st.height;
+            st.steep = MathUtil.lerp(part, st.steep, coneSteep(st.volcano));
+            st.crest = MathUtil.lerp(part, st.crest, st.volcano.up);
+            st.ice *= 1 - part;
+        }
+    }
+
+    /** This share of the range under a volcano is gone: the cone stands on it, not on top of its peaks. */
+    static final double UNDER = 0.45;
+
+    /** How high the range is on which a volcano grows. */
+    private double underVolcano(double x, double z) {
+        Column c = new Column();
+        macro.single(x, z, c.plates, c.macro);
+        return 0.9 * c.macro.v[Macro.MOUNTAIN];
+    }
+
+    /** The top of a young volcano: bare rock, the lava runs down from it in tongues. In some craters it stands, level. */
+    private double crater(int x, int z, double ground, Column out) {
+        Volcanoes.State st = out.volcano;
+        Volcanoes.Volcano v = st.volcano;
+        double dx = x - v.x(), dz = z - v.z(), d = Math.sqrt(dx * dx + dz * dz) + 1;
+        double tongues = detail.sample(2.7 * dx / d + 31.7 * v.i(), 2.7 * dz / d + d / 900 - 17.3 * v.j()) + 0.45 * detail.sample(x / 37.0 + 2.2, z / 37.0);
+        out.ash = st.up + 0.24 * tongues > 0.4 + 0.5 * v.age();
+        if (!v.lava() || st.inside >= 1) return ground;
+        if (out.crater != v) {
+            if (out.inner == null) out.inner = new Column();
+            sampleBase((int) Math.floor(v.x()), (int) Math.floor(v.z()), out.inner);
+            out.craterFloor = Math.floor(out.inner.height) + 0.5;
+            out.crater = v;
+        }
+        out.lava = st.inside < 0.45;
+        out.ash = !out.lava;
+        return out.lava ? out.craterFloor : Math.max(ground, out.craterFloor + 1.2 + 5 * (st.inside - 0.45));
+    }
+
+    /** How deep water has cut into the side of a volcano, as steepness for {@link Valleys}: old ones are all ribs and gullies. */
+    private static double coneSteep(Volcanoes.State st) {
+        return st.volcano == null ? 0 : (0.13 + 0.42 * st.volcano.age()) * MathUtil.smoothstep(0.03, 0.3, st.up);
+    }
+
+    /**
+     * The very crest of a range. Between the points of {@link Macro} it is round like a roll; young
+     * high mountains end in a sharp edge, with peaks and gaps along it. How sharp differs from
+     * massif to massif. Sets how close the crest is (1 on it) and what stands on it, as a share of
+     * the height of the range.
+     */
+    private void summit(int x, int z, Column out) {
+        double[] v = out.macro.v;
+        double crest = v[Macro.CREST], top = crest * crest;
+        top *= top;
+        top *= 0.3 * top;
+        double sharp = MathUtil.smoothstep(0.42, 0.7, crest) * MathUtil.smoothstep(70, 190, v[Macro.MOUNTAIN]) * (1 - MathUtil.smoothstep(0.1, 0.5, v[Macro.OLD]))
+                * (1 - v[Macro.TABLELAND]);
+        if (sharp > 0) {
+            double px = x + 17 * warp.sample(x / 97.0 + 4.1, z / 97.0) + 6 * warp.sample(x / 34.0, z / 34.0 + 8.3);
+            double pz = z + 17 * warp.sample(x / 97.0 - 9.6, z / 97.0 + 2.2) + 6 * warp.sample(x / 34.0 + 5.7, z / 34.0);
+            double wide = Math.max(78, 0.34 * v[Macro.MOUNTAIN]);
+            double main = Math.exp(-macro.distance(0, px, pz, out.macro) / wide);
+            double side = crest * crest * Math.exp(-macro.distance(1, px, pz, out.macro) / (0.72 * wide));
+            // Valleys end short of the edge, so that it is not cut to pieces. (Where the range
+            // comes down to a great valley they may: a wall as thin as a needle would be left.)
+            crest += (1 - crest) * sharp * MathUtil.smoothstep(0.62, 0.86, crest) * Math.max(main, 0.5 * side);
+            sharp *= MathUtil.lerp(v[Macro.ICE], 0.55, 1) * (0.75 + 0.25 * MathUtil.smoothstep(-0.3, 0.2, mountains.fbm(x - 12_000, z + 44_000, 1.0 / 2600, 2)));
+            double peak = 0.4 + 0.95 * MathUtil.smoothstep(-0.32, 0.42, mountains.fbm(x + 2900, z - 7300, 1.0 / 330, 2));
+            top = MathUtil.lerp(sharp, top, Math.max(0.28 * peak * main, 0.18 * (1.5 - 0.5 * peak) * side));
+        }
+        // (The highest ranges end not far below the top of the world: a peak cut off there would be a table.)
+        double room = (640 - 130) / v[Macro.MOUNTAIN] - body(v[Macro.MOUNTAIN]);
+        if (room < 0.4) top *= Math.max(0.25, room / 0.4);
+        out.crest = crest;
+        out.top = top;
+    }
+
+    /** How much of the height of a range is its broad body; the rest stands on the crest. Of the highest it is less, or no room would be left for peaks. */
+    private static double body(double mountain) {
+        return 0.9 - 0.12 * MathUtil.smoothstep(250, 480, mountain);
     }
 
     /** How much of the land {@link #shape} works out. */
@@ -610,14 +719,23 @@ public final class TerrainEngine {
         // The rivers see the big valleys and find their way through them. The smaller ones and the
         // spurs between them stand back from the water like hills, see below.
         double steep = steepness(v, land, noRift), cut = 0;
-        if (steep > Valleys.LEAST && (how == FULL || how == BARE)) {
-            for (int q = 0; q < Valleys.BIG; q++) cut += valleys.cut(q, x, z, steep, v[Macro.CREST], out.valleys);
+        boolean carved = steep > Valleys.LEAST && (how == FULL || how == BARE);
+        if (carved) {
+            summit(x, z, out);
+            cut = valleys.cut(0, Valleys.BIG, x, z, steep, out.crest, v[Macro.ICE], out.valleys);
+        }
+
+        volcanoes.at(x, z, how == FULL, out.volcano);
+        double fire = out.volcano.part;
+        if (fire > 0) {
+            mountain *= 1 - UNDER * fire;
+            cut *= 1 - fire;
         }
 
         // The very crest is narrow; further down the sides flatten out more and more.
         double narrow = v[Macro.CREST] * v[Macro.CREST];
         narrow *= narrow;
-        double h = base + mountain * (0.9 + 0.3 * narrow * narrow) + swell + riftH;
+        double h = base + mountain * (body(mountain) + (1 - fire) * (carved ? out.top : 0.3 * narrow * narrow)) + swell + riftH + out.volcano.lift;
         if (tableland > 0) {
             double top = base + 0.36 * s.mountainHeight() + 14 * v[Macro.SWELL];
             h = MathUtil.lerp(tableland, h, top + 0.12 * mountain);
@@ -659,7 +777,7 @@ public final class TerrainEngine {
         h += fine;
         out.detail = fine;
 
-        h = MathUtil.softCap(h, 560, EngineSettings.MAX_Y - 12);
+        h = MathUtil.softCap(h, 620, EngineSettings.MAX_Y - 12);
         h = Math.max(h, EngineSettings.MIN_Y + 8);
         if (how == BARE) {
             out.height = h;
@@ -670,7 +788,7 @@ public final class TerrainEngine {
         // hills; at the feet of the mountains they are foothills, on their sides the spurs stand.
         double foot = MathUtil.smoothstep(0.03, 0.4, uplift);
         double size = s.hillHeight() / 60 * Math.max(MathUtil.curve(v[Macro.ROUGH], HILL_X, HILL_Y), Math.max(66 * foot, 56 * old));
-        size *= (1 - 0.7 * valley) * (1 - 0.6 * tableland) * (1 - 0.9 * MathUtil.smoothstep(0.08, 0.3, steep));
+        size *= (1 - 0.7 * valley) * (1 - 0.6 * tableland) * (1 - 0.9 * MathUtil.smoothstep(0.08, 0.3, steep)) * (1 - fire);
         // On some coasts the hills come right down to the sea and end in slopes and cliffs, on
         // others the land rises slowly.
         size *= MathUtil.smoothstep(0.004, MathUtil.lerp(steepCoast, 0.24, 0.06), c) * (1 - 0.7 * plateau);
@@ -689,9 +807,25 @@ public final class TerrainEngine {
             out.hills = 0;
         }
         // Smaller spurs and gullies on the sides of the mountains, running straight down them.
+        if (fire > 0) {
+            steep = MathUtil.lerp(fire, steep, coneSteep(out.volcano));
+            out.crest = MathUtil.lerp(fire, carved ? out.crest : v[Macro.CREST], out.volcano.up);
+            rugged = Math.max(rugged, 0.7 * fire * MathUtil.smoothstep(0.02, 0.2, out.volcano.up));
+            // An island of fire far out at sea has shores like any other.
+            if (c < 0.1) c = MathUtil.lerp(MathUtil.smoothstep(0, 0.3, fire), c, Math.max(c, MathUtil.clamp((h - EngineSettings.SEA_LEVEL) / 400, -0.15, 0.1)));
+        }
         if (steep > Valleys.LEAST && how == FULL) {
-            double crest = v[Macro.CREST];
-            for (int q = Valleys.BIG; q < Valleys.SIZES; q++) out.hills += Valleys.depth(q, steep) * (Valleys.MOST - Valleys.OUT) - valleys.cut(q, x, z, steep, crest, out.valleys);
+            // (None on the floors of glacier valleys, which are flat.)
+            double most = 0, open = carved ? 1 - out.valleys.floor * (1 - fire) : 1;
+            for (int q = Valleys.BIG; q < Valleys.SIZES; q++) most += Valleys.depth(q, steep) * (Valleys.MOST - Valleys.OUT);
+            out.hills += open * (most - valleys.cut(Valleys.BIG, Valleys.SIZES, x, z, steep, out.crest, v[Macro.ICE], out.valleys));
+        }
+        // (No spurs inside a crater: the lava stood at the bottom of a well.)
+        if (fire > 0 && out.volcano.volcano != null) out.hills *= MathUtil.smoothstep(0.75, 1.35, out.volcano.inside);
+        // Where the glacier of a valley ended it left a bow of rubble across the floor.
+        if (how == FULL && carved && out.valleys.deep > 0.4 && fire == 0) {
+            double end = (v[Macro.ICE] + 0.09 * out.valleys.deep - 0.4 + 0.03 * detail.sample(x / 83.0 + 6.6, z / 83.0)) / 0.05;
+            if (Math.abs(end) < 1) out.hills += (6 + 4 * detail.sample(x / 41.0, z / 41.0 - 3.5)) * MathUtil.bump(end) * MathUtil.smoothstep(0.4, 0.7, out.valleys.deep);
         }
         out.hillSize = size + 100 * steep;
         out.rugged = rugged;

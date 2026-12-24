@@ -71,7 +71,7 @@ public final class WorldTool {
         water = new boolean[n * n];
         float[] depth = new float[n * n], temp = new float[n * n];
         byte[] biome = new byte[n * n];
-        boolean[] beach = new boolean[n * n];
+        boolean[] beach = new boolean[n * n], ash = new boolean[n * n], lava = new boolean[n * n];
         IntStream.range(0, n).parallel().forEach(j -> {
             TerrainEngine.Column c = new TerrainEngine.Column();
             for (int i = 0; i < n; i++) {
@@ -83,6 +83,8 @@ public final class WorldTool {
                 depth[k] = wet ? (float) (c.waterTop + 1 - c.height) : 0;
                 biome[k] = (byte) engine.biome(x, z, c);
                 temp[k] = (float) c.temperature;
+                ash[k] = c.ash && !wet;
+                lava[k] = c.lava && !wet;
                 beach[k] = !wet && (Surface.isBeach(c) || Surface.kind(c) == Surface.SHORE || Surface.kind(c) == Surface.DRY_BED);
             }
         });
@@ -115,6 +117,8 @@ public final class WorldTool {
                 double patch = wave(0x51A8L, wx / 160.0, wz / 160.0) * 0.6 + wave(0x51A9L, wx / 37.0, wz / 37.0) * 0.4;
                 if (water[k]) sea(depth[k], temp[k], patch, h[k] > SEA + 1, col);
                 else land(snowed(engine, biome[k] & 255, wx, wz, h[k], gz, slope, c), slope, h[k], beach[k], grain, patch, wave(0x51AAL, wx / 700.0, wz / 700.0), col);
+                if (ash[k] && (slope > 1 || !Biomes.snowy(biome[k] & 255))) mix(col, 0.075, 0.07, 0.072, 0.65 + 0.3 * patch);
+                if (lava[k]) mix(col, 1.4, 0.35, 0.04, 1);
                 if (stream[k] > 0 && !water[k]) mix(col, 0.045, 0.10, 0.15, stream[k] * 0.85);
                 // Light: sun on the slope, shadows of the mountains, light of the sky in the open.
                 double nl = 1 / Math.sqrt(1 + gx * gx + gz * gz);
@@ -214,7 +218,7 @@ public final class WorldTool {
                     dx /= l;
                     dy /= l;
                     dz /= l;
-                    double t = cy > 620 ? dy >= 0 ? 1e9 : (cy - 620) / -dy : 0, prev = t, end = 60000;
+                    double t = cy > 700 ? dy >= 0 ? 1e9 : (cy - 700) / -dy : 0, prev = t, end = 60000;
                     boolean hit = false;
                     while (t < end) {
                         double hh = height(cx + dx * t, cz + dz * t), y = cy + dy * t;

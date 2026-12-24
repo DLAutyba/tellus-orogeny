@@ -28,6 +28,8 @@ final class Plates {
         double foreland;
         /** Middle of a broad mountain belt, between its outer ranges (Altiplano, Tibet), 0..1. */
         double beltCore;
+        /** How well volcanoes fit here: 1 above an edge where a plate of the ocean dives under another one. (Not for averages between places.) */
+        double arc;
         /** Id of the nearest plate (debug only; jumps at boundaries by nature). */
         long plateId;
 
@@ -135,7 +137,7 @@ final class Plates {
         double twin = MathUtil.smoothstep(0.55, 0.9, broad);
         // Nothing in nature keeps an even distance from a plate edge.
         double wander = breadth.fbm(x + 12_000, z - 31_000, 1.0 / 3300, 3);
-        double uplift = 0, rift = 0, titan = 0, foreland = 0, core = 0;
+        double uplift = 0, rift = 0, titan = 0, foreland = 0, core = 0, arc = 0;
         double edge = Double.MAX_VALUE, edgeConv = 0;
         for (int i = 0; i < count; i++) {
             for (int j = i + 1; j < count; j++) {
@@ -177,9 +179,11 @@ final class Plates {
                         u = strength * range(t, twin);
                         foreland = Math.max(foreland, strength * foot(t - 1 + 0.6 * wander));
                         core = Math.max(core, strength * twin * middle(Math.abs(t)));
+                        arc = Math.max(arc, strength * MathUtil.bump((t - 0.1) / 0.6));
                     } else {
                         // Ocean hits ocean: island arc, smaller.
                         u = 0.45 * strength * MathUtil.bump(d0 / (belt * 0.5));
+                        arc = Math.max(arc, strength * MathUtil.bump(d0 / (belt * 0.45)));
                     }
                     uplift = Math.max(uplift, u);
                 } else if (conv < -0.15) {
@@ -194,6 +198,7 @@ final class Plates {
         out.titanZone = titan;
         out.foreland = foreland;
         out.beltCore = core;
+        out.arc = arc;
         out.boundaryDistance = (edge == Double.MAX_VALUE ? 0 : edge) * p;
         out.convergence = edgeConv;
     }

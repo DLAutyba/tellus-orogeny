@@ -17,7 +17,7 @@ final class Macro {
     // What is known at each point.
     static final int CONTINENT = 0, UPLIFT = 1, RIFT = 2, FORELAND = 3, HIGH = 4, VALLEY = 5, WARP_X = 6, WARP_Z = 7,
             MOUNTAIN = 8, OLD = 9, TABLELAND = 10, SWELL = 11, STEEP_COAST = 12, ROUGH = 13, PLATEAU = 14, EDGE = 15,
-            TABLE_TOP = 16, HILL_TOPS = 17, CREST = 18, FIELDS = 19;
+            TABLE_TOP = 16, HILL_TOPS = 17, CREST = 18, ICE = 19, FIELDS = 20;
 
     /** Computes the fields at one point, given the plates there and the lines around. */
     interface Source {
@@ -143,15 +143,24 @@ final class Macro {
 
     /** The same for places that are not known beforehand. */
     void single(double x, double z, Plates.Sample plates, Sample out) {
+        single(x, z, near(x, z, out), plates, out);
+    }
+
+    /** True distance to the nearest of the lines number {@code line}: between the points of a tile everything else is rounded. */
+    double distance(int line, double x, double z, Sample by) {
+        return near(x, z, by)[line].distance(x, z);
+    }
+
+    private Lines.Near[] near(double x, double z, Sample by) {
         int size = CELLS * STEP, i = (int) Math.floor(x / size), j = (int) Math.floor(z / size), slot = (i & 1) << 1 | j & 1;
         long square = (long) i << 32 | j & 0xffffffffL;
-        Recent recent = out.recent;
+        Recent recent = by.recent;
         recent.of(this);
         if (recent.lines[slot] == null || recent.square[slot] != square) {
             recent.lines[slot] = around(i * (double) size, j * (double) size, size);
             recent.square[slot] = square;
         }
-        single(x, z, recent.lines[slot], plates, out);
+        return recent.lines[slot];
     }
 
     /** The lines around a square, for {@link #single}. */

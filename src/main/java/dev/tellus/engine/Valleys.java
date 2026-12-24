@@ -28,14 +28,16 @@ final class Valleys {
     /** Where valleys meet they are a little deeper than one alone: up to this many times. */
     static final double MOST = 1.15;
     static final double OUT = 0.35;
+    /** How much deeper than the valley below it the hollow is that a glacier left at the head of a side valley. */
+    private static final double BOWL = 0.42;
     /** On slopes gentler than this nothing is cut. */
     static final double LEAST = 0.03;
     /** Kept for each size: any 128 x 128 cells side by side. */
     private static final int WINDOW = 7, SLOTS = SIZES << 2 * WINDOW;
 
     /**
-     * The mountains before any valley: height, steepness and distance from the crest. alone: the
-     * places asked for lie far apart.
+     * The mountains before any valley: height, steepness, distance from the crest, and how much ice
+     * lay on them. alone: the places asked for lie far apart.
      */
     interface Range {
         void at(double x, double z, boolean alone, State st);
@@ -43,9 +45,14 @@ final class Valleys {
 
     /** Scratch of one thread. */
     static final class State {
-        double height, steep, crest;
+        double height, steep, crest, ice;
+        /** After {@link #cut}: 1 on the floor of a valley that a glacier has widened, 0 on its sides and everywhere else. */
+        double floor;
+        /** After {@link #cut}: how much of the biggest valley there is, see {@link #share}. */
+        double deep;
         final Macro.Sample macro;
         final Plates.Sample plates = new Plates.Sample();
+        final Volcanoes.State volcano = new Volcanoes.State();
         // The valleys that can reach into the cell looked at last, for each size: columns come in runs.
         private final Line[][] near = new Line[SIZES][25];
         private final int[] count = new int[SIZES], ni = new int[SIZES], nj = new int[SIZES];
@@ -68,7 +75,7 @@ final class Valleys {
     private record Place(int size, int i, int j, double x, double z, double height) {}
 
     /** The way of the water from one place to the next, and how deep the valley is at both ends (0..1). */
-    private record Line(int size, int i, int j, double x, double z, double dx, double dz, double len2, double from, double to) {}
+    private record Line(int size, int i, int j, double x, double z, double dx, double dz, double len2, double from, double to, double bowl) {}
 
     private final long seed;
     private final Range range;
@@ -88,13 +95,32 @@ final class Valleys {
     }
 
     /**
-     * What valleys of one size take away at (x, z), in blocks. On the spurs between them it is
-     * less than nothing: they stand out from the slope by {@link #OUT} of the depth. Otherwise the
-     * whole side would sink where the valleys begin, and the mountain would become a dome.
+     * What valleys of the sizes {@code from} to {@code to} - 1 take away at (x, z), in blocks. On the
+     * spurs between them it is less than nothing: they stand out from the slope by {@link #OUT} of
+     * the depth. Otherwise the whole side would sink where the valleys begin, and the mountain
+     * would become a dome.
+     *
+     * <p>Where ice lay (ice 0..1), the valleys are the work of glaciers: broad floors, steep walls,
+     * and between two of them a sharp ridge. They reach up into the crest and begin there in deep
+     * hollows. The big glacier cut deeper than the small one beside it, so side valleys end high
+     * above its floor. The small ones on the slopes are the work of water everywhere.
      */
-    double cut(int size, double x, double z, double steep, double crest, State st) {
-        double depth = depth(size, steep) * MathUtil.smoothstep(0, BEGIN[size], 1 - crest);
-        return depth < 0.05 ? 0 : depth * (share(size, x, z, st) - OUT);
+    double cut(int from, int to, double x, double z, double steep, double crest, double glacier, State st) {
+        double cut = 0, floor = 0;
+        if (from == 0) st.deep = 0;
+        for (int q = from; q < to; q++) {
+            double ice = q < BIG ? glacier : 0, begin = MathUtil.smoothstep(0, BEGIN[q], 1 - crest);
+            if (ice > 0 && q == 1) begin = MathUtil.lerp(ice, begin, 0.12 + 0.88 * MathUtil.smoothstep(0, 0.18, 1 - crest));
+            // (Broad as it is, a glacier's valley need not be as deep as one of water: its walls would stand upright.)
+            double depth = depth(q, steep) * begin * (1 - floor) * (1 - 0.36 * ice);
+            if (depth < 0.05) continue;
+            double share = share(q, x, z, ice, st);
+            if (q == 0) st.deep = share;
+            cut += depth * (share - OUT);
+            if (ice > 0) floor = Math.max(floor, ice * Math.min(1, 4 * begin) * MathUtil.smoothstep(0.68, 0.97, share));
+        }
+        st.floor = floor;
+        return cut;
     }
 
     private static int slot(int size, int i, int j) {
@@ -109,8 +135,7 @@ final class Valleys {
         long h = Hash.cell(seed + 7919L * size, i, j);
         double x = (i + 0.12 + 0.76 * Hash.unit(h)) * SPACING[size], z = (j + 0.12 + 0.76 * Hash.unit(Hash.mix(h + 1))) * SPACING[size];
         range.at(x, z, size < BIG, st);
-        double height = st.height, steep = st.steep, crest = st.crest;
-        for (int q = 0; q < size; q++) height -= cut(q, x, z, steep, crest, st);
+        double height = st.height - (size == 0 ? 0 : cut(0, size, x, z, st.steep, st.crest, st.ice, st));
         p = new Place(size, i, j, x, z, height);
         places.set(slot, p);
         return p;
@@ -142,7 +167,7 @@ final class Valleys {
         Place p = place(size, i, j, st);
         int d = down(size, i, j, st);
         if (d == 4) {
-            l = new Line(size, i, j, p.x, p.z, 0, 0, 0, 0, 0);
+            l = new Line(size, i, j, p.x, p.z, 0, 0, 0, 0, 0, 0);
         } else {
             Place n = place(size, i + d / 3 - 1, j + d % 3 - 1, st);
             double dx = n.x - p.x, dz = n.z - p.z;
@@ -151,14 +176,16 @@ final class Valleys {
             for (int q = 0; q < 9 && !fed; q++) {
                 if (q != 4) fed = down(size, i + q / 3 - 1, j + q % 3 - 1, st) == 8 - q;
             }
-            l = new Line(size, i, j, p.x, p.z, dx, dz, dx * dx + dz * dz, fed ? 1 : size < 2 ? 0.25 : 0.5, 1);
+            // Ice lasted longest in the shade: hollows that open to the north are the deepest.
+            double len2 = dx * dx + dz * dz, bowl = fed || size != 1 ? 0 : BOWL * (0.75 - 0.45 * dz / Math.sqrt(len2));
+            l = new Line(size, i, j, p.x, p.z, dx, dz, len2, fed ? 1 : size < 2 ? 0.25 : 0.5, 1, bowl);
         }
         lines.set(slot, l);
         return l;
     }
 
-    /** How much of a valley there is at (x, z): 1 on its line, 0 on the spurs. */
-    private double share(int size, double x, double z, State st) {
+    /** How much of a valley there is at (x, z): 1 on its line (more in the hollows where glaciers began), 0 on the spurs. */
+    private double share(int size, double x, double z, double ice, State st) {
         double s = SPACING[size], f = 1 / (1.7 * s);
         // (The lines wind instead of running straight from place to place.)
         double px = x + 0.24 * s * bends.sample(x * f, z * f), pz = z + 0.24 * s * bends.sample(x * f + 57.3, z * f - 91.8);
@@ -178,11 +205,20 @@ final class Valleys {
             double d2 = dx * dx + dz * dz;
             if (d2 >= reach2) continue;
             // Steep at the bottom, flattening towards the top of the spur.
-            double u = 1 - Math.sqrt(d2) / reach, v = (l.from + t * (l.to - l.from)) * u * (0.6 + 0.4 * u);
+            double u = 1 - Math.sqrt(d2) / reach, deep = l.from + t * (l.to - l.from), v = u * (0.6 + 0.4 * u);
+            if (ice > 0) {
+                // Of ice: a flat floor and straight walls up to the ridge, a little steeper towards the
+                // top. (As deep a parabola made walls out of whole mountains.)
+                double w = MathUtil.clamp((0.9 - u) / 0.82, 0, 1);
+                v += ice * (1 - w * (0.72 + 0.28 * w) - v);
+                // The floor of the hollow at its head lies almost level, although the mountain slopes.
+                if (l.from < 1) deep += ice * (size == 0 ? 0.35 * (1 - t) : 1 + Math.max(0, l.bowl - t * Math.sqrt(l.len2) / (DEPTH * s)) - deep);
+            }
+            v *= deep;
             v *= v;
             sum += v * v;
         }
-        return Math.min(MOST, Math.sqrt(Math.sqrt(sum)));
+        return Math.min(MOST + ice * BOWL, Math.sqrt(Math.sqrt(sum)));
     }
 
     /** The lines whose valleys reach into a cell. */

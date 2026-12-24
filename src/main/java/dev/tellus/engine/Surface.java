@@ -15,7 +15,8 @@ public final class Surface {
             MOSSY = 8, COARSE = 9, COBBLE = 10, SANDSTONE = 11, RED_SAND = 12, PODZOL = 13, PACKED_ICE = 14,
             ANDESITE = 15, GRANITE = 16, DIORITE = 17, CALCITE = 18, TUFF = 19, TERRACOTTA = 20,
             ORANGE_TERRACOTTA = 21, YELLOW_TERRACOTTA = 22, WHITE_TERRACOTTA = 23, GRAY_TERRACOTTA = 24,
-            RED_TERRACOTTA = 25, BROWN_TERRACOTTA = 26, MOSS = 27, ROOTED = 28, PACKED_MUD = 29;
+            RED_TERRACOTTA = 25, BROWN_TERRACOTTA = 26, MOSS = 27, ROOTED = 28, PACKED_MUD = 29,
+            BASALT = 30, SMOOTH_BASALT = 31, MAGMA = 32, LAVA = 33;
     // What lies under the filler, down to strataDepth.
     private static final int PLAIN = 0, BANDS = 1, ROCK = 2, SAND_ROCK = 3;
     // Water plants on beds.
@@ -23,7 +24,7 @@ public final class Surface {
 
     // Kinds of water a column belongs to.
     public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
-            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21;
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -33,7 +34,7 @@ public final class Surface {
 
     public static byte kind(TerrainEngine.Column c) {
         return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? c.bank != 0 ? c.bank : DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
-                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? ROCKS : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 ? c.bank : c.damp ? DAMP : c.scree ? SCREE : LAND;
+                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? ROCKS : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.ash ? ASH : c.scree ? SCREE : LAND;
     }
 
     /** For {@link TerrainEngine.Column#beach}: grass, forest or rock down to the water. */
@@ -179,7 +180,7 @@ public final class Surface {
         }
 
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
-        int b = biome[k], soaked = wet || slope > 1.6 && kind[k] != ROCKS ? -1 : kind[k] == BAR ? (soft > 0.72 ? -1 : shore(b, style, high, ON_BAR))
+        int b = biome[k], soaked = wet || slope > 1.6 && kind[k] != ROCKS && kind[k] != ASH ? -1 : kind[k] == ASH ? ash(b, slope, v, soft, x, z, top) : kind[k] == CRATER ? LAVA : kind[k] == BAR ? (soft > 0.72 ? -1 : shore(b, style, high, ON_BAR))
                 : kind[k] == CUT ? cutSoil(b, high, soft) : kind[k] == ROCKS ? fallRock(rnd) : kind[k] == SCAR ? scarSoil(b, soft)
                 : kind[k] == SCREE ? scree(b, slope, top - sea, v, soft) : kind[k] == EDGE ? shore(b, style, high, MARGIN) : kind[k] == HIGH_EDGE || kind[k] == VERGE ? shore(b, style, high, STRIP) : kind[k] == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = kind[k] == DRY_BED || kind[k] == DRY_SIDE || kind[k] == DRY_BIG;
@@ -277,7 +278,7 @@ public final class Surface {
             fillerDepth = 0;
         } else if (soaked >= 0) {
             topBlock = soaked;
-            filler = soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : kind[k] == ROCKS ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
+            filler = kind[k] == CRATER ? MAGMA : kind[k] == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : kind[k] == ROCKS ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
         } else if (nearKind == LAKE && kind[k] == LAND && top <= nextWet && shore(b, style, high, MARGIN) >= 0) {
             // The wet edge of a lake, level with its water (a strip on top of a bank looked like a
             // kerb). Rivers have theirs from {@link Hydrology}; a brook has grass down to the water.
@@ -456,6 +457,16 @@ public final class Surface {
         if (cover < 0.35) return -1;
         if (cover < 0.5 && b != Biomes.STONY_PEAKS && up < 100) return COARSE;
         return v > 0.78 - 0.25 * bare ? COBBLE : GRAVEL;
+    }
+
+    /** Bare top of a volcano: lava lies in layers where it is steep, ash and cinders between. */
+    private static int ash(int b, double slope, double v, double soft, int x, int z, int y) {
+        if (Biomes.snowy(b) && slope < 1) return -1;
+        if (slope + 0.5 * (v - 0.5) > 0.9) {
+            double u = Hash.unit(Hash.cell(0xF1AFL, Math.floorDiv(y + (int) (9 * blob(0xF1AEL, x / 70.0, z / 70.0)), 4), 0));
+            return u < 0.4 ? SMOOTH_BASALT : u < 0.65 ? BASALT : u < 0.8 ? ANDESITE : TUFF;
+        }
+        return soft < 0.34 ? SMOOTH_BASALT : soft < 0.5 ? TUFF : soft < 0.72 ? GRAVEL : v < 0.5 ? COARSE : TUFF;
     }
 
     /** Top block of dry land: by biome, and bare rock where it is too steep for soil. */
