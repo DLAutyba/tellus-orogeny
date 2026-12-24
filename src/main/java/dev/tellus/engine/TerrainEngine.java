@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 39;
+    public static final int ALGORITHM_VERSION = 40;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -349,7 +349,8 @@ public final class TerrainEngine {
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
         // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta. (A deep hollow
         // in the land is no sea: a lake stands there, or sediment has filled it up.)
-        if (out.height < sea - 32) {
+        // The spurs of a volcano count too, or its island would end in a wall where the floor under them gets that deep.
+        if (Math.max(out.height, out.baseHeight) < sea - 32) {
             if (out.deepOwner != hydrology || out.deepCell != cell) {
                 int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
                 out.deepFilled = hydrology.filled(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
@@ -357,6 +358,8 @@ public final class TerrainEngine {
                 out.deepCell = cell;
             }
             if (!out.deepFilled) {
+                out.height = Math.max(out.baseHeight, EngineSettings.MIN_Y + 8);
+                out.worn = worn;
                 out.waterTop = sea - 1;
                 return;
             }
@@ -375,6 +378,8 @@ public final class TerrainEngine {
         if ((out.hills > 0 || worn != 0) && !w.lake && Double.isNaN(w.surface)) {
             // (Like hills, it stands back from rivers and lakes.)
             double room = hydrology.hillRoom(x, z, out.hillSize, w, out.lakes);
+            // (Down on the foot of a volcano in the sea no more: from there on nothing is known of rivers, see above.)
+            if (out.volcano.part > 0) room = MathUtil.lerp(MathUtil.smoothstep(sea - 32, sea - 20, out.baseHeight), 1, room);
             ground += (out.hills + worn) * room;
             out.worn = worn * room;
             if (worn != 0 && out.loose * room > 0.9) out.scree = out.loose * room > 1.5 + 0.9 * detail.sample(x / 19.0 + 4.4, z / 19.0 - 7.1) + 0.5 * detail.sample(x / 7.0, z / 7.0 + 3.3);
@@ -929,7 +934,8 @@ public final class TerrainEngine {
         // Where the glacier of a valley ended it left a bow of rubble across the floor.
         if (how == FULL && carved && out.valleys.deep > 0.4 && fire == 0) {
             double end = (v[Macro.ICE] + 0.09 * out.valleys.deep - 0.4 + 0.03 * detail.sample(x / 83.0 + 6.6, z / 83.0)) / 0.05;
-            if (Math.abs(end) < 1) out.hills += (6 + 4 * detail.sample(x / 41.0, z / 41.0 - 3.5)) * MathUtil.bump(end) * MathUtil.smoothstep(0.4, 0.7, out.valleys.deep);
+            if (Math.abs(end) < 1) out.hills += (6 + 4 * detail.sample(x / 41.0, z / 41.0 - 3.5)) * MathUtil.bump(end) * MathUtil.smoothstep(0.4, 0.7, out.valleys.deep)
+                    * MathUtil.smoothstep(Valleys.LEAST, 0.045, steep);
         }
         out.rolling = size;
         out.hillSize = size + 100 * steep;

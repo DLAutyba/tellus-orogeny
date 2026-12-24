@@ -1,6 +1,7 @@
 package dev.tellus.feature;
 
 import dev.tellus.engine.Surface;
+import dev.tellus.world.TellusChunkGenerator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -57,6 +58,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
 
     @Override
     public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> ctx) {
+        if (!(ctx.chunkGenerator() instanceof TellusChunkGenerator)) return false;
         WorldGenLevel level = ctx.level();
         RandomSource rnd = ctx.random();
         int x0 = ctx.origin().getX() - REACH, z0 = ctx.origin().getZ() - REACH;

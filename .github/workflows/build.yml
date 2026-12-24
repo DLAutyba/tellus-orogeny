@@ -4,6 +4,8 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  # By hand, before a release: all tests.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 120 || 40 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -28,7 +30,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Build with Gradle
+      - name: Build with the short tests
+        if: github.event_name != 'workflow_dispatch'
+        run: >-
+          ./gradlew assemble test --tests "*MethodSizeTest" --tests "*MountainTest" --tests "*OutflowTest"
+          --tests "*SpawnTest" --tests "*TerrainEngineTest.islands*"
+
+      - name: Build with all tests
+        if: github.event_name == 'workflow_dispatch'
         run: ./gradlew build
 
       - name: Upload the mod

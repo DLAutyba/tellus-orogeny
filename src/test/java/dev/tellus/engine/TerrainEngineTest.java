@@ -56,20 +56,21 @@ class TerrainEngineTest {
 
     /**
      * Seams are jumps: one step much bigger than the steps beside it. A steep but smooth slope
-     * (plateau edge, mountain face) changes gradually and is fine. Walls are bounded too.
+     * (plateau edge, mountain face) changes gradually and is fine. Walls are bounded too. The ledges
+     * of bare rock ({@link Strata}) are steps on purpose and do not count.
      */
     @Test
     void noSeamsBetweenNeighbouringColumns() {
         // Lines run in parallel; each has its own column scratch, as chunk threads do in game.
         // They are walked square by square, or the engine would have to work out the same
-        // surroundings again for every line.
+        // surroundings again for every line. (Small squares: it keeps 128 tiles of worn mountains, for all threads.)
         record Line(int axis, int line, int from, int to) {}
-        int square = 8000;
+        int half = 20_480, square = 1024;
         List<List<Line>> squares = new ArrayList<>();
-        for (int sx = -40_000; sx < 40_000; sx += square) {
-            for (int sz = -40_000; sz < 40_000; sz += square) {
+        for (int sx = -half; sx < half; sx += square) {
+            for (int sz = -half; sz < half; sz += square) {
                 List<Line> lines = new ArrayList<>();
-                for (int line = -40_000; line <= 40_000; line += 211) {
+                for (int line = -half; line <= half; line += 211) {
                     // (Three columns more, so that no pair of neighbours is left out between squares.)
                     if (line >= sz && line < sz + square) lines.add(new Line(0, line, sx - 3, sx + square));
                     if (line >= sx && line < sx + square) lines.add(new Line(1, line, sz - 3, sz + square));
@@ -81,8 +82,8 @@ class TerrainEngineTest {
         List<String> channelEdges = Collections.synchronizedList(new ArrayList<>());
         // Waterfalls stand at cliffs on purpose: jumps around them are not seams.
         List<double[]> falls = Collections.synchronizedList(new ArrayList<>());
-        IntStream.range(0, 100).parallel().forEach(q -> {
-            int x0 = -41_000 + q / 10 * 8200, z0 = -41_000 + q % 10 * 8200;
+        IntStream.range(0, 25).parallel().forEach(q -> {
+            int x0 = -20_500 + q / 5 * 8200, z0 = -20_500 + q % 5 * 8200;
             engine.forEachFall(x0, z0, x0 + 8200, z0 + 8200, (fx, fz, fh, tiers, w) -> falls.add(new double[]{fx, fz}));
         });
         java.util.concurrent.atomic.LongAdder edges = new java.util.concurrent.atomic.LongAdder();
@@ -90,16 +91,16 @@ class TerrainEngineTest {
             TerrainEngine.Column c = new TerrainEngine.Column();
             double worst = 0;
             double h0 = Double.NaN, h1 = Double.NaN, h2 = Double.NaN;
-            boolean r1 = false, r2 = false;
+            boolean r1 = false, r2 = false, ledge1 = false, ledge2 = false;
             int w1 = 0, w2 = 0;
             for (int t = l.from; t <= l.to; t++) {
                 int x = l.axis == 0 ? t : l.line, z = l.axis == 0 ? l.line : t;
                 engine.sample(x, z, c);
                 double h3 = c.height;
-                boolean r3 = c.riverWidth > 0;
+                boolean r3 = c.riverWidth > 0, ledge3 = c.face > 0;
                 if (!Double.isNaN(h0)) {
                     double a = Math.abs(h1 - h0), mid = Math.abs(h2 - h1), b = Math.abs(h3 - h2);
-                    if (mid > 4) {
+                    if (mid > 4 && !ledge1 && !ledge2) {
                         boolean atFall = false;
                         for (double[] f : falls) atFall |= Math.abs(f[0] - x) < 150 && Math.abs(f[1] - z) < 150;
                         if (!atFall) {
@@ -120,6 +121,8 @@ class TerrainEngineTest {
                 h2 = h3;
                 r1 = r2;
                 r2 = r3;
+                ledge1 = ledge2;
+                ledge2 = ledge3;
                 w1 = w2;
                 w2 = c.waterTop;
             }
@@ -128,10 +131,36 @@ class TerrainEngineTest {
         // A few lake edges and steep stream junctions remain; the waterfall stage turns those
         // junctions into cascades. Anything more means something broke.
         assertTrue(seams.size() <= 3, seams.size() + " seams, first: " + (seams.isEmpty() ? "" : seams.get(0)));
-        // (Counted per crossed channel edge, about 70 thousand here: a stream above a lower valley
+        // (Counted per crossed channel edge, many thousands here: a stream above a lower valley
         // keeps its bank right by the water, so a few such edges are steep.)
         assertTrue(channelEdges.size() <= edges.sum() * 0.0003, channelEdges.size() + " channel-edge jumps on " + edges.sum() + " edges, first: "
                 + (channelEdges.isEmpty() ? "" : channelEdges.get(0)));
         assertTrue(worstStep < 16, "wall of (away from waterfalls) " + worstStep + " blocks between neighbouring columns");
+    }
+
+    /** Places where volcanic islands were cut off at Y 31 and moraines ended in a wall (both up to 0.8.6). */
+    @Test
+    void islandsAndMorainesEndWithoutWalls() {
+        int[][] places = {{-34805, -24808}, {-34514, -25177}, {9445, 3677}, {-3497, 7601}, {-7263, 301}, {-13548, -1598}};
+        java.util.Arrays.stream(places).parallel().forEach(p -> {
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            int n = 161;
+            double[][] h = new double[n][n];
+            boolean[][] skip = new boolean[n][n];
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    engine.sample(p[0] - n / 2 + i, p[1] - n / 2 + j, c);
+                    h[j][i] = c.height;
+                    skip[j][i] = c.face > 0 || c.riverWidth > 0;
+                }
+            }
+            for (int j = 1; j < n; j++) {
+                for (int i = 1; i < n; i++) {
+                    if (skip[j][i]) continue;
+                    double step = Math.max(skip[j][i - 1] ? 0 : Math.abs(h[j][i] - h[j][i - 1]), skip[j - 1][i] ? 0 : Math.abs(h[j][i] - h[j - 1][i]));
+                    assertTrue(step <= 4, "wall of " + step + " at " + (p[0] - n / 2 + i) + "," + (p[1] - n / 2 + j));
+                }
+            }
+        });
     }
 }

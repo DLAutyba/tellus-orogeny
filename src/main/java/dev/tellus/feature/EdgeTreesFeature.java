@@ -1,6 +1,7 @@
 package dev.tellus.feature;
 
 import dev.tellus.world.ShoreRoom;
+import dev.tellus.world.TellusChunkGenerator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -34,6 +35,7 @@ public final class EdgeTreesFeature extends Feature<NoneFeatureConfiguration> {
 
     @Override
     public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> ctx) {
+        if (!(ctx.chunkGenerator() instanceof TellusChunkGenerator)) return false;
         WorldGenLevel level = ctx.level();
         RandomSource rnd = ctx.random();
         int x0 = ctx.origin().getX() & ~15, z0 = ctx.origin().getZ() & ~15, y0 = ctx.origin().getY();

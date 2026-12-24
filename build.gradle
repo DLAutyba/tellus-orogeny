@@ -45,8 +45,8 @@ tasks.named('test', Test) {
     useJUnitPlatform()
     // Test classes do not depend on each other: several at once.
     maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(4))
-    // One world of 120 km takes about 260 MB; the default 512 MB is too tight for two in a row.
-    maxHeapSize = '1g'
+    // Two of the tests walk through worlds of 120 and 200 km: 1 GB was not enough.
+    maxHeapSize = '2g'
 }
 
 base {

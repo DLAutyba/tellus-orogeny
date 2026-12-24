@@ -1,5 +1,6 @@
 package dev.tellus.feature;
 
+import dev.tellus.world.TellusChunkGenerator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Direction.Plane;
@@ -19,6 +20,7 @@ public class CliffVinesFeature extends Feature<NoneFeatureConfiguration> {
    }
 
    public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> ctx) {
+      if (!(ctx.chunkGenerator() instanceof TellusChunkGenerator)) return false;
       WorldGenLevel level = ctx.level();
       RandomSource rnd = ctx.random();
       BlockPos origin = ctx.origin();
