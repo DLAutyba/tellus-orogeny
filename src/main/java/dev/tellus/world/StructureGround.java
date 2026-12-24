@@ -1,5 +1,6 @@
 package dev.tellus.world;
 
+import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.MathUtil;
 import dev.tellus.engine.Surface;
 import dev.tellus.engine.TerrainEngine;
@@ -39,6 +40,8 @@ final class StructureGround {
     private static final double NEAR = 10, FAR = 20;
     /** A building goes when more of it than this would stand in water. */
     private static final double WET = 0.3;
+    /** A ruin of the sea goes when less of it than this lies under the sea. */
+    private static final double SUNK = 0.8;
 
     /** Level ground of one house: its box seen from above and the height of the ground under it. */
     private record Pad(int x0, int z0, int x1, int z1, double ground) {}
@@ -113,11 +116,16 @@ final class StructureGround {
         for (Map.Entry<Structure, StructureStart> e : starts.entrySet()) {
             Structure s = e.getKey();
             StructureStart start = e.getValue();
-            if (!start.isValid() || s.step() != GenerationStep.Decoration.SURFACE_STRUCTURES || likesWater(s)) continue;
+            boolean sea = start.isValid() && s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES && onlyInSea(s);
+            if (!start.isValid() || s.step() != GenerationStep.Decoration.SURFACE_STRUCTURES || likesWater(s) && !sea) continue;
             List<StructurePiece> pieces = start.getPieces(), dry = new ArrayList<>();
-            boolean gone = inWater(pieces.get(0), engine, c) > WET;
+            boolean gone = sea ? underSea(pieces.get(0), engine, c) < SUNK : inWater(pieces.get(0), engine, c) > WET;
             for (StructurePiece piece : pieces) {
                 if (gone) break;
+                if (sea) {
+                    if (underSea(piece, engine, c) >= SUNK) dry.add(piece);
+                    continue;
+                }
                 boolean street = piece instanceof PoolElementStructurePiece p
                         && p.getElement().getProjection() != StructureTemplatePool.Projection.RIGID;
                 if (street || inWater(piece, engine, c) <= WET) dry.add(piece);
@@ -128,6 +136,26 @@ final class StructureGround {
             else kept.put(s, new StructureStart(s, start.getChunkPos(), start.getReferences(), new PiecesContainer(dry)));
         }
         if (kept != null) chunk.setAllStarts(kept);
+    }
+
+    /** Ruins of the ocean and wrecks: by its mouth the biome of the sea reaches into a river, and a ruin of sandstone stood on its bank. */
+    private static boolean onlyInSea(Structure s) {
+        for (Holder<Biome> b : s.biomes()) if (!b.is(BiomeTags.IS_OCEAN)) return false;
+        return true;
+    }
+
+    /** Which part of a building's ground lies at least three blocks under the sea, 0..1. */
+    private static double underSea(StructurePiece piece, TerrainEngine engine, TerrainEngine.Column c) {
+        BoundingBox b = piece.getBoundingBox();
+        int stepX = Math.max(1, (b.maxX() - b.minX() + 1) / 5), stepZ = Math.max(1, (b.maxZ() - b.minZ() + 1) / 5), all = 0, deep = 0;
+        for (int x = b.minX(); x <= b.maxX(); x += stepX) {
+            for (int z = b.minZ(); z <= b.maxZ(); z += stepZ) {
+                all++;
+                engine.sample(x, z, c);
+                if (c.height < EngineSettings.SEA_LEVEL - 3) deep++;
+            }
+        }
+        return (double) deep / all;
     }
 
     private static boolean likesWater(Structure s) {

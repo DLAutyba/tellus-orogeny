@@ -82,8 +82,8 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         if (!any) return land == Land.DESERT && dryBed(level, rnd, x0, z0, ground, pos);
 
         Block leaves = leavesOf(biome), log = logOf(biome);
-        int[] bank = new int[256];
-        int banks = 0;
+        int[] bank = new int[256], back = new int[256];
+        int banks = 0, backs = 0;
         for (int j = REACH; j < SIZE - REACH; j++) {
             for (int i = REACH; i < SIZE - REACH; i++) {
                 int k = j * SIZE + i, g = ground[k];
@@ -103,6 +103,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 double d = Math.sqrt(near);
                 if (d > REACH || over < 0 || over > 2) continue;
                 if (d < 2.5) bank[banks++] = k;
+                else if (d >= 3) back[backs++] = k;
                 int x = x0 + i, z = z0 + j;
                 double group = 0.62 * Surface.blob(0x6B17L, x / 11.0, z / 11.0) + 0.38 * Surface.blob(0x6B18L, x / 4.0, z / 4.0);
                 if (group < land.bare || rnd.nextDouble() > land.dense * (1 - (d - 1) / (land == Land.DESERT ? 1.5 : REACH + 0.5))) continue;
@@ -110,10 +111,10 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
             }
         }
         if (banks < 6) return true;
-        if (rnd.nextDouble() < land.trunks) {
-            // (Most places do not suit: a slope, a tree, the other bank too near.)
+        if (backs > 0 && rnd.nextDouble() < land.trunks) {
+            // (Most places do not suit: a slope, a tree, the water too near.)
             boolean moss = land != Land.SAVANNA && land != Land.DESERT;
-            for (int n = 0; n < 6 && !trunk(level, rnd, x0, z0, bank[rnd.nextInt(banks)], ground, water, log, moss); n++) { }
+            for (int n = 0; n < 6 && !trunk(level, rnd, x0, z0, back[rnd.nextInt(backs)], ground, water, log, moss); n++) { }
         }
         // Boulders: a few together on the bank; more in the mountains.
         double chance = land.boulders + (ground[bank[0]] > 130 ? 0.25 : 0);
@@ -169,8 +170,8 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     private static void plant(WorldGenLevel level, RandomSource rnd, BlockPos.MutableBlockPos pos, Land land, Block leaves, boolean edge) {
         if (!level.isEmptyBlock(pos)) return;
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-        // Reeds stand in stretches of their own, only level with the water.
-        if (edge && Surface.blob(0x6B19L, x / 13.0, z / 13.0) > (land == Land.WET || land == Land.DESERT ? 0.42 : land == Land.COLD ? 1 : 0.58) && rnd.nextInt(3) > 0) {
+        // Reeds stand in a few stretches of their own, only level with the water.
+        if (edge && Surface.blob(0x6B19L, x / 19.0, z / 19.0) > (land == Land.WET || land == Land.DESERT ? 0.76 : land == Land.COLD ? 1 : 0.82) && rnd.nextInt(2) == 0) {
             BlockState reed = Blocks.SUGAR_CANE.defaultBlockState();
             if (reed.canSurvive(level, pos)) {
                 for (int n = 1 + rnd.nextInt(3); n > 0 && level.isEmptyBlock(pos); n--, pos.move(Direction.UP)) level.setBlock(pos, reed, 2);
@@ -228,55 +229,52 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     }
 
     /**
-     * A fallen trunk: lying on the bank, or in the shallows by it, half sunk. It rests on the ground
-     * with both ends and all but one block of its length, and not where it would roll away.
+     * A fallen trunk lying some way back from the water. (Never in it or with an end over it: a river is nothing but
+     * water.) It rests on the ground with both ends and all but one block of its length, and not where it would roll away.
      */
     private static boolean trunk(WorldGenLevel level, RandomSource rnd, int x0, int z0, int k, int[] ground, int[] water, Block log, boolean moss) {
         BlockPos start = new BlockPos(x0 + k % SIZE, ground[k], z0 + k / SIZE);
         Direction dir = Direction.Plane.HORIZONTAL.getRandomDirection(rnd);
-        boolean sunk = false;
-        for (Direction d : Direction.Plane.HORIZONTAL) {
-            int i = k % SIZE + d.getStepX(), j = k / SIZE + d.getStepZ();
-            if (water[j * SIZE + i] == ground[k] && rnd.nextInt(3) > 0) {
-                dir = d;
-                sunk = true;
-            }
-        }
-        int length = 3 + rnd.nextInt(4), y = sunk ? start.getY() - 1 : start.getY();
+        int length = 3 + rnd.nextInt(4), y = start.getY();
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        // (A trunk in the water starts beside the bank; it needs open water ahead, not the other bank.)
-        for (int n = sunk ? 1 : 0; n < length; n++) {
-            p.set(start.getX() + n * dir.getStepX(), y, start.getZ() + n * dir.getStepZ());
-            if (sunk ? !level.getFluidState(p).isSource() : !free(level, p)) {
+        for (int n = 0; n < length; n++) {
+            int i = k % SIZE + n * dir.getStepX(), j = k / SIZE + n * dir.getStepZ();
+            if (!free(level, p.set(x0 + i, y, z0 + j)) || byWater(water, i, j)) {
                 length = n;
                 break;
             }
         }
         // (Shorter, if the far end hangs over a hollow.)
-        int from = sunk ? 1 : 0;
-        while (length - from >= 3 && !firm(level, p.set(start.getX() + (length - 1) * dir.getStepX(), y - 1, start.getZ() + (length - 1) * dir.getStepZ()))) length--;
-        if (length - from < 3) return false;
+        while (length >= 3 && !firm(level, p.set(start.getX() + (length - 1) * dir.getStepX(), y - 1, start.getZ() + (length - 1) * dir.getStepZ()))) length--;
+        if (length < 3) return false;
         int hanging = 0, left = 0, right = 0;
         Direction side = dir.getClockWise();
-        for (int n = from; n < length; n++) {
+        for (int n = 0; n < length; n++) {
             int x = start.getX() + n * dir.getStepX(), z = start.getZ() + n * dir.getStepZ();
             if (!firm(level, p.set(x, y - 1, z))) {
-                if (n == from || ++hanging > 1) return false;
+                if (n == 0 || ++hanging > 1) return false;
             }
             if (!firm(level, p.set(x + side.getStepX(), y - 1, z + side.getStepZ()))) left++;
             if (!firm(level, p.set(x - side.getStepX(), y - 1, z - side.getStepZ()))) right++;
         }
         // On a slope along its side it would not stay.
-        if (2 * Math.max(left, right) > length - from) return false;
+        if (2 * Math.max(left, right) > length) return false;
         BlockState state = log.defaultBlockState().setValue(RotatedPillarBlock.AXIS, dir.getAxis());
-        for (int n = sunk ? 1 : 0; n < length; n++) {
+        for (int n = 0; n < length; n++) {
             p.set(start.getX() + n * dir.getStepX(), y, start.getZ() + n * dir.getStepZ());
             BlockPos up = p.above();
-            if (!sunk && level.getBlockState(up).getBlock() instanceof DoublePlantBlock) level.setBlock(up, Blocks.AIR.defaultBlockState(), 2);
+            if (level.getBlockState(up).getBlock() instanceof DoublePlantBlock) level.setBlock(up, Blocks.AIR.defaultBlockState(), 2);
             level.setBlock(p, state, 2);
             if (moss && level.isEmptyBlock(up) && rnd.nextInt(4) == 0) level.setBlock(up, Blocks.MOSS_CARPET.defaultBlockState(), 2);
         }
         return true;
+    }
+
+    /** Whether water stands within two blocks of a place in the window around the chunk, or could, beyond its edge. */
+    private static boolean byWater(int[] water, int i, int j) {
+        if (i < 2 || j < 2 || i >= SIZE - 2 || j >= SIZE - 2) return true;
+        for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) if (water[(j + b) * SIZE + i + a] > 0) return true;
+        return false;
     }
 
     /** Ground that carries a trunk: no plant, leaves or water. */

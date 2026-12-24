@@ -201,8 +201,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     /** By the biome's own settings; the values hold no reference to their keys. */
     private static final Map<BiomeGenerationSettings, BiomeGenerationSettings> FEATURES = Collections.synchronizedMap(new WeakHashMap<>());
-    /** Ores with {@link OreReach}, one and the same for all biomes: the game sorts features by what they equal. */
-    private static final Map<PlacedFeature, Holder<PlacedFeature>> ORES = Collections.synchronizedMap(new WeakHashMap<>());
+    /** Ores with {@link OreReach}, trees and cane with {@link ShoreRoom}, one and the same for all biomes: the game sorts features by what they equal. */
+    private static final Map<PlacedFeature, Holder<PlacedFeature>> MADE = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Set<ResourceKey<PlacedFeature>> LEFT_OUT = Set.of(MiscOverworldPlacements.DISK_SAND,
             MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL, MiscOverworldPlacements.SPRING_WATER,
             MiscOverworldPlacements.SPRING_LAVA, MiscOverworldPlacements.SPRING_LAVA_FROZEN);
@@ -211,18 +211,20 @@ public final class TellusChunkGenerator extends ChunkGenerator {
      * What a biome grows, without the game's round patches of sand, gravel and clay: they are made
      * for wide rivers, and around a brook they lay on the meadow. Tellus makes its own river and
      * lake beds. (The sea floor keeps them.) Nor the game's springs: made for cave walls, here they
-     * poured out of every bare cliff and flooded the slope below.
+     * poured out of every bare cliff and flooded the slope below. Trees keep away from the water, except in swamps.
      */
     private static BiomeGenerationSettings features(Holder<Biome> biome) {
         BiomeGenerationSettings own = biome.value().getGenerationSettings();
-        boolean ocean = biome.is(BiomeTags.IS_OCEAN);
+        boolean ocean = biome.is(BiomeTags.IS_OCEAN), swamp = biome.is(net.minecraft.world.level.biome.Biomes.SWAMP) || biome.is(net.minecraft.world.level.biome.Biomes.MANGROVE_SWAMP);
         return FEATURES.computeIfAbsent(own, all -> {
             BiomeGenerationSettings.PlainBuilder b = new BiomeGenerationSettings.PlainBuilder();
             for (GenerationStep.Carving step : all.getCarvingStages()) all.getCarvers(step).forEach(c -> b.addCarver(step, c));
             for (int step = 0; step < all.features().size(); step++) {
                 for (Holder<PlacedFeature> f : all.features().get(step)) {
                     if (ocean || f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) {
-                        b.addFeature(step, OreReach.isOre(f.value()) ? ORES.computeIfAbsent(f.value(), OreReach::on) : f);
+                        b.addFeature(step, OreReach.isOre(f.value()) ? MADE.computeIfAbsent(f.value(), OreReach::on)
+                                : ShoreRoom.isCane(f) ? MADE.computeIfAbsent(f.value(), ShoreRoom::cane)
+                                : !swamp && ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), ShoreRoom::tree) : f);
                     }
                 }
             }
@@ -538,15 +540,15 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     public void addDebugScreenInfo(List<String> info, RandomState random, BlockPos pos) {
         TerrainEngine.Column c = new TerrainEngine.Column();
         engine(random).sample(pos.getX(), pos.getZ(), c);
-        info.add(String.format("Tellus v%d: ground %.1f cont %.2f uplift %.2f plateau %.2f rift %.2f",
+        info.add(String.format("Tellus Orogeny v%d: ground %.1f cont %.2f uplift %.2f plateau %.2f rift %.2f",
                 algorithmVersion, c.height, c.continent, c.uplift, c.plateau, c.rift));
         engine(random).plateInfo(pos.getX(), pos.getZ(), c);
-        info.add(String.format("Tellus plate %08x edge %.0f conv %.2f", c.plateId & 0xffffffffL,
+        info.add(String.format("Tellus Orogeny plate %08x edge %.0f conv %.2f", c.plateId & 0xffffffffL,
                 c.boundaryDistance, c.convergence));
         int biome = engine(random).biome(pos.getX(), pos.getZ(), c);
-        info.add(String.format("Tellus climate %.1f C (sea level %.1f), humidity %.2f, wind from %s, %s",
+        info.add(String.format("Tellus Orogeny climate %.1f C (sea level %.1f), humidity %.2f, wind from %s, %s",
                 TerrainEngine.temperatureAt(c), c.temperature, c.humidity, engine(random).wind(pos.getX(), pos.getZ()), dev.tellus.engine.Biomes.name(biome)));
-        info.add(String.format("Tellus water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
+        info.add(String.format("Tellus Orogeny water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
                 c.lake ? " lake" : c.flood ? " flooded" : ""));
     }
 }

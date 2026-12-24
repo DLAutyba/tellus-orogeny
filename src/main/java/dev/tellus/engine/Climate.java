@@ -103,17 +103,20 @@ final class Climate {
 
     /** Wobble of climate borders, about -1..1: tongues and islands a few hundred blocks across. */
     double wobble(double x, double z) {
-        return edge.fbm(x, z, 1.0 / 420, 4) * 1.6 + 0.2 * fray(x, z);
+        return edge.fbm(x + aside(x, z), z + aside(z + 700, x - 300), 1.0 / 420, 2) * 1.5;
     }
 
     /** Which of several plant communities grows here, about -1..1: patches of 500 to 1000 blocks. */
     double variety(double x, double z) {
-        return edge.fbm(x + 30_000, z - 30_000, 1.0 / 1100, 5) * 1.8 + 0.1 * fray(x - 9_000, z + 4_000);
+        return edge.fbm(x + 30_000 + aside(x - 5_000, z), z - 30_000 + aside(z + 4_000, x), 1.0 / 1100, 3) * 1.7;
     }
 
-    /** Frays a border into tongues of 10 to 50 blocks: without it borders ran straight for a hundred blocks. */
-    double fray(double x, double z) {
-        return edge.sample(x / 43, z / 43) + 0.55 * edge.sample(x / 16 + 7.3, z / 16 - 3.1);
+    /**
+     * How far a border between biomes leaves its smooth line, in blocks: tongues of 20 to 70 blocks. (By moving it, not by
+     * adding fine noise to the climate: that strewed both sides with thousands of patches a few dozen blocks wide.)
+     */
+    private double aside(double x, double z) {
+        return 11 * edge.sample(x / 71 + 3.7, z / 71 - 8.1) + 3.5 * edge.sample(x / 21 - 6.4, z / 21 + 2.9);
     }
 
     /**

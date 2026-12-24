@@ -190,7 +190,9 @@ final class Erosion {
     /**
      * Gullies side by side down the slope, sharp ribs between them; the smaller ones follow the sides
      * of the bigger. (Stripes across the slope around scattered points, blended: where the slope
-     * turns they fork and join.) Every massif has its own mixture of sizes.
+     * turns they fork and join.) Every massif has its own mixture of sizes. The idea of stripes along the fall
+     * of the land is known from Clay John and from the erosion filter of Rune Skovbo Johansen (runevision, MPL-2.0);
+     * the code here is our own.
      */
     private void gullies(float[] h, int n, int ox, int oz, Teams.Team<float[]> team) {
         float[] s = new float[n * n], t = new float[n * n];

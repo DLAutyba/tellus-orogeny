@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 37;
+    public static final int ALGORITHM_VERSION = 38;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -184,8 +184,9 @@ public final class TerrainEngine {
         // (In humid country the ground is moist all over.)
         c.humidity = Math.min(1, c.humidity + c.lakeAir + c.moist * (1 - MathUtil.smoothstep(0.4, 0.6, c.humidity)));
         // Where there is just enough rain for trees they stand on the shady side of a hill, and grass on the sunny one.
-        double scarce = MathUtil.smoothstep(0.13, 0.21, c.humidity) * (1 - MathUtil.smoothstep(0.46, 0.6, c.humidity));
-        if (scarce > 0) c.humidity += 0.09 * scarce * (shade(x, z, c) + 0.25 * climate.fray(x + 12_000, z - 7_000));
+        // (Green grass, that is: with patches of dry steppe on every sunny slope the meadows looked stained.)
+        double scarce = MathUtil.smoothstep(0.28, 0.34, c.humidity) * (1 - MathUtil.smoothstep(0.46, 0.6, c.humidity));
+        if (scarce > 0) c.humidity = Math.max(0.275, c.humidity + 0.09 * scarce * shade(x, z, c));
         c.country = -1;
         // (By the height before erosion, so that it is the same however the column was sampled.)
         double height = c.height;
@@ -792,6 +793,7 @@ public final class TerrainEngine {
         double c = v[Macro.CONTINENT], uplift = v[Macro.UPLIFT], rift = v[Macro.RIFT], foreland = v[Macro.FORELAND], high = v[Macro.HIGH];
         double valley = v[Macro.VALLEY], old = v[Macro.OLD], tableland = v[Macro.TABLELAND], steepCoast = v[Macro.STEEP_COAST];
         double mx = x + v[Macro.WARP_X], mz = z + v[Macro.WARP_Z], mountain = v[Macro.MOUNTAIN];
+        if (Math.abs(c) < 0.05 && how != ROUGH) c += MathUtil.smoothstep(0.05, 0.025, Math.abs(c)) * Math.min(0.002, macro.slope(Macro.CONTINENT, x, z, out.macro)) * shoreLine(x, z);
         double base = c < 0 && c > -0.25 ? shoreFloor(x, z, c) : MathUtil.curve(c, CONT_X, CONT_Y);
         double land = MathUtil.smoothstep(-0.04, 0.2, c);
         base += UPLAND * high * (1 - 0.7 * valley);
@@ -864,6 +866,11 @@ public final class TerrainEngine {
         // shallow flats (no speckle of tiny islands).
         double fine = how == BARE || how == ROUGH ? 0 : (2.5 - 0.9 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
         fine *= 0.3 + 0.7 * MathUtil.smoothstep(0, 5, Math.abs(h - EngineSettings.SEA_LEVEL + 0.5));
+        // Hummocks and folds on the sides of the mountains, the steeper the more: smooth ones came down in even steps, like a staircase.
+        if (mountain > 6 && (how == FULL || how == MAP)) {
+            double lean = Math.min(0.9, macro.slope(Macro.MOUNTAIN, x, z, out.macro) + 0.8 * steep) * (1 - fire) * (1 - tableland) * MathUtil.smoothstep(6, 20, mountain);
+            if (lean > 0.03) fine += lean * (5 * detail.sample(x / 24.0 + 71.7, z / 24.0 - 33.4) + 2 * detail.sample(x / 9.5 - 19.2, z / 9.5 + 55.8));
+        }
         h += fine;
         out.detail = fine;
 
@@ -886,7 +893,9 @@ public final class TerrainEngine {
         size *= noRift;
         if (size > 0.5 && how != ROUGH) {
             // Low hills are also smaller and closer together, or they would read as flat ground.
-            out.hills = size * v[Macro.HILL_TOPS] * hills(x, z, mx, mz, MathUtil.smoothstep(26, 64, size), 4);
+            // (Moved a few blocks here and there: on their smooth sides the steps ran side by side like a staircase. Level ground stays level that way.)
+            double sx = 4.4 * detail.sample(x / 23.0 + 5.3, z / 23.0 - 9.7) + 1.7 * detail.sample(x / 9.0 - 2.4, z / 9.0 + 7.1), sz = 4.4 * detail.sample(x / 23.0 - 13.8, z / 23.0 + 1.9) + 1.7 * detail.sample(x / 9.0 + 8.8, z / 9.0 - 4.6);
+            out.hills = size * v[Macro.HILL_TOPS] * hills(x, z, mx + sx, mz + sz, MathUtil.smoothstep(26, 64, size), 4);
         } else {
             out.hills = 0;
         }
@@ -960,6 +969,11 @@ public final class TerrainEngine {
         // Long gentle foot, steeper towards a narrow crest.
         out[1] = crest;
         out[0] = 0.14 + 0.86 * crest * (0.45 + 0.55 * crest) * (0.15 + 0.85 * grow) * saddle;
+    }
+
+    /** How many blocks the shoreline is moved out here: small bays and points of land. (The coast noise has nothing smaller than three hundred blocks, and the shore ran straight.) */
+    private double shoreLine(int x, int z) {
+        return 21 * shore.sample(x / 127.0 + 31.4, z / 127.0 - 8.2) + 9 * shore.sample(x / 51.0 - 5.5, z / 51.0 + 44.7) + 3 * shore.sample(x / 19.0 + 9.1, z / 19.0 + 2.6);
     }
 
     /**

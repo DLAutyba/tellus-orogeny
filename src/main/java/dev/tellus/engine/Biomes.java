@@ -59,9 +59,8 @@ public final class Biomes {
         double t = Climate.at(t0, y);
         double h = c.humidity + 0.07 * wobble;
 
-        boolean river = c.riverWidth >= RIVER_WIDTH && !c.offshore;
-        // At its mouth the colour of the sea runs into the river in tongues. (They met in a straight line from bank to bank.)
-        if (river && c.waterTop == sea - 1 && c.continent < 0.03 && c.continent < 0.01 + 0.013 * climate.fray(x - 3_000, z + 8_000)) river = false;
+        // (A bar that stands out of the water has the grass of the country around it.)
+        boolean river = c.riverWidth >= RIVER_WIDTH && !c.offshore && c.waterTop > Math.floor(c.height);
         if (river || c.lake) {
             // Fish live here, and nothing is built on it. Frozen exactly where the land around it
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.

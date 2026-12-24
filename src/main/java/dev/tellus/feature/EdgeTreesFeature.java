@@ -1,5 +1,6 @@
 package dev.tellus.feature;
 
+import dev.tellus.world.ShoreRoom;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -63,7 +64,7 @@ public final class EdgeTreesFeature extends Feature<NoneFeatureConfiguration> {
             }
             if (wood == null) continue;
             BlockPos pos = new BlockPos(x, y, z);
-            if (!level.getBlockState(pos.below()).is(BlockTags.DIRT) || !level.getBlockState(pos).canBeReplaced()) continue;
+            if (!ShoreRoom.dry(level, x, z) || !level.getBlockState(pos.below()).is(BlockTags.DIRT) || !level.getBlockState(pos).canBeReplaced()) continue;
             ConfiguredFeature<?, ?> tree = level.registryAccess().registryOrThrow(Registries.CONFIGURED_FEATURE).get(tree(wood, rnd));
             any |= tree != null && tree.place(level, ctx.chunkGenerator(), rnd, pos);
         }

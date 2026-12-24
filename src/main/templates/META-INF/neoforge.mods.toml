@@ -12,7 +12,7 @@ credits="Architecture inspired by the analysis of StrataFront by lenentwin (MPL-
 displayURL="https://github.com/DLAutyba/tellus-orogeny"
 description='''
 Realistic terrain generation: continents, mountain belts, plateaus, climate and rivers with real hydrology.
-Successor to Orogeny.
+Successor to Orogeny. Not related to the mod Tellus by Yucareux, which recreates the real Earth.
 '''
 
 [[dependencies.${mod_id}]]

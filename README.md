@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.8.4). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.5). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -53,6 +53,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.8.5 | Rivers as smooth, even ribbons in three kinds of valleys, wider brooks, no trees or cane crowding the water, cleaner biome borders and slopes |
 | 0.8.4 | Wind, rain, relief and sand work together: rain shadows, woods on the shady side of hills, dunes across the wind, a snow line that follows the rain |
 | 0.8.3 | A river is one clean ribbon of water: nothing stands or lies across it, and its bed is of one tone |
 | 0.8.2 | River valleys from barely there to deep ones with terraces, by water, slope, rock and age of the land; water comes down little by little; green strips along desert rivers; a new semi-desert |
@@ -99,13 +100,16 @@ gradlew runClient    # start the game with the mod
 
 ## Credits
 
-- Terrain ideas and data from Orogeny (same author).
+- Ideas, data and the code of the cliff vines from Orogeny (MIT, same author).
 - Architecture inspired by the analysis of [StrataFront](https://github.com/lenentwin/StrataFront) by
   **lenentwin** (MPL-2.0). Tellus Orogeny does not contain StrataFront code. All rights to StrataFront
   belong to its author.
 
 - The way valleys branch on mountain sides follows an idea from *Dendry: A Procedural Model for Dendritic
   Patterns* by M. Gaillard, B. Benes, E. Guérin, E. Galin, D. Rohmer and M.-P. Cani (I3D 2019). Own code.
+- The idea of gullies as stripes that run down the slope is known from Clay John and from the
+  [erosion filter](https://blog.runevision.com/2026/03/fast-and-gorgeous-erosion-filter.html) of Rune Skovbo
+  Johansen (MPL-2.0). Own code.
 - Some ideas from Monolith WorldGen (same author).
 - Not related to the mod [Tellus](https://modrinth.com/mod/tellus) by Yucareux, which recreates the real Earth.
 
