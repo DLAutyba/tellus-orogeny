@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 36;
+    public static final int ALGORITHM_VERSION = 37;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -66,10 +66,14 @@ public final class TerrainEngine {
         public double hills;
         /** Highest hills of this area, in blocks: how rough the land is around here. */
         public double hillSize;
+        /** The same without the sides of mountains. */
+        double rolling;
         /** Temperature here at sea level, in degrees; see {@link Climate#at} for the ground's height. */
         public double temperature;
         /** 0 desert .. 1 rain forest. */
         public double humidity;
+        /** The same without what lakes, rivers and shady slopes add: what the wind alone brings. */
+        double rain;
         /** What the lakes around add to it, and what rivers do through the ground ({@link Hydrology#moisten}). */
         double lakeAir, moist;
         /** How much this is the floor of a broad river valley, 0..1. */
@@ -97,6 +101,8 @@ public final class TerrainEngine {
         public boolean ash;
         /** Lava in a crater, level with the ground around it. */
         public boolean lava;
+        /** A dune: loose sand however steep it is. */
+        public boolean dune;
         /** The ground in the middle of the crater asked for last. */
         private Volcanoes.Volcano crater;
         private double craterFloor;
@@ -157,10 +163,12 @@ public final class TerrainEngine {
         this.volcanoes = new Volcanoes(Hash.derive(seed, 41), plates, this::underVolcano);
         this.erosion = new Erosion(Hash.derive(seed, 40), this);
         this.climate = new Climate(seed, this);
+        this.dunes = new Dunes(Hash.derive(seed, 55));
         this.hydrology = new Hydrology(seed, this);
     }
 
     private final Climate climate;
+    private final Dunes dunes;
     private final Macro macro;
     private final Valleys valleys;
     private final Volcanoes volcanoes;
@@ -175,6 +183,9 @@ public final class TerrainEngine {
         climate.sample(x, z, c);
         // (In humid country the ground is moist all over.)
         c.humidity = Math.min(1, c.humidity + c.lakeAir + c.moist * (1 - MathUtil.smoothstep(0.4, 0.6, c.humidity)));
+        // Where there is just enough rain for trees they stand on the shady side of a hill, and grass on the sunny one.
+        double scarce = MathUtil.smoothstep(0.13, 0.21, c.humidity) * (1 - MathUtil.smoothstep(0.46, 0.6, c.humidity));
+        if (scarce > 0) c.humidity += 0.09 * scarce * (shade(x, z, c) + 0.25 * climate.fray(x + 12_000, z - 7_000));
         c.country = -1;
         // (By the height before erosion, so that it is the same however the column was sampled.)
         double height = c.height;
@@ -183,6 +194,41 @@ public final class TerrainEngine {
         c.height = height;
         if (c.country < 0) c.country = b;
         return b;
+    }
+
+    /**
+     * How far the ground leans away from the sun: 1 on a side that rises to the south, -1 on one that falls to it. By the
+     * hills and the great ranges alone, so that it is the same however the column was sampled.
+     */
+    private double shade(int x, int z, Column c) {
+        double[] v = c.macro.v;
+        double rise = 0;
+        if (c.rolling > 6) {
+            double mx = x + v[Macro.WARP_X], mz = z + v[Macro.WARP_Z], large = MathUtil.smoothstep(26, 64, c.rolling);
+            rise = c.rolling * v[Macro.HILL_TOPS] * (hills(x, z + 22, mx, mz + 22, large, 2) - hills(x, z - 22, mx, mz - 22, large, 2)) / 44;
+        }
+        if (v[Macro.MOUNTAIN] > 20) rise += (macro.value(Macro.MOUNTAIN, x, z + 60, c.macro) - macro.value(Macro.MOUNTAIN, x, z - 60, c.macro)) / 120;
+        return MathUtil.clamp(rise / 0.2, -1, 1);
+    }
+
+    /** The shape of the hills, 0..1; {@code large}: how much they are of the large kind. */
+    private double hills(double x, double z, double mx, double mz, double large, int fine) {
+        // A second, finer warp makes the valleys wind; tops differ in height from hill to hill.
+        double hx = mx + 46 * warp.fbm(x - 3000, z + 7000, 1.0 / 310, 2);
+        double hz = mz + 46 * warp.fbm(x + 5000, z + 1000, 1.0 / 310, 2);
+        double shape = large > 0 ? hills.dissected(hx, hz, 1.0 / 980, fine) : 0;
+        return large < 1 ? MathUtil.lerp(large, hills.dissected(hx + 7000, hz, 1.0 / 460, Math.min(fine, 3)), shape) : shape;
+    }
+
+    /** How high the wind has heaped up sand on a column of a desert (see {@link Dunes}): only in flat dry country, and not by water. */
+    private double sand(int x, int z, Column c, Hydrology.Water w) {
+        double much = (1 - MathUtil.smoothstep(0.05, 0.25, c.rugged)) * (1 - MathUtil.smoothstep(14, 42, c.hillSize)) * MathUtil.smoothstep(0.05, 0.16, c.continent);
+        if (much > 0) much *= dunes.sea(x, z);
+        if (much <= 0) return 0;
+        climate.sample(x, z, c);
+        much *= (1 - MathUtil.smoothstep(0.05, 0.135, c.humidity)) * MathUtil.smoothstep(13.8, 16, temperatureAt(c));
+        if (much > 0) much *= hydrology.hillRoom(x, z, 10, w, c.lakes);
+        return much <= 0 ? 0 : much * dunes.at(x, z, climate.wind(x, z));
     }
 
     /**
@@ -196,7 +242,7 @@ public final class TerrainEngine {
         climate.sample(x, z, c);
         // (The borders wobble by two degrees at most.)
         double coldest = c.temperature - 2.5;
-        return Climate.at(coldest, high) < Biomes.snowLine(coldest) + 4.6;
+        return Climate.at(coldest, high) < Biomes.snowLine(coldest, c.rain) + 4.6;
     }
 
     /**
@@ -207,7 +253,7 @@ public final class TerrainEngine {
         volcanoes.at(x, z, true, c.volcano);
         if (c.volcano.hot()) return NO_SNOW;
         climate.sample(x, z, c);
-        return climate.snow(x, z, y, south, hollow, slope, c.temperature);
+        return climate.snow(x, z, y, south, hollow, slope, c.temperature, c.rain);
     }
 
     /** Where the wind comes from at a place, like NW. */
@@ -246,7 +292,7 @@ public final class TerrainEngine {
         out.slide = 8;
         out.worn = 0;
         out.lakeAir = out.moist = out.floor = 0;
-        out.scree = false;
+        out.scree = out.dune = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
         out.beach = 0.006;
     }
@@ -277,7 +323,7 @@ public final class TerrainEngine {
         // Water and frost wear down the mountains only; the plains know nothing of it.
         double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0, face = out.face;
         out.face = out.worn = 0;
-        out.scree = out.ash = out.lava = false;
+        out.scree = out.ash = out.lava = out.dune = false;
         out.baseHeight = out.height + out.hills + worn;
         out.riverWidth = 0;
         out.lake = false;
@@ -333,6 +379,11 @@ public final class TerrainEngine {
                 ground = Strata.top(ground, out.face, out.fold);
                 out.worn += ground - out.plain;
             }
+        }
+        if (!w.lake && Double.isNaN(w.surface)) {
+            double sand = sand(x, z, out, w);
+            ground += sand;
+            out.dune = sand > 0.8;
         }
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
         out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
@@ -834,14 +885,8 @@ public final class TerrainEngine {
         // None on the floors of rifts, which may lie under the sea.
         size *= noRift;
         if (size > 0.5 && how != ROUGH) {
-            // A second, finer warp makes the valleys wind; tops differ in height from hill to hill.
-            double hx = mx + 46 * warp.fbm(x - 3000, z + 7000, 1.0 / 310, 2);
-            double hz = mz + 46 * warp.fbm(x + 5000, z + 1000, 1.0 / 310, 2);
             // Low hills are also smaller and closer together, or they would read as flat ground.
-            double large = MathUtil.smoothstep(26, 64, size);
-            double shape = large > 0 ? hills.dissected(hx, hz, 1.0 / 980, 4) : 0;
-            if (large < 1) shape = MathUtil.lerp(large, hills.dissected(hx + 7000, hz, 1.0 / 460, 3), shape);
-            out.hills = size * v[Macro.HILL_TOPS] * shape;
+            out.hills = size * v[Macro.HILL_TOPS] * hills(x, z, mx, mz, MathUtil.smoothstep(26, 64, size), 4);
         } else {
             out.hills = 0;
         }
@@ -866,6 +911,7 @@ public final class TerrainEngine {
             double end = (v[Macro.ICE] + 0.09 * out.valleys.deep - 0.4 + 0.03 * detail.sample(x / 83.0 + 6.6, z / 83.0)) / 0.05;
             if (Math.abs(end) < 1) out.hills += (6 + 4 * detail.sample(x / 41.0, z / 41.0 - 3.5)) * MathUtil.bump(end) * MathUtil.smoothstep(0.4, 0.7, out.valleys.deep);
         }
+        out.rolling = size;
         out.hillSize = size + 100 * steep;
         out.rugged = rugged;
 

@@ -60,6 +60,8 @@ public final class Biomes {
         double h = c.humidity + 0.07 * wobble;
 
         boolean river = c.riverWidth >= RIVER_WIDTH && !c.offshore;
+        // At its mouth the colour of the sea runs into the river in tongues. (They met in a straight line from bank to bank.)
+        if (river && c.waterTop == sea - 1 && c.continent < 0.03 && c.continent < 0.01 + 0.013 * climate.fray(x - 3_000, z + 8_000)) river = false;
         if (river || c.lake) {
             // Fish live here, and nothing is built on it. Frozen exactly where the land around it
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.
@@ -125,7 +127,8 @@ public final class Biomes {
             if (t0 - t > 5.5 && t < 10 && variety > 0.42) return h > 0.4 && h < 0.72 ? CHERRY : ALPINE_MEADOW;
             if (h < 0.43) return variety > -0.05 ? FOREST : PLAINS;
             if (variety < -0.62) return PLAINS; // clearings
-            if (t < 9.5) return variety > 0.2 ? BIRCH_FOREST : h > 0.66 ? OLD_BIRCH : variety < -0.25 ? TAIGA : FOREST;
+            // (High up in the game's own taiga it snows, however mild the country: white trees stood among green ones.)
+            if (t < 9.5) return variety > 0.2 ? BIRCH_FOREST : h > 0.66 ? OLD_BIRCH : variety < -0.25 ? y + 10 * wobble > 135 ? MONTANE_FOREST : TAIGA : FOREST;
             // (Dark forests, with their giant mushrooms, belong in valleys, not on ridges.)
             if (h > 0.7) return valley ? DARK_FOREST : variety > 0 ? OLD_BIRCH : FOREST;
             return variety > 0.6 ? FLOWER_FOREST : variety < -0.42 ? BIRCH_FOREST : FOREST;
@@ -159,16 +162,17 @@ public final class Biomes {
 
     /**
      * Colder than this (at the place itself) snow lies all year. In cold countries it comes soon after the last
-     * trees; the milder the country, the more bare belts of meadow and rock lie between.
+     * trees; the milder the country, the more bare belts of meadow and rock lie between. On mountains that catch the
+     * rain it lies some twenty blocks lower, for more of it falls than melts, and on those behind them as much higher.
      */
-    static double snowLine(double t0) {
-        return MathUtil.lerp(MathUtil.smoothstep(3.5, 7.5, t0), LASTING_SNOW, -3.4);
+    static double snowLine(double t0, double rain) {
+        return MathUtil.lerp(MathUtil.smoothstep(3.5, 7.5, t0), LASTING_SNOW, -3.4 + 3.4 * MathUtil.clamp(rain - 0.4, -0.4, 0.4));
     }
 
     /** Beyond the treeline: tundra in cold lowlands, the alpine belts on mountains. */
     private static int cold(TerrainEngine.Column c, double t0, double t, double h, double y, double variety) {
         boolean low = t0 < 5 && y < EngineSettings.SEA_LEVEL + 110;
-        if (t >= snowLine(t0)) return low ? TUNDRA : t > -1 ? ALPINE_MEADOW : STONY_PEAKS;
+        if (t >= snowLine(t0, c.rain)) return low ? TUNDRA : t > -1 ? ALPINE_MEADOW : STONY_PEAKS;
         if (low) {
             if (t > -4.3 && h > 0.34 && variety > -0.5) return SNOWY_TAIGA;
             return t < -3.5 && h > 0.62 && variety > 0.62 ? ICE_SPIKES : SNOWY_PLAINS;

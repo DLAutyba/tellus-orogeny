@@ -458,10 +458,11 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ(), high = EngineSettings.MIN_Y;
         for (int k = 0; k < 9; k++) high = Math.max(high, level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, bx + k / 3 * 7, bz + k % 3 * 7));
         if (!engine.snowNear(bx + 8, bz + 8, high + 8, col)) return;
-        // The ground of the chunk and three blocks around it, without trees.
+        // The ground of the chunk and three blocks around it, without trees. (Water as it stands: by the bed of
+        // a river its bank was a steep slope, and white blocks lay along it in a row.)
         int m = 3, w = 16 + 2 * m;
         int[] h = new int[w * w];
-        for (int k = 0; k < h.length; k++) h[k] = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, bx - m + k % w, bz - m + k / w);
+        for (int k = 0; k < h.length; k++) h[k] = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, bx - m + k % w, bz - m + k / w);
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(), under = new BlockPos.MutableBlockPos();
         for (int k = 0; k < 256; k++) {
             int x = bx + (k & 15), z = bz + (k >> 4), q = ((k >> 4) + m) * w + (k & 15) + m;

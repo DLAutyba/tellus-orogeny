@@ -38,8 +38,8 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
 
     private enum Land {
         // How much of the bank is bare, and how dense plants stand elsewhere; trunks, boulders per chunk of bank.
-        MEADOW(0.55, 0.6, 0.04, 0.03), FOREST(0.42, 0.6, 0.2, 0.06), TAIGA(0.45, 0.55, 0.22, 0.16), WET(0.32, 0.7, 0.24, 0.03),
-        SAVANNA(0.62, 0.45, 0.03, 0.05), DESERT(0.5, 0.5, 0.01, 0.03), COLD(0.62, 0.35, 0.02, 0.28);
+        MEADOW(0.55, 0.6, 0.04, 0.02), FOREST(0.42, 0.6, 0.2, 0.05), TAIGA(0.45, 0.55, 0.22, 0.14), WET(0.32, 0.7, 0.24, 0.03),
+        SAVANNA(0.62, 0.45, 0.03, 0), DESERT(0.5, 0.5, 0.01, 0), COLD(0.62, 0.35, 0.02, 0.24);
 
         final double bare, dense, trunks, boulders;
 
@@ -291,22 +291,39 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         return s.isAir() || s.canBeReplaced() && s.getFluidState().isEmpty();
     }
 
-    /** A boulder of one kind of stone, partly in the ground, on the bank. (In the shallows it looked like a cube left there by mistake.) */
+    /**
+     * A boulder of one kind of stone on the bank: two or three lumps grown together, never a square slab or a cross.
+     * (In the shallows it looked like a cube left there by mistake.)
+     */
     private static void boulder(WorldGenLevel level, RandomSource rnd, int x, int z, int x0, int z0, int[] ground, int[] water,
                                 Land land, BlockPos.MutableBlockPos pos) {
         int k = (z - z0) * SIZE + x - x0;
         if (water[k] > 0) return;
-        Block stone = land == Land.WET || land == Land.FOREST && rnd.nextBoolean() ? Blocks.MOSSY_COBBLESTONE
-                : land == Land.DESERT ? Blocks.SANDSTONE : rnd.nextInt(3) == 0 ? Blocks.ANDESITE : rnd.nextBoolean() ? Blocks.COBBLESTONE : Blocks.STONE;
-        double rx = 0.7 + rnd.nextDouble(), rz = 0.7 + rnd.nextDouble(), ry = 0.7 + 0.8 * rnd.nextDouble();
-        for (int dy = -1; dy <= 1; dy++) {
+        Block stone = land == Land.WET || land == Land.FOREST && rnd.nextBoolean() ? Blocks.MOSSY_COBBLESTONE : rnd.nextInt(3) == 0 ? Blocks.ANDESITE : rnd.nextBoolean() ? Blocks.COBBLESTONE : Blocks.STONE;
+        // The first lump is the largest and two blocks high at most; the others lean on it.
+        double turn = rnd.nextDouble() * 2 * Math.PI;
+        int lumps = 2 + rnd.nextInt(2);
+        double[] cx = new double[lumps], cz = new double[lumps], r = new double[lumps];
+        for (int n = 0; n < lumps; n++) {
+            r[n] = n == 0 ? 1.05 + 0.5 * rnd.nextDouble() : 0.6 + 0.4 * rnd.nextDouble();
+            double off = n == 0 ? 0.3 : r[0] + 0.1, way = turn + n * (1.7 + 1.4 * rnd.nextDouble());
+            cx[n] = off * Math.cos(way);
+            cz[n] = off * Math.sin(way);
+        }
+        for (int dy = 0; dy <= 1; dy++) {
             for (int dz = -2; dz <= 2; dz++) {
                 for (int dx = -2; dx <= 2; dx++) {
-                    if (dx * dx / (rx * rx) + dy * dy / (ry * ry) + dz * dz / (rz * rz) > 1) continue;
+                    boolean in = false;
+                    for (int n = 0; n < lumps; n++) {
+                        double a = dx - cx[n], b = dz - cz[n];
+                        in |= a * a + b * b + 1.2 * dy * dy < r[n] * r[n];
+                    }
+                    if (!in || water[k + dz * SIZE + dx] > 0) continue;
                     pos.set(x + dx, ground[k] + dy, z + dz);
-                    BlockState there = level.getBlockState(pos);
-                    // It takes the place of soil, plants and water, not of what others have built.
-                    if (!there.getFluidState().isEmpty() || (dy < 0 ? !level.isEmptyBlock(pos.above()) || there.isAir() : !there.canBeReplaced())) continue;
+                    // It takes the place of plants, not of what others have built, and stands on the ground.
+                    if (!free(level, pos) || dy == 0 && !firm(level, pos.move(Direction.DOWN))) continue;
+                    if (dy == 1 && !level.getBlockState(pos.move(Direction.DOWN)).is(stone)) continue;
+                    pos.set(x + dx, ground[k] + dy, z + dz);
                     level.setBlock(pos, stone.defaultBlockState(), 2);
                 }
             }

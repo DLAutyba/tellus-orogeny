@@ -3823,11 +3823,12 @@ final class Hydrology {
     /**
      * How much of its hills a column keeps, 0..1: none by rivers and lakes, so they lie in open
      * valleys, and all of them a little further out. The higher the hills, the wider the valley,
-     * which keeps its sides walkable.
+     * which keeps its sides walkable. Between two rivers what is left is a rounded ridge: by the nearer
+     * one alone it had an edge as straight as a knife's.
      */
     double hillRoom(double x, double z, double size, Water w, double[] lakes) {
         double wide = MathUtil.clamp(50 + 2.3 * size, 60, 320);
-        double room = 1;
+        double taken = 0;
         for (int k = 0; k < w.near; k++) {
             double d = w.nearRiver[5 * k], half = w.nearRiver[5 * k + 1], beyond = w.nearRiver[5 * k + 3];
             // The floodplain grows with the river; a brook runs in a narrow valley between the
@@ -3835,19 +3836,27 @@ final class Hydrology {
             double brook = 1 - MathUtil.smoothstep(0.85, 1.9, half);
             double from = MathUtil.lerp(brook, 13, 4) + 1.5 * Math.min(half, 40);
             double reach = w.nearRiver[5 * k + 2] - half - 5, to = Math.min(from + wide * (1 - 0.45 * brook), reach);
-            room = Math.min(room, MathUtil.smoothstep(from, to, d));
+            double room = MathUtil.smoothstep(from, to, d);
             // (Nor do they stand on the floor of its broad valley or on the terraces.)
             if (beyond < 0.8 * wide) room = Math.min(room, MathUtil.lerp(MathUtil.smoothstep(reach - 110, reach, d), MathUtil.smoothstep(0, 0.8 * wide, beyond), 1));
             if (room <= 0) return 0;
+            taken += taken(room);
         }
-        double from = LAKE_REACH + 12;
+        double from = LAKE_REACH + 12, room = 1;
         double to = Math.min(LAKE_ROOM, from + wide);
         for (int k = 0; k < lakes.length; k += 2) {
             double dx = lakes[k] - x, dz = lakes[k + 1] - z;
             double d2 = dx * dx + dz * dz;
             if (d2 < to * to) room = Math.min(room, MathUtil.smoothstep(from, to, Math.sqrt(d2)));
         }
-        return room;
+        if (room <= 0) return 0;
+        taken += taken(room);
+        return taken == 0 ? 1 : 1 / Math.sqrt(Math.sqrt(1 + taken));
+    }
+
+    private static double taken(double room) {
+        double q = 1 / (room * room);
+        return q * q - 1;
     }
 
     /**
@@ -4106,7 +4115,8 @@ final class Hydrology {
         out.dryBed = dryBed;
         out.shore = out.stony && !lake && Double.isNaN(surface) && !dryBed;
         out.salt = out.crust && !lake && Double.isNaN(surface) && !dryBed;
-        out.offshore = !lake && !Double.isNaN(channel) && preRiver < EngineSettings.SEA_LEVEL - 1;
+        // (Its bed passes into the sand of the sea floor in tongues, not along a line from bank to bank.)
+        out.offshore = !lake && !Double.isNaN(channel) && preRiver < EngineSettings.SEA_LEVEL && preRiver < EngineSettings.SEA_LEVEL - 1.2 + 1.3 * grains(x, z, 14);
         out.damp = !lake && Double.isNaN(surface) && !dryBed && !out.shore && !out.salt && (out.soaked || soaked(x, z, ground, pieces, near, count));
         out.bank = lake || !Double.isNaN(surface) || delta ? 0 : bankOf(x, z, ground, dryBed, pieces, near, nearK, count);
         if (out.bank == 0 && !lake && !delta && !dryBed && Double.isNaN(surface) && inValley(ground, out)) out.bank = Surface.EARTH;

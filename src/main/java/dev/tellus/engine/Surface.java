@@ -24,7 +24,7 @@ public final class Surface {
 
     // Kinds of water a column belongs to.
     public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
-            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23, EARTH = 24;
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23, EARTH = 24, DUNE = 25;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -34,7 +34,7 @@ public final class Surface {
 
     public static byte kind(TerrainEngine.Column c) {
         return c.lake ? LAKE : c.flood ? MARSH : c.offshore ? LAND : c.delta ? DELTA : c.dryBed ? c.bank != 0 ? c.bank : DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
-                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? c.bank : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 && c.bank != EARTH ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.ash ? ASH : c.scree ? SCREE : c.bank;
+                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? c.bank : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 && c.bank != EARTH ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.ash ? ASH : c.scree ? SCREE : c.dune ? DUNE : c.bank;
     }
 
     /** For {@link TerrainEngine.Column#beach}: grass, forest or rock down to the water. */
@@ -176,7 +176,8 @@ public final class Surface {
         double style = blob(0x5EDCL, x / 105.0, z / 105.0) + 0.18 * (middle - 0.5) + 0.01 * (Hash.unit(rnd) - 0.5), soft = 0.7 * blob(0x5EDDL, x / 21.0, z / 21.0) + 0.3 * middle;
         boolean high = h[k] >= sea + 100;
         int waterTop = water[k];
-        boolean wet = waterTop > top;
+        // (Under snow a river comes down by whole blocks of ice: flowing water never freezes, and each slide lay as a dark band across the ice.)
+        boolean wet = waterTop > top, ice = Biomes.snowy(biome[k]);
 
         // Water from the neighbours: a higher wet neighbour pours into this column (a fall, or a
         // one-block rapid); a lower dry neighbour would let it spill.
@@ -188,7 +189,7 @@ public final class Surface {
             if (water[m] == waterTop) around++;
             if (kind[m] != MARSH) nearKind = Math.max(nearKind, kind[m] == BROOK ? STREAM : kind[m]);
             // (Not where that water has come down to this one as a slide.)
-            if (wet && water[m] > waterTop && (slide == null || slide[m] == 8 || water[m] > waterTop + 1)) pour = Math.max(pour, water[m]);
+            if (wet && water[m] > waterTop && (water[m] > waterTop + 1 || !ice && (slide == null || slide[m] == 8))) pour = Math.max(pour, water[m]);
         }
         // No puddle and no islet of a single block by a river.
         if (kind[k] == RIVER || kind[k] == STREAM || kind[k] == MARSH) {
@@ -262,8 +263,8 @@ public final class Surface {
                 boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.STONY_SHORE;
                 topBlock = top >= sea && (rnd & 6) != 0 || cold && v < 0.6 ? GRAVEL : SAND;
             }
-            if ((kind[k] == STREAM || kind[k] == RIVER || kind[k] == BROOK && topBlock != MUD) && pour == Integer.MIN_VALUE && topBlock != MOSSY) {
-                // Loose stones on the bed, and now and then a boulder standing on it.
+            if ((kind[k] == STREAM || kind[k] == RIVER || kind[k] == BROOK && topBlock != MUD) && pour == Integer.MIN_VALUE && topBlock != MOSSY && !sandy(b)) {
+                // Loose stones on the bed, and now and then a boulder standing on it. (None in the sand of a desert.)
                 int roll = (int) ((rnd >>> 20) % 1000);
                 // (Few: many of them made the bed look like noise.)
                 int chance = kind[k] == RIVER ? 3 : top > sea + 80 ? 35 : 10;
@@ -320,15 +321,23 @@ public final class Surface {
         } else {
             // (The sides of a broad valley are of earth: the river cut them into its own old plains. Only hard layers stand bare.)
             boolean earth = kind[k] == SOFT || kind[k] == EARTH && slope > 0.5 && Strata.hard(top + Strata.fold(x, z)) < 0.75;
-            topBlock = ground(b, earth && slope < 2.8 ? 0.5 * slope : slope, v, x, z, top, r);
+            // (Dunes are loose sand to the crest, without rock in their steep side.)
+            topBlock = ground(b, kind[k] == DUNE ? Math.min(0.4, slope) : earth && slope < 2.8 ? 0.5 * slope : slope, v, x, z, top, r);
             // (The bank of a river in the desert is the sand it cut into, not a kerb of sandstone.)
             if (topBlock == SANDSTONE && nearKind != LAND && top <= nextWet + 3) topBlock = v < 0.62 ? SAND : v < 0.8 ? PACKED_MUD : COARSE;
+            // (Nor in a meadow or a wood a kerb of rock: only where the slope goes on behind it. The step down to the water is earth.)
+            boolean bands = r.strata == BANDS && topBlock != RED_SAND && topBlock != GRASS && topBlock != COARSE;
+            if ((bands || r.strata == ROCK) && nearKind != LAND && top <= nextWet + 3 && b != Biomes.STONY_PEAKS && !Biomes.snowy(b)
+                    && Math.max(Math.max(h[k + 1], h[k - 1]), Math.max(h[k + stride], h[k - stride])) < h[k] + 1.6) {
+                topBlock = bands ? RED_SAND : v < 0.35 ? COARSE : GRASS;
+                if (!bands) r.strata = PLAIN;
+            }
             filler = topBlock == GRASS || topBlock == PODZOL || topBlock == COARSE ? DIRT : topBlock;
             if (r.strata == ROCK || r.strata == BANDS && topBlock != RED_SAND && filler != DIRT) fillerDepth = 0;
         }
         // Water plants in patches on soft beds of rivers, lakes and deltas (the sea has its own).
         r.plant = NO_PLANT;
-        r.slide = wet && waterTop == water[k] && slide != null ? slide[k] : 8;
+        r.slide = wet && !ice && waterTop == water[k] && slide != null ? slide[k] : 8;
         if (wet && kind[k] != LAND && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14
                 && topBlock != COBBLE && topBlock != MOSSY && topBlock != STONE) {
             double g = blob(0x6EA55L, x / 10.0, z / 10.0);
@@ -432,19 +441,22 @@ public final class Surface {
         boolean red = b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS, grassy = !red && b != Biomes.DESERT;
         int sand = red ? RED_SAND : SAND, roll = (int) ((rnd >>> 20) % 1000);
         boolean side = kind == DRY_SIDE;
+        // One kind of ground for a long stretch of it, with a little of its like. (All kinds at once looked like a paved path.)
+        double main = blob(0xD21A72L, x / 80.0, z / 80.0) + 0.06 * (v - 0.5);
+        boolean gravel = !red && main > 0.5;
         // Stones: more in a big bed and in the mountains, fewer as they are buried.
-        if (roll < (age < 0.62 ? (kind == DRY_BIG ? 45 : 22) : 8) + (high ? 60 : 0)) return high && (rnd >>> 41 & 1) == 0 ? ANDESITE : COBBLE;
+        if (roll < (age < 0.62 && gravel ? (kind == DRY_BIG ? 45 : 22) : 5) + (high ? 60 : 0)) return high && (rnd >>> 41 & 1) == 0 ? ANDESITE : COBBLE;
         if (age < 0.4) {
             if (kind == DRY_BIG && blob(0xD21A70L, x / 5.0, z / 5.0) > 0.9 && blob(0xD21A71L, x / 60.0, z / 60.0) > 0.6) return MUD;
-            if (side) return v < 0.34 ? PACKED_MUD : v < 0.62 ? COARSE : v < 0.72 ? GRAVEL : -1;
-            return v < 0.4 ? PACKED_MUD : v < 0.66 ? GRAVEL : v < 0.76 ? COARSE : sand;
+            if (side) return v < 0.55 ? (gravel ? GRAVEL : COARSE) : -1;
+            return gravel ? GRAVEL : v < 0.24 ? COARSE : PACKED_MUD;
         }
         if (age < 0.62) {
-            if (side) return v < 0.4 ? sand : v < 0.58 ? COARSE : -1;
-            return v < 0.42 ? GRAVEL : v < 0.68 ? sand : v < 0.78 ? COARSE : PACKED_MUD;
+            if (side) return v < 0.5 ? (gravel ? COARSE : sand) : -1;
+            return gravel ? GRAVEL : v < 0.16 ? COARSE : sand;
         }
         if (side) return grassy || v > 0.4 ? -1 : COARSE;
-        return grassy ? (v < 0.4 ? COARSE : v < 0.52 ? GRAVEL : -1) : v < 0.62 ? sand : v < 0.74 ? GRAVEL : COARSE;
+        return grassy ? (v < 0.5 ? COARSE : -1) : v < 0.14 ? COARSE : sand;
     }
 
     /**
