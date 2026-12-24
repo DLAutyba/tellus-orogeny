@@ -345,9 +345,9 @@ public final class Surface {
         if (high) return belt >= BED ? GRAVEL : style < 0.4 ? -1 : style < 0.66 ? (belt == MARGIN ? GRAVEL : COARSE) : belt == MARGIN ? COBBLE : GRAVEL;
         if (wetland(b)) return belt >= BED || belt == MARGIN ? MUD : style < 0.4 ? -1 : style < 0.62 ? ROOTED : MOSS;
         return switch (b) {
-            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA ->
+            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA, Biomes.SEMI_DESERT ->
                     belt >= BED ? SAND : belt == STRIP ? COARSE : style < 0.55 ? PACKED_MUD : SAND;
-            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.CHERRY ->
+            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.CHERRY, Biomes.STEPPE ->
                     belt >= BED ? (style < 0.58 ? GRAVEL : SAND) : style < 0.36 ? -1 : belt == STRIP ? COARSE : style < 0.48 ? MUD : style < 0.58 ? GRAVEL : SAND;
             case Biomes.TAIGA, Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.MONTANE_FOREST ->
                     belt >= BED ? GRAVEL : style < 0.36 ? -1 : belt == STRIP ? (style < 0.55 ? PODZOL : COARSE) : style < 0.5 ? MUD : GRAVEL;
@@ -419,9 +419,9 @@ public final class Surface {
             case Biomes.FOREST, Biomes.FLOWER_FOREST, Biomes.BIRCH_FOREST, Biomes.OLD_BIRCH, Biomes.CHERRY, Biomes.TAIGA,
                  Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.MONTANE_FOREST ->
                     stretch < 0.36 ? -1 : stretch < 0.6 ? (u < 0.3 ? COARSE : -1) : u > 0.7 ? MOSS : -1;
-            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.ALPINE_MEADOW ->
+            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.ALPINE_MEADOW, Biomes.STEPPE, Biomes.TUNDRA ->
                     u < 0.24 && stretch > 0.5 ? COARSE : -1;
-            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> u < 0.27 ? CLAY : u > 0.73 ? COARSE : -1;
+            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.SEMI_DESERT -> u < 0.27 ? CLAY : u > 0.73 ? COARSE : -1;
             default -> -1;
         };
     }
@@ -435,7 +435,7 @@ public final class Surface {
             case Biomes.BADLANDS, Biomes.WOODED_BADLANDS -> {
                 return v < 0.6 ? RED_SAND : GRAVEL;
             }
-            case Biomes.DESERT, Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> {
+            case Biomes.DESERT, Biomes.SEMI_DESERT, Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> {
                 return v < 0.64 ? SAND : GRAVEL;
             }
             default -> {
@@ -512,6 +512,14 @@ public final class Surface {
             case Biomes.BAMBOO -> v < 0.42 ? PODZOL : GRASS;
             case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> v < 0.27 ? COARSE : GRASS;
             case Biomes.WINDSWEPT_SAVANNA -> v < 0.3 ? STONE : v < 0.45 ? COARSE : GRASS;
+            case Biomes.STEPPE -> v < 0.2 ? COARSE : GRASS;
+            // Sand blown together between the last grass.
+            case Biomes.SEMI_DESERT -> {
+                double sand = 0.45 * v + 0.55 * blob(0x5ED7L, x / 24.0, z / 24.0);
+                yield sand < 0.46 ? SAND : sand < 0.55 ? COARSE : GRASS;
+            }
+            // Frost lifts stones to the top; moss and grass between them.
+            case Biomes.TUNDRA -> v < 0.24 ? COARSE : v < 0.33 ? PODZOL : v > 0.74 ? GRAVEL : GRASS;
             case Biomes.SWAMP -> v < 0.27 ? MUD : GRASS;
             case Biomes.MANGROVE -> MUD;
             default -> GRASS;

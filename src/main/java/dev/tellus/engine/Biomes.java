@@ -16,10 +16,10 @@ public final class Biomes {
             SNOWY_PLAINS = 12, SNOWY_TAIGA = 13, ICE_SPIKES = 14, SAVANNA = 15, SAVANNA_PLATEAU = 16,
             WINDSWEPT_SAVANNA = 17, SPARSE_JUNGLE = 18, JUNGLE = 19, BAMBOO = 20, DESERT = 21, BADLANDS = 22,
             WOODED_BADLANDS = 23, CHERRY = 24, MONTANE_FOREST = 25, ALPINE_MEADOW = 26, STONY_PEAKS = 27,
-            SNOWY_SLOPES = 28, FROZEN_PEAKS = 29, JAGGED_PEAKS = 30, GROVE = 31, RIVER = 32, FROZEN_RIVER = 33,
-            BEACH = 34, SNOWY_BEACH = 35, STONY_SHORE = 36, OCEAN = 37, DEEP_OCEAN = 38, COLD_OCEAN = 39,
-            DEEP_COLD_OCEAN = 40, FROZEN_OCEAN = 41, DEEP_FROZEN_OCEAN = 42, LUKEWARM_OCEAN = 43,
-            DEEP_LUKEWARM_OCEAN = 44, WARM_OCEAN = 45;
+            SNOWY_SLOPES = 28, FROZEN_PEAKS = 29, JAGGED_PEAKS = 30, GROVE = 31, STEPPE = 32, SEMI_DESERT = 33, TUNDRA = 34,
+            RIVER = 35, FROZEN_RIVER = 36, BEACH = 37, SNOWY_BEACH = 38, STONY_SHORE = 39, OCEAN = 40, DEEP_OCEAN = 41,
+            COLD_OCEAN = 42, DEEP_COLD_OCEAN = 43, FROZEN_OCEAN = 44, DEEP_FROZEN_OCEAN = 45, LUKEWARM_OCEAN = 46,
+            DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48;
 
     private static final String[] NAMES = {
             "plains", "sunflower_plains", "forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
@@ -27,7 +27,7 @@ public final class Biomes {
             "snowy_plains", "snowy_taiga", "ice_spikes", "savanna", "savanna_plateau", "windswept_savanna",
             "sparse_jungle", "jungle", "bamboo_jungle", "desert", "badlands", "wooded_badlands", "cherry_grove",
             "tellus_orogeny:montane_forest", "tellus_orogeny:alpine_meadow", "stony_peaks", "snowy_slopes", "frozen_peaks",
-            "jagged_peaks", "grove", "river", "frozen_river", "beach", "snowy_beach", "stony_shore", "ocean",
+            "jagged_peaks", "grove", "tellus_orogeny:steppe", "tellus_orogeny:semi_desert", "tellus_orogeny:tundra", "river", "frozen_river", "beach", "snowy_beach", "stony_shore", "ocean",
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
             "deep_lukewarm_ocean", "warm_ocean"};
 
@@ -101,14 +101,17 @@ public final class Biomes {
                 // The conifer belt on mountains, opening up towards the treeline.
                 return variety > 0.55 || t < TREELINE + 1.6 && variety > 0.1 ? ALPINE_MEADOW : MONTANE_FOREST;
             }
-            if (h < 0.24 && t > 3.5) return PLAINS;
+            // (The last woods stand in islands in the tundra.)
+            if (t < TREELINE + 1.7 && variety > 0.75 - 0.9 * (TREELINE + 1.7 - t)) return TUNDRA;
+            if (h < 0.24 && t > 3.5) return STEPPE;
             if (h > 0.68) return variety > 0 ? OLD_SPRUCE : OLD_PINE;
             return TAIGA;
         }
         if (t < 15.5) {
             if (lowland && h > 0.6 && t > 8) return SWAMP;
-            if (h < 0.12 && t > 13) return DESERT;
-            if (h < 0.3) return variety > 0.5 ? SUNFLOWER_PLAINS : PLAINS;
+            if (t > 13 && h < 0.2) return h < 0.11 ? DESERT : SEMI_DESERT;
+            if (h < 0.255) return STEPPE;
+            if (h < 0.33) return variety > 0.5 ? SUNFLOWER_PLAINS : PLAINS;
             // Meadows on the lower mountain slopes, now and then with cherry trees.
             if (t0 - t > 5.5 && t < 10 && variety > 0.42) return h > 0.4 && h < 0.72 ? CHERRY : ALPINE_MEADOW;
             if (h < 0.43) return variety > -0.05 ? FOREST : PLAINS;
@@ -120,41 +123,45 @@ public final class Biomes {
         }
         if (t < 21) {
             if (lowland && h > 0.62) return t > 19 ? MANGROVE : SWAMP;
-            if (h < 0.2) return DESERT;
-            if (h < 0.42) return t < 18 && variety < 0 ? PLAINS : SAVANNA;
+            if (h < 0.27) return h < 0.18 ? DESERT : SEMI_DESERT;
+            if (h < 0.42) return t < 18 && variety < 0 ? h < 0.31 ? STEPPE : PLAINS : SAVANNA;
             if (h < 0.5) return variety > 0 ? FOREST : PLAINS;
             // (Between grassland and jungle there is always a strip of the kind in between.)
             if (h < 0.72) return variety < -0.6 && h < 0.65 ? PLAINS : FOREST;
             return t > 18 ? SPARSE_JUNGLE : valley ? DARK_FOREST : FOREST;
         }
         if (lowland && h > 0.6 && y + 2 * wobble < sea + 6) return MANGROVE;
-        if (h < 0.34) {
+        if (h < 0.4) {
             // Deserts: sand on the low ground, bare layered rock on tables and in dry mountains.
             // (With a ragged border: the mountains' own field is so smooth that it drew an ellipse.)
             double edge = 0.12 * wobble + 0.1 * variety;
             if (c.plateau > 0.35 + edge || c.rugged > 0.3 + edge || c.hillSize > 80 * (1 + edge)) {
                 return h > 0.2 && y > 190 ? WOODED_BADLANDS : BADLANDS;
             }
-            return DESERT;
+            return h < 0.3 ? DESERT : SEMI_DESERT;
         }
         if (h < 0.55) return c.plateau > 0.5 ? SAVANNA_PLATEAU : c.rugged > 0.45 ? WINDSWEPT_SAVANNA : SAVANNA;
         if (h < 0.7) return variety < -0.5 && h < 0.63 ? SAVANNA : SPARSE_JUNGLE;
         return variety > 0.5 ? BAMBOO : JUNGLE;
     }
 
+    /** Where the snow of cold lowlands begins, beyond a belt of tundra. */
+    private static final double LASTING_SNOW = -1.6;
+
     /**
-     * Colder than this (at the place itself) snow lies all year. In cold countries it comes right after the last
+     * Colder than this (at the place itself) snow lies all year. In cold countries it comes soon after the last
      * trees; the milder the country, the more bare belts of meadow and rock lie between.
      */
     static double snowLine(double t0) {
-        return MathUtil.lerp(MathUtil.smoothstep(3.5, 7.5, t0), TREELINE, -3.4);
+        return MathUtil.lerp(MathUtil.smoothstep(3.5, 7.5, t0), LASTING_SNOW, -3.4);
     }
 
     /** Beyond the treeline: tundra in cold lowlands, the alpine belts on mountains. */
     private static int cold(TerrainEngine.Column c, double t0, double t, double h, double y, double variety) {
-        if (t >= snowLine(t0)) return t > -1 ? ALPINE_MEADOW : STONY_PEAKS;
-        if (t0 < 5 && y < EngineSettings.SEA_LEVEL + 110) {
-            if (t > -3.5 && h > 0.36 && variety > -0.45) return SNOWY_TAIGA;
+        boolean low = t0 < 5 && y < EngineSettings.SEA_LEVEL + 110;
+        if (t >= snowLine(t0)) return low ? TUNDRA : t > -1 ? ALPINE_MEADOW : STONY_PEAKS;
+        if (low) {
+            if (t > -4.3 && h > 0.34 && variety > -0.5) return SNOWY_TAIGA;
             return t < -3.5 && h > 0.62 && variety > 0.62 ? ICE_SPIKES : SNOWY_PLAINS;
         }
         if (t > -6.5) return SNOWY_SLOPES;

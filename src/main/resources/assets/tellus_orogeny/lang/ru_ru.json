@@ -30,5 +30,8 @@
   "tellus_orogeny.pregen.progress": "Tellus: прегенерация %s%% (%s / %s чанков, %s/с)",
   "tellus_orogeny.pregen.done": "Tellus: прегенерация завершена (%s чанков)",
   "biome.tellus_orogeny.montane_forest": "Горный хвойный лес",
-  "biome.tellus_orogeny.alpine_meadow": "Альпийский луг"
+  "biome.tellus_orogeny.alpine_meadow": "Альпийский луг",
+  "biome.tellus_orogeny.steppe": "Степь",
+  "biome.tellus_orogeny.semi_desert": "Полупустыня",
+  "biome.tellus_orogeny.tundra": "Тундра"
 }

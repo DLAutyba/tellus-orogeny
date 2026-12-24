@@ -1,0 +1,8 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#tellus_orogeny:beside_woods",
+  "features": [
+    "tellus_orogeny:edge_trees"
+  ],
+  "step": "vegetal_decoration"
+}

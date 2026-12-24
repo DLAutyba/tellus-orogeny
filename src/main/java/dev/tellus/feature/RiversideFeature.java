@@ -4,6 +4,7 @@ import dev.tellus.engine.Surface;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
@@ -31,6 +32,9 @@ import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConf
 public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     /** How far from the water plants of the bank reach, in blocks. */
     private static final int REACH = 4, SIZE = 16 + 2 * REACH;
+
+    private static final ResourceLocation SEMI_DESERT = ResourceLocation.fromNamespaceAndPath("tellus_orogeny", "semi_desert"),
+            TUNDRA = ResourceLocation.fromNamespaceAndPath("tellus_orogeny", "tundra");
 
     private enum Land {
         // How much of the bank is bare, and how dense plants stand elsewhere; trunks, boulders per chunk of bank.
@@ -141,7 +145,8 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     private static Land landOf(Holder<Biome> b) {
         if (b.is(Biomes.SWAMP) || b.is(Biomes.MANGROVE_SWAMP) || b.is(Biomes.DARK_FOREST) || b.is(BiomeTags.IS_JUNGLE)) return Land.WET;
         if (b.is(Biomes.DESERT) || b.is(BiomeTags.IS_BADLANDS)) return Land.DESERT;
-        if (b.is(BiomeTags.IS_SAVANNA)) return Land.SAVANNA;
+        if (b.is(BiomeTags.IS_SAVANNA) || b.is(SEMI_DESERT)) return Land.SAVANNA;
+        if (b.is(TUNDRA)) return Land.COLD;
         if (b.is(Biomes.ICE_SPIKES) || b.is(Biomes.FROZEN_PEAKS) || b.is(Biomes.JAGGED_PEAKS) || b.is(Biomes.STONY_SHORE)) return null;
         if (b.value().coldEnoughToSnow(BlockPos.ZERO.atY(64)) || b.is(BiomeTags.IS_MOUNTAIN) && !b.is(BiomeTags.IS_TAIGA) && !b.is(BiomeTags.IS_FOREST)) return Land.COLD;
         if (b.is(BiomeTags.IS_TAIGA)) return Land.TAIGA;

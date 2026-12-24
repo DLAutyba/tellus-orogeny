@@ -30,5 +30,8 @@
   "tellus_orogeny.pregen.progress": "Tellus: pregenerating %s%% (%s / %s chunks, %s/s)",
   "tellus_orogeny.pregen.done": "Tellus: pregeneration done (%s chunks)",
   "biome.tellus_orogeny.montane_forest": "Montane Forest",
-  "biome.tellus_orogeny.alpine_meadow": "Alpine Meadow"
+  "biome.tellus_orogeny.alpine_meadow": "Alpine Meadow",
+  "biome.tellus_orogeny.steppe": "Steppe",
+  "biome.tellus_orogeny.semi_desert": "Semi-desert",
+  "biome.tellus_orogeny.tundra": "Tundra"
 }

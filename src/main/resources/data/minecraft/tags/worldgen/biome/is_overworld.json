@@ -1,6 +1,9 @@
 {
   "values": [
     "tellus_orogeny:montane_forest",
-    "tellus_orogeny:alpine_meadow"
+    "tellus_orogeny:alpine_meadow",
+    "tellus_orogeny:steppe",
+    "tellus_orogeny:semi_desert",
+    "tellus_orogeny:tundra"
   ]
 }

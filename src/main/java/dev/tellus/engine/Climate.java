@@ -300,11 +300,15 @@ final class Climate {
     /** Degrees between the cold zones and the hot ones. */
     private static final double MILD = 12.5;
 
-    /** Degrees at sea level: about -6 in the cold zones, 12 in between, 31 in the hot ones. */
+    /**
+     * Degrees at sea level: about -6 in the cold zones, 12 in between, 31 in the hot ones. (Real cold is rare: only
+     * the hearts of the cold zones lie under snow all year.)
+     */
     double seaLevelTemperature(double x, double z) {
         double zone = MathUtil.clamp(zones.fbm(x, z, 1.0 / 23_000, 2) / 0.6, -1, 1);
         // Mild around the middle of the world, where players start.
         double away = MathUtil.smoothstep(1000, 9000, Math.sqrt(x * x + z * z));
+        if (zone < 0) zone *= 0.6 - 0.4 * zone;
         return MILD + 18.5 * zone * MathUtil.lerp(away, 0.3, 1);
     }
 }
