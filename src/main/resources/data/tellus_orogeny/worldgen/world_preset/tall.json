@@ -1,0 +1,45 @@
+{
+  "dimensions": {
+    "minecraft:overworld": {
+      "type": "tellus_orogeny:tall",
+      "generator": {
+        "type": "tellus_orogeny:engine",
+        "biome_source": {
+          "type": "tellus_orogeny:engine"
+        },
+        "settings": {
+          "plate_size": 18000,
+          "land_fraction": 0.55,
+          "belt_width": 3600,
+          "mountain_height": 1050,
+          "titan_height": 520,
+          "hill_height": 80,
+          "plateau_height": 140,
+          "coast_noise": 0.5,
+          "room": "tall"
+        }
+      }
+    },
+    "minecraft:the_nether": {
+      "type": "minecraft:the_nether",
+      "generator": {
+        "type": "minecraft:noise",
+        "settings": "minecraft:nether",
+        "biome_source": {
+          "type": "minecraft:multi_noise",
+          "preset": "minecraft:nether"
+        }
+      }
+    },
+    "minecraft:the_end": {
+      "type": "minecraft:the_end",
+      "generator": {
+        "type": "minecraft:noise",
+        "settings": "minecraft:end",
+        "biome_source": {
+          "type": "minecraft:the_end"
+        }
+      }
+    }
+  }
+}

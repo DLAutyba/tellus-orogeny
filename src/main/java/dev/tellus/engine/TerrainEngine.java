@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 51;
+    public static final int ALGORITHM_VERSION = 52;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -163,8 +163,16 @@ public final class TerrainEngine {
     private static final double[] HILL_X = {0, 0.44, 0.58, 0.71, 0.87, 1};
     private static final double[] HILL_Y = {3, 7, 20, 50, 90, 124};
 
+    /** The lowest and the highest block of the world. */
+    private final int bottom, top;
+    /** How much broader the ranges are than usual: those far higher than the usual ones would be needles on the same ground. */
+    private final double broad;
+
     public TerrainEngine(long seed, EngineSettings settings) {
         this.s = settings;
+        this.bottom = settings.room().bottom;
+        this.top = settings.room().top;
+        this.broad = Math.max(1, settings.mountainHeight() / 600);
         this.plates = new Plates(seed, settings);
         this.coast = new Noise(Hash.derive(seed, 10));
         this.mountains = new Noise(Hash.derive(seed, 11));
@@ -393,7 +401,7 @@ public final class TerrainEngine {
                 out.deepCell = cell;
             }
             if (!out.deepFilled) {
-                out.height = Math.max(out.baseHeight, EngineSettings.MIN_Y + 8);
+                out.height = Math.max(out.baseHeight, bottom + 8);
                 out.worn = worn;
                 out.waterTop = sea - 1;
                 return;
@@ -419,7 +427,7 @@ public final class TerrainEngine {
             ground += (out.hills + worn) * room;
             out.worn = worn * room;
             if (worn != 0 && out.loose * room > 0.9) out.scree = out.loose * room > 1.5 + 0.9 * detail.sample(x / 19.0 + 4.4, z / 19.0 - 7.1) + 0.5 * detail.sample(x / 7.0, z / 7.0 + 3.3);
-            ground = MathUtil.softCap(ground, 640, EngineSettings.MAX_Y - 12);
+            ground = MathUtil.softCap(ground, top - 63, top - 12);
             if (face * room > 0.3 && out.volcano.volcano == null) {
                 out.face = face * room;
                 out.plain = ground;
@@ -441,7 +449,7 @@ public final class TerrainEngine {
             out.dune = sand > 0.8;
         }
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
-        out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
+        out.height = Math.max(ground, bottom + 8);
         Hydrology.moisten(x, z, w, out.height - out.worn);
         out.moist = w.moist;
         out.roots = w.roots;
@@ -615,6 +623,9 @@ public final class TerrainEngine {
         // Where a crest runs along the edge of a belt, its outer side is a slope like any other: less than 1.
         // (The valleys took it for the crest, too, and left a smooth wall.)
         double mountain = 0, crest = 0, front = 1;
+        // Every massif has a character of its own: rounded and gentle, ridges, or walls of rock (see crags).
+        double kind = far ? 0 : regions.fbm(x + 90_000, z - 47_000, 1.0 / 5200, 2), gentle = gentle(kind);
+        out[at + Macro.KIND] = (float) kind;
         double[] range = new double[3];
         if (up > 0) {
             // Titans: rare giant ranges inside the strongest continent collisions.
@@ -624,12 +635,12 @@ public final class TerrainEngine {
             double most = MathUtil.lerp(0.55, up, ps.uplift) * (0.35 + 0.65 * land) * open
                     // The outer ranges stand higher than the high plain between them.
                     * (1 + 0.35 * MathUtil.smoothstep(0.02, 0.25, ps.beltCore) * (1 - tableland))
-                    * (s.mountainHeight() + s.titanHeight() * titan);
-            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), most, range);
+                    * (s.mountainHeight() + s.titanHeight() * titan) * (1 - 0.25 * gentle);
+            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), most, gentle, range);
             // A range too high for the world is made smaller as a whole: cut off at the top it
             // would end in a table.
             double peak = most * (0.1 + 1.25 * range[2]);
-            if (peak > 430) most *= MathUtil.softCap(peak, 430, 520) / peak;
+            if (peak > top - 273) most *= MathUtil.softCap(peak, top - 273, top - 183) / peak;
             mountain = most * (0.1 + 1.25 * range[0]);
             crest = mountain * range[1] * open;
             front = 0.35 + 0.65 * MathUtil.smoothstep(0.15, 0.85, ps.inside);
@@ -698,12 +709,12 @@ public final class TerrainEngine {
 
     /** Zero along the main crests of the young ranges. */
     private double crestNoise(double x, double z) {
-        return mountains.fbm(warpX(x, z), warpZ(x, z), 1.0 / 3500, 2);
+        return mountains.fbm(warpX(x, z), warpZ(x, z), 1 / (3500 * broad), 2);
     }
 
     /** Zero along the side ranges. */
     private double branchNoise(double x, double z) {
-        return mountains.fbm(x - 83_000, z + 29_000, 1.0 / 2200, 3);
+        return mountains.fbm(x - 83_000, z + 29_000, 1 / (2200 * broad), 3);
     }
 
     /** Zero along the axes of the great valleys. */
@@ -712,8 +723,8 @@ public final class TerrainEngine {
     }
 
     /** How much of its height a range keeps near a great valley: it comes down to it over a long way. */
-    private static double openness(double away) {
-        return 0.3 + 0.7 * MathUtil.smoothstep(60, 1250, away);
+    private double openness(double away) {
+        return 0.3 + 0.7 * MathUtil.smoothstep(60, 1250 * broad, away);
     }
 
     private double warpX(double x, double z) {
@@ -730,7 +741,7 @@ public final class TerrainEngine {
      * and spurs on them come later, see {@link Valleys}. Gives the height, how close the nearest
      * crest is (1 on it), and how high the summits are around here.
      */
-    private void ranges(double x, double z, double mx, double mz, double away, double aside, double height, double[] out) {
+    private void ranges(double x, double z, double mx, double mz, double away, double aside, double height, double gentle, double[] out) {
         // Ranges are broad here and narrow there, and one side is steeper than the other. One in
         // four is a block of crust tilted along a fault (Sierra Nevada, Tetons): a wall on this
         // side, a long slope on that.
@@ -739,13 +750,13 @@ public final class TerrainEngine {
         double block = MathUtil.smoothstep(0.1, 0.26, mountains.fbm(x + 71_000, z + 23_000, 1.0 / 9000, 2)) * (1 - 0.6 * MathUtil.smoothstep(240, 480, height));
         // (And they are broader, or their sides would be walls from top to bottom.)
         double d = away / ((1650 + (600 - 340 * block) * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + (400 + 560 * block) * side)
-                * (1 + 0.3 * MathUtil.smoothstep(240, 480, height)));
+                * (1 + 0.3 * MathUtil.smoothstep(240, 480, height)) * (1 + 0.3 * gentle) * broad);
         double crest = Math.exp(-2.3 * (Math.sqrt(d * d + 0.0009) - 0.03));
         // Side ranges leave the main one and sink with the distance from it, as in the Caucasus.
-        double branch = (0.3 + 0.62 * crest) * Math.exp(-2.3 * (Math.sqrt(aside * aside + 1600) - 40) / 950);
+        double branch = (0.3 + 0.62 * crest) * Math.exp(-2.3 * (Math.sqrt(aside * aside + 1600) - 40) / (950 * broad));
         double gap = crest - branch;
         crest = 0.5 * (crest + branch + Math.sqrt(gap * gap + 0.0016)) - 0.02;
-        double summits = 0.76 + 0.3 * mountains.fbm(x + 31_000, z - 12_000, 1.0 / 2300, 2) + 0.18 * mountains.fbm(x + 7000, z - 3000, 1.0 / 640, 2);
+        double summits = 0.76 + 0.3 * mountains.fbm(x + 31_000, z - 12_000, 1 / (2300 * broad), 2) + 0.18 * mountains.fbm(x + 7000, z - 3000, 1 / (640 * broad), 2);
         out[0] = summits * crest;
         out[1] = crest;
         out[2] = summits;
@@ -753,7 +764,7 @@ public final class TerrainEngine {
 
     /** How steep the sides of the ranges are, for the valleys in them. (Those of the highest are not cut as deep as they could be.) */
     private static double steepness(double[] v, double land, double noRift) {
-        double s = v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]) / 480;
+        double s = v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]) * (1 - 0.5 * gentle(v[Macro.KIND])) / 480;
         return MathUtil.softCap(s, 0.38, 0.62) * land * noRift;
     }
 
@@ -825,24 +836,25 @@ public final class TerrainEngine {
         top *= top;
         top *= 0.3 * top;
         double sharp = MathUtil.smoothstep(0.42, 0.7, crest) * MathUtil.smoothstep(70, 190, v[Macro.MOUNTAIN]) * (1 - MathUtil.smoothstep(0.1, 0.5, v[Macro.OLD]))
-                * (1 - v[Macro.TABLELAND])
+                * (1 - v[Macro.TABLELAND]) * (1 - gentle(v[Macro.KIND]))
                 // (By a rift the sides flatten until nothing carves them any more: there the crest is round again, or a wall ran along that line.)
                 * MathUtil.smoothstep(Valleys.LEAST, 3 * Valleys.LEAST, steep);
+        sharp /= broad;
         if (sharp > 0) {
             double px = x + 17 * warp.sample(x / 97.0 + 4.1, z / 97.0) + 6 * warp.sample(x / 34.0, z / 34.0 + 8.3);
             double pz = z + 17 * warp.sample(x / 97.0 - 9.6, z / 97.0 + 2.2) + 6 * warp.sample(x / 34.0 + 5.7, z / 34.0);
-            double wide = Math.max(78, 0.34 * v[Macro.MOUNTAIN]);
+            double wide = Math.max(78, 0.34 * v[Macro.MOUNTAIN]) * broad;
             double main = Math.exp(-macro.distance(0, px, pz, out.macro) / wide);
             double side = crest * crest * Math.exp(-macro.distance(1, px, pz, out.macro) / (0.72 * wide));
             // Valleys end short of the edge, so that it is not cut to pieces. (Where the range
             // comes down to a great valley they may: a wall as thin as a needle would be left.)
             crest += (1 - crest) * sharp * MathUtil.smoothstep(0.62, 0.86, crest) * Math.max(main, 0.5 * side);
             sharp *= MathUtil.lerp(v[Macro.ICE], 0.55, 1) * (0.75 + 0.25 * MathUtil.smoothstep(-0.3, 0.2, mountains.fbm(x - 12_000, z + 44_000, 1.0 / 2600, 2)));
-            double peak = 0.4 + 0.95 * MathUtil.smoothstep(-0.32, 0.42, mountains.fbm(x + 2900, z - 7300, 1.0 / 330, 2));
-            top = MathUtil.lerp(sharp, top, Math.max(0.28 * peak * main, 0.18 * (1.5 - 0.5 * peak) * side));
+            double peak = 0.4 + 0.95 * MathUtil.smoothstep(-0.32, 0.42, mountains.fbm(x + 2900, z - 7300, 1 / (330 * broad), 2));
+            top = MathUtil.lerp(sharp, top, Math.max(0.28 * peak * main, 0.18 * (1.5 - 0.5 * peak) * side)) / broad;
         }
         // (The highest ranges end not far below the top of the world: a peak cut off there would be a table.)
-        double room = (640 - 130) / v[Macro.MOUNTAIN] - body(v[Macro.MOUNTAIN]);
+        double room = (this.top - 63 - 130) / v[Macro.MOUNTAIN] - body(v[Macro.MOUNTAIN]);
         if (room < 0.4) top *= Math.max(0.25, room / 0.4);
         out.crest = crest * v[Macro.FRONT];
         out.top = top;
@@ -946,8 +958,8 @@ public final class TerrainEngine {
         h += fine;
         out.detail = fine;
 
-        h = MathUtil.softCap(h, 620, EngineSettings.MAX_Y - 12);
-        h = Math.max(h, EngineSettings.MIN_Y + 8);
+        h = MathUtil.softCap(h, this.top - 83, this.top - 12);
+        h = Math.max(h, bottom + 8);
         if (how == BARE) {
             out.height = h;
             return;
@@ -971,6 +983,11 @@ public final class TerrainEngine {
         } else {
             out.hills = 0;
         }
+        // Walls of rock. (Like hills they stand back from rivers and lakes.)
+        double crag = how == ROUGH || mountain < 50 ? 0 : MathUtil.smoothstep(0.1, 0.26, v[Macro.KIND]) * MathUtil.smoothstep(50, 120, mountain) * (1 - fire);
+        // (None on high plains: where the ground hardly climbs they were lone lumps.)
+        if (crag > 0) crag *= (1 - MathUtil.smoothstep(0.1, 0.5, tableland)) * MathUtil.smoothstep(0.09, 0.2, macro.slope(Macro.MOUNTAIN, x, z, out.macro));
+        if (crag > 0) out.hills += crag * crags(x, z, h - base);
         // Smaller spurs and gullies on the sides of the mountains, running straight down them.
         if (fire > 0) {
             steep = MathUtil.lerp(fire, steep, coneSteep(out.volcano));
@@ -1003,6 +1020,32 @@ public final class TerrainEngine {
         out.plateau = Math.max(plateau, tableland);
         out.rift = rift;
     }
+
+    /** How much a massif is of the rounded kind, by {@link Macro#KIND}. */
+    private static double gentle(double kind) {
+        return MathUtil.smoothstep(-0.06, -0.26, kind);
+    }
+
+    /**
+     * How much the side of a massif is raised to stand in walls with benches between them (Dolomites, Yosemite): the ground
+     * climbs a good part of each storey at once and the rest slowly. A wall is high here and dies out there, comes forward in
+     * ribs and draws back in bays.
+     *
+     * @param rise how high the side stands here over the land below it
+     */
+    private double crags(int x, int z, double rise) {
+        double r = rise + 70 * mountains.fbm(x - 4000, z + 9000, 1.0 / 2600, 1) + 34 * mountains.fbm(x + 6000, z - 1000, 1.0 / 420, 2)
+                + 9 * detail.sample(x / 61.0 + 8.8, z / 61.0 - 3.1) + 3.5 * detail.sample(x / 23.0 - 6.7, z / 23.0 + 2.4);
+        double q = r / STOREY + 0.4, f = q - Math.floor(q);
+        // (The first storey is the foot: no walls right on the plain.)
+        if (q < 1) return 0;
+        double wall = MathUtil.clamp(0.42 + 0.95 * mountains.fbm(x - 17_000, z - 8000, 1.0 / 640, 2), 0.08, 0.72);
+        double up = f < WALL ? wall * f / WALL : wall + (1 - wall) * (f - WALL) / (1 - WALL);
+        return STOREY * Math.max(0, up - f) * (1 - MathUtil.smoothstep(320, 470, rise));
+    }
+
+    /** Height of a wall with the bench on it, in blocks, and the share of the old slope that the wall takes. */
+    private static final double STOREY = 140, WALL = 0.08;
 
     /** Where the ground first begins to rise towards a plateau, in units of the plateau noise. */
     private static final double FOOT = 0.09;

@@ -23,7 +23,10 @@ import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.util.Mth;
 
 /**
@@ -45,12 +48,13 @@ public final class TellusSettingsScreen extends Screen {
             new Param("hill_height", 0, 140, 5, false),
             new Param("plateau_height", 0, 180, 5, false),
     };
-    private static final String[] PRESETS = {"standard", "archipelago", "supercontinent", "highlands", "plains"};
+    private static final String[] PRESETS = {"standard", "tall", "highlands", "archipelago", "supercontinent", "plains"};
     private static final EngineSettings[] PRESET_VALUES = {
             EngineSettings.defaults(),
+            EngineSettings.tall(),
+            EngineSettings.highlands(),
             new EngineSettings(7000, 0.3, 1600, 220, 120, 50, 60, 0.85),
             new EngineSettings(20000, 0.72, 2800, 320, 230, 60, 100, 0.45),
-            new EngineSettings(12000, 0.55, 3000, 480, 330, 90, 150, 0.55),
             new EngineSettings(14000, 0.55, 1500, 150, 50, 30, 40, 0.5),
     };
     private static final int CUSTOM = PRESETS.length;
@@ -65,6 +69,7 @@ public final class TellusSettingsScreen extends Screen {
     private final TellusChunkGenerator generator;
     private final long engineSeed, worldSeed;
     private final double[] values = new double[PARAMS.length];
+    private EngineSettings.Room room;
     private int pregen;
     private int preset;
 
@@ -106,10 +111,16 @@ public final class TellusSettingsScreen extends Screen {
         double[] v = {s.plateSize(), s.landFraction(), s.coastNoise(), s.beltWidth(), s.mountainHeight(), s.titanHeight(),
                 s.hillHeight(), s.plateauHeight()};
         System.arraycopy(v, 0, values, 0, v.length);
+        room = s.room();
     }
 
     private EngineSettings settings() {
-        return new EngineSettings(values[0], values[1], values[3], values[4], values[5], values[6], values[7], values[2]);
+        return new EngineSettings(values[0], values[1], values[3], values[4], values[5], values[6], values[7], values[2], room);
+    }
+
+    /** The high end of a slider: in a tall world there is room for higher mountains. */
+    private double most(Param p) {
+        return room == EngineSettings.Room.TALL && (p.key.equals("mountain_height") || p.key.equals("titan_height")) ? 2 * p.max : p.max;
     }
 
     private int matchPreset() {
@@ -322,7 +333,8 @@ public final class TellusSettingsScreen extends Screen {
 
     private void apply() {
         TellusChunkGenerator made = generator.with(settings(), pregen);
-        parent.getUiState().updateDimensions((registries, dims) -> dims.replaceOverworldGenerator(registries, made));
+        parent.getUiState().updateDimensions((registries, dims) -> new WorldDimensions(WorldDimensions.withOverworld(dims.dimensions(),
+                registries.registryOrThrow(Registries.DIMENSION_TYPE).getHolderOrThrow(ResourceKey.create(Registries.DIMENSION_TYPE, Tellus.id(made.settings().room().id()))), made)));
         onClose();
     }
 
@@ -346,7 +358,7 @@ public final class TellusSettingsScreen extends Screen {
         private final int index;
 
         ParamSlider(int x, int y, int w, int index) {
-            super(x, y, w, 20, Component.empty(), (values[index] - PARAMS[index].min) / (PARAMS[index].max - PARAMS[index].min));
+            super(x, y, w, 20, Component.empty(), (values[index] - PARAMS[index].min) / (most(PARAMS[index]) - PARAMS[index].min));
             this.index = index;
             updateMessage();
         }
@@ -362,9 +374,9 @@ public final class TellusSettingsScreen extends Screen {
         @Override
         protected void applyValue() {
             Param p = PARAMS[index];
-            double v = p.min + value * (p.max - p.min);
+            double v = p.min + value * (most(p) - p.min);
             v = Math.round(Math.round(v / p.step) * p.step * 100) / 100.0; // exact, so presets are recognised
-            values[index] = Mth.clamp(v, p.min, p.max);
+            values[index] = Mth.clamp(v, p.min, most(p));
             preset = matchPreset();
             if (presetButton != null) presetButton.setValue(preset);
             changed(250);

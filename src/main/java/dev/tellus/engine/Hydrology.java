@@ -718,8 +718,8 @@ final class Hydrology {
             wet = depth >= 2;
         } else if (depth > maxCut) {
             // Dry country evaporates its lakes, and inland seas are rare.
-            // (Beyond some twelve square kilometres never: one slope that ran out a little further made a sea of a whole lowland.)
-            double chance = MathUtil.lerp(ice, 0.3, 0.85) * MathUtil.smoothstep(0.16, 0.4, moist(pit)) * (b.area > 250 ? 0.4 * (1 - MathUtil.smoothstep(450, 800, b.area)) : 1);
+            // (Beyond some twelve square kilometres hardly ever, and only in really wet country: one slope that ran out a little further made a sea of a whole lowland.)
+            double chance = MathUtil.lerp(ice, 0.3, 0.85) * MathUtil.smoothstep(0.16, 0.4, moist(pit)) * (b.area > 250 ? 0.4 * (1 - MathUtil.smoothstep(450, 800, b.area) * (1 - 0.3 * MathUtil.smoothstep(0.45, 0.6, moist(pit)))) : 1);
             wet = roll < chance && !desert(pit);
         } else {
             wet = b.area >= MathUtil.lerp(ice, 20, 2) && depth >= 4 - ice && roll < MathUtil.lerp(ice, 0.15, 0.5) && !desert(pit);
@@ -2901,9 +2901,12 @@ final class Hydrology {
             long above = mainUpstream(down);
             Piece higher = above == NONE ? null : cachedPiece(above);
             double met = endWhereMet(p, river, halfA, surf(n));
-            if (Double.isNaN(met) && higher != null && higher != river) met = endWhereMet(p, higher, halfA, surf(n));
+            // (The river above that place comes first on the way, so what it says counts.)
+            double sooner = higher == null || higher == river ? Double.NaN : endWhereMet(p, higher, halfA, surf(n));
+            if (!Double.isNaN(sooner)) met = sooner;
             if (!Double.isNaN(met) && Math.abs(met - joinLevel) > 0.05) p.pb = profile(n).endingAt(met, joinRoom);
         }
+        if (brook) keepClear(p, t, n, isMain && acc(down) < RIVER_MIN_ACC);
         p.minX = p.minZ = Double.MAX_VALUE;
         p.maxX = p.maxZ = -Double.MAX_VALUE;
         for (int k = 0; k <= p.segs; k++) {
@@ -4186,19 +4189,103 @@ final class Hydrology {
                 double a = side(px, pz, qx, qz, ax, az), b = side(px, pz, qx, qz, bx, bz);
                 double there = m.surface((k + a / (a - b)) / m.segs, 0, false);
                 if (there > level + 0.3) return Double.NaN;
-                // The same number of points, closer together.
-                double[] x = p.x.clone(), z = p.z.clone();
-                double part = (i + p1 / (p1 - p2) - node) / (p.segs - node);
-                for (int j = node + 1; j <= p.segs; j++) {
-                    double at = node + (j - node) * part;
-                    int l = Math.min(p.segs - 1, (int) at);
-                    p.x[j] = MathUtil.lerp(at - l, x[l], x[l + 1]);
-                    p.z[j] = MathUtil.lerp(at - l, z[l], z[l + 1]);
-                }
+                shorten(p, node, i + p1 / (p1 - p2));
+                return there;
+            }
+        }
+        // It may also dip into the river's water in a bend and come out on the same bank again: then it ends in that bend.
+        double[] at = new double[4];
+        int in = -1;
+        for (int i = node + 2; i < p.segs; i++) {
+            nearest(m, p.x[i], p.z[i], at);
+            if (in < 0 && at[0] < 0.5 * at[1] - 1) in = i;
+            else if (in >= 0 && at[0] > 0.5 * at[1] + 1) {
+                nearest(m, p.x[in], p.z[in], at);
+                double there = m.surface(at[2], 0, false);
+                if (there > level + 0.3) return Double.NaN;
+                shorten(p, node, in);
                 return there;
             }
         }
         return Double.NaN;
+    }
+
+    /** Ends a piece at the point {@code end}, between two of its own: the same number of points, closer together. */
+    private static void shorten(Piece p, int node, double end) {
+        double[] x = p.x.clone(), z = p.z.clone();
+        double part = (end - node) / (p.segs - node);
+        for (int j = node + 1; j <= p.segs; j++) {
+            double at = node + (j - node) * part;
+            int l = Math.min(p.segs - 1, (int) at);
+            p.x[j] = MathUtil.lerp(at - l, x[l], x[l + 1]);
+            p.z[j] = MathUtil.lerp(at - l, z[l], z[l + 1]);
+        }
+    }
+
+    /** The point of m's course nearest to (x, z): how far it is, the width of the river there, where on m it is, and its segment. */
+    private static void nearest(Piece m, double x, double z, double[] out) {
+        double best = Double.MAX_VALUE;
+        for (int k = 0; k < m.segs; k++) {
+            double ax = m.x[k], az = m.z[k], vx = m.x[k + 1] - ax, vz = m.z[k + 1] - az, l2 = vx * vx + vz * vz;
+            double t = l2 == 0 ? 0 : MathUtil.clamp(((x - ax) * vx + (z - az) * vz) / l2, 0, 1);
+            double ox = ax + t * vx - x, oz = az + t * vz - z, d = ox * ox + oz * oz;
+            if (d >= best) continue;
+            best = d;
+            out[1] = MathUtil.lerp(t, m.w[k], m.w[k + 1]);
+            out[2] = (k + t) / m.segs;
+            out[3] = k;
+        }
+        out[0] = Math.sqrt(best);
+    }
+
+    /**
+     * A brook that runs beside a river on its way to a place further down keeps to the bank: in the river's bed its
+     * water, some blocks higher, stood on the river. (How far it moves depends on the place alone, so that its pieces
+     * still meet; towards an end where it joins a river, not at all.)
+     */
+    private void keepClear(Piece p, double[] t, long n, boolean on) {
+        double[] at = new double[4];
+        for (int k = 0; k <= p.segs; k++) {
+            p.minX = k == 0 ? p.x[k] : Math.min(p.minX, p.x[k]);
+            p.maxX = k == 0 ? p.x[k] : Math.max(p.maxX, p.x[k]);
+            p.minZ = k == 0 ? p.z[k] : Math.min(p.minZ, p.z[k]);
+            p.maxZ = k == 0 ? p.z[k] : Math.max(p.maxZ, p.z[k]);
+        }
+        double[] far = new double[p.segs + 1], px = new double[p.segs + 1], pz = new double[p.segs + 1];
+        boolean any = false;
+        for (int i = ni(n) - 2; i <= ni(n) + 2; i++) {
+            for (int j = nj(n) - 2; j <= nj(n) + 2; j++) {
+                long id = id(i, j);
+                if (ocean(id) || acc(id) < RIVER_MIN_ACC || !runs(id) || wetLakeAt(id) != null) continue;
+                Piece m = cachedPiece(id);
+                if (m == null || p.minX > m.maxX + 60 || p.maxX < m.minX - 60 || p.minZ > m.maxZ + 60 || p.maxZ < m.minZ - 60) continue;
+                // The bank on which most of the brook lies.
+                int bank = 0;
+                for (int k = 0; k <= p.segs; k++) {
+                    nearest(m, p.x[k], p.z[k], at);
+                    int s = (int) at[3];
+                    if (at[0] < 60) bank += side(m.x[s], m.z[s], m.x[s + 1], m.z[s + 1], p.x[k], p.z[k]) > 0 ? 1 : -1;
+                }
+                for (int k = 0; k <= p.segs; k++) {
+                    nearest(m, p.x[k], p.z[k], at);
+                    int s = (int) at[3];
+                    double vx = m.x[s + 1] - m.x[s], vz = m.z[s + 1] - m.z[s], l = Math.max(1e-9, Math.hypot(vx, vz)) * (bank < 0 ? -1 : 1);
+                    double over = side(m.x[s], m.z[s], m.x[s + 1], m.z[s + 1], p.x[k], p.z[k]) / l;
+                    double into = 0.5 * at[1] + 7 - (over < 0 ? -at[0] : at[0]);
+                    if (at[0] > 0.5 * at[1] + 40 || into <= far[k]) continue;
+                    far[k] = into;
+                    px[k] = -vz / l;
+                    pz[k] = vx / l;
+                    any = true;
+                }
+            }
+        }
+        if (!any) return;
+        for (int k = 0; k <= p.segs; k++) {
+            double by = far[k] * (on ? 1 : MathUtil.smoothstep(1, 0.6, t[k]));
+            p.x[k] += by * px[k];
+            p.z[k] += by * pz[k];
+        }
     }
 
     /** True when the second half of a course crosses the channel of m. */

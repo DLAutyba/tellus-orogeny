@@ -73,7 +73,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             Codec.DOUBLE.optionalFieldOf("titan_height", EngineSettings.defaults().titanHeight()).forGetter(EngineSettings::titanHeight),
             Codec.DOUBLE.optionalFieldOf("hill_height", EngineSettings.defaults().hillHeight()).forGetter(EngineSettings::hillHeight),
             Codec.DOUBLE.optionalFieldOf("plateau_height", EngineSettings.defaults().plateauHeight()).forGetter(EngineSettings::plateauHeight),
-            Codec.DOUBLE.optionalFieldOf("coast_noise", EngineSettings.defaults().coastNoise()).forGetter(EngineSettings::coastNoise)
+            Codec.DOUBLE.optionalFieldOf("coast_noise", EngineSettings.defaults().coastNoise()).forGetter(EngineSettings::coastNoise),
+            Codec.STRING.xmap(EngineSettings.Room::of, EngineSettings.Room::id).optionalFieldOf("room", EngineSettings.Room.STANDARD).forGetter(EngineSettings::room)
     ).apply(i, EngineSettings::new));
 
     public static final MapCodec<TellusChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -513,7 +514,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private void snowEdge(WorldGenLevel level, ChunkPos pos) {
         TerrainEngine engine = engine(level.getLevel().getChunkSource().randomState());
         TerrainEngine.Column col = scratch.get();
-        int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ(), high = EngineSettings.MIN_Y;
+        int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ(), high = getMinY();
         for (int k = 0; k < 9; k++) high = Math.max(high, level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, bx + k / 3 * 7, bz + k % 3 * 7));
         if (!engine.snowNear(bx + 8, bz + 8, high + 8, col)) return;
         // The ground of the chunk and three blocks around it, without trees. (Water as it stands: by the bed of
@@ -579,7 +580,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     @Override
     public int getGenDepth() {
-        return EngineSettings.MAX_Y - EngineSettings.MIN_Y + 1;
+        return settings.room().top - settings.room().bottom + 1;
     }
 
     @Override
@@ -589,7 +590,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     @Override
     public int getMinY() {
-        return EngineSettings.MIN_Y;
+        return settings.room().bottom;
     }
 
     /** Where a direction points to, an eighth of a turn each from east on over south. */

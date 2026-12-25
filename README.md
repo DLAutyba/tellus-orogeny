@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.8.6.12). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.6.13). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -19,7 +19,7 @@ and rivers with real hydrology. Successor to Orogeny.
 
 - World height −144 … 704
 - One world type, **Tellus Orogeny**, with a settings screen (Customize): presets (Standard,
-  Archipelago, Supercontinent, Highlands, Plains), sliders for plate size, land share, coasts and
+  Tall, Highlands, Archipelago, Supercontinent, Plains), sliders for plate size, land share, coasts and
   relief heights, and a live map of the world for its seed
 - Climate with a map of winds from the seed: wet coasts where the wind comes in, dry land behind ranges and in the middle of continents; about 45 biomes, height belts on mountains, snow that ends in patches
 - Large landforms first: lowlands at the foot of mountain belts, high plains between ranges, broad valleys
@@ -53,6 +53,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.8.6.13 | Three characters of mountains (walls, rounded, ridges), a tall world up to y 2031 |
 | 0.8.6.12 | Foothills in front of the ranges, broader mountains with the same peaks |
 | 0.8.6.11 | One water colour above and below falls; ragged edge of badlands; glades around cherry groves; broad fields of snow and rock on bare heights |
 | 0.8.6.10 | New meadow steppe between yellow and green grass; neighbouring biomes reach further into each other |

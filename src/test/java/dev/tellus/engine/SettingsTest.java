@@ -15,7 +15,8 @@ class SettingsTest {
             EngineSettings.defaults(),
             new EngineSettings(7000, 0.3, 1600, 220, 120, 50, 60, 0.85), // archipelago
             new EngineSettings(20000, 0.72, 2800, 320, 230, 60, 100, 0.45), // supercontinent
-            new EngineSettings(12000, 0.55, 3000, 480, 330, 90, 150, 0.55), // highlands
+            EngineSettings.highlands(),
+            EngineSettings.tall(),
             new EngineSettings(14000, 0.55, 1500, 150, 50, 30, 40, 0.5), // plains
             new EngineSettings(6000, 0.2, 1000, 80, 0, 0, 0, 0), // every slider at its low end
             new EngineSettings(24000, 0.8, 4000, 600, 350, 140, 180, 1), // and at its high end
@@ -38,9 +39,9 @@ class SettingsTest {
                     if (c.height >= EngineSettings.SEA_LEVEL) land++;
                     top = Math.max(top, c.height);
                     bottom = Math.min(bottom, c.height);
-                    assertTrue(!Double.isNaN(c.height) && c.height >= EngineSettings.MIN_Y && c.height <= EngineSettings.MAX_Y,
+                    assertTrue(!Double.isNaN(c.height) && c.height >= s.room().bottom && c.height <= s.room().top,
                             s + ": height " + c.height + " at " + x + "," + z);
-                    assertTrue(c.waterTop <= EngineSettings.MAX_Y, s + ": water " + c.waterTop);
+                    assertTrue(c.waterTop <= s.room().top, s + ": water " + c.waterTop);
                 }
                 return new double[]{land, n, top, bottom};
             }).reduce((p, q) -> new double[]{p[0] + q[0], p[1] + q[1], Math.max(p[2], q[2]), Math.min(p[3], q[3])}).orElseThrow();

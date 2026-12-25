@@ -47,7 +47,7 @@ class TerrainEngineTest {
                 for (int column = part % 11 * columns / 11; column < (part % 11 + 1) * columns / 11; column++) {
                     int x = -60_000 + 97 * column, z = -60_000 + 1499 * row;
                     engine.sample(x, z, c);
-                    assertTrue(c.height > EngineSettings.MIN_Y + 4 && c.height < EngineSettings.MAX_Y - 4,
+                    assertTrue(c.height > EngineSettings.Room.STANDARD.bottom + 4 && c.height < EngineSettings.Room.STANDARD.top - 4,
                             "height " + c.height + " at " + x + "," + z);
                 }
             }
