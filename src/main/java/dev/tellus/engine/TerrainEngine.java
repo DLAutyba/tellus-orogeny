@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 44;
+    public static final int ALGORITHM_VERSION = 45;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {

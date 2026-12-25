@@ -463,7 +463,15 @@ final class Hydrology {
     private double runoff(long n) {
         Tile t = tile(n);
         int k = idx(n);
-        return t.rain[k] * (0.78 + 0.4 * t.hard[k]);
+        return t.rain[k] * (0.78 + 0.4 * t.hard[k]) * (1 + melt(t.heat[k], t.steep[k]));
+    }
+
+    /**
+     * How much more water comes down from land with snow: little of it dries up over the winter, and it all runs off when it
+     * melts. High in cold mountains glaciers add theirs, the whole summer long.
+     */
+    private static double melt(double heat, double steep) {
+        return 0.4 * MathUtil.smoothstep(4, -4, heat) + 0.6 * MathUtil.smoothstep(-2, -9, heat) * MathUtil.smoothstep(0.4, 0.9, steep);
     }
 
     /** Rain that counts for how long water lasts: more in cool country, see {@link Tile#moist}. */
@@ -1121,7 +1129,8 @@ final class Hydrology {
             level = Math.floor(level) + 0.5;
             if (level > top) level -= 1;
         }
-        return Math.max(below, level);
+        // (Over a long steep drop it has cut itself a gorge from the edge back: less steep, and it does not begin all at once.)
+        return Math.max(below, level - (1 - calm) * MathUtil.clamp(0.4 * (level - below - 22), 0, 9));
     }
 
     /** How far the water of a river of width w always lies below its land. */
@@ -1664,13 +1673,13 @@ final class Hydrology {
                 double far = 0;
                 for (int i = half * segs / 2; i < (half + 1) * segs / 2; i++) far += Math.hypot(x[i + 1] - x[i], z[i + 1] - z[i]);
                 double run = Math.max(1, (last - first) / 24.0 * far), wide = w[half == 0 ? segs / 4 : segs * 3 / 4];
-                double each = Math.min(3.4 + 0.02 * wide, drop / run * (7 + 0.5 * wide) * MathUtil.lerp(power[half == 0 ? segs / 4 : segs * 3 / 4], 0.8, 1.2));
+                double each = Math.min(3.4 + 0.02 * wide + 4 * MathUtil.smoothstep(0.3, 0.6, drop / run), drop / run * (7 + 0.5 * wide) * MathUtil.lerp(power[half == 0 ? segs / 4 : segs * 3 / 4], 0.8, 1.2));
                 // (On a slope that gives every block four blocks of way or more the water glides down: see slide.)
                 if (each < 1.6 || drop < 0.27 * run) continue;
                 int m = (int) MathUtil.clamp(Math.round(drop / each), 1, 12);
                 if (n == 0) levels[n++] = high;
                 long s = Hash.mix(Double.doubleToLongBits(high) ^ Double.doubleToLongBits(low));
-                for (int i = 1; i <= m; i++) levels[n++] = i == m ? low : high - drop * (i + 0.85 * (Hash.unit(Hash.mix(s + i)) - 0.5)) / m;
+                for (int i = 1; i <= m; i++) levels[n++] = i == m ? low : high - drop * (i + 0.5 * (Hash.unit(Hash.mix(s + i)) - 0.5)) / m;
             }
             if (n > 0) stand = Arrays.copyOf(levels, n);
         }
@@ -1726,6 +1735,11 @@ final class Hydrology {
                 if (past > 0 && past < 6 && stepAt[i] - stepAt[i - 1] < 1) more = Math.max(more, MathUtil.smoothstep(0, 1.5, past) * MathUtil.smoothstep(6, 3, past));
             }
             return 0.9 * more;
+        }
+
+        /** How uneven its edges are: where it comes down in small falls the steps are unrest enough. */
+        double frayed() {
+            return stand == null ? 1 : 0.3;
         }
 
         /** Whether the water comes down a block less than {@code within} blocks up or down the river from there. */
@@ -2524,7 +2538,19 @@ final class Hydrology {
             lv[j] = Math.max(Math.min(lv[j - 1], s), lv[j - 1] - step);
         }
         lv[parts] = sD;
+        if (!calm && !outlet && drop > 0.2 * len) evenOut(lv, Math.min(9, 0.25 * drop));
         return new Profile(n, len, lv);
+    }
+
+    /**
+     * Makes a steep way down as even as it can be when the water may lie up to {@code most} blocks deeper in the land:
+     * a mountain brook wears back the edge it falls over. (Level to the brink of a slope and then all at once, it was a ladder.)
+     */
+    private static void evenOut(double[] lv, double most) {
+        double[] land = lv.clone();
+        for (int turn = 0; turn < 60; turn++) {
+            for (int j = 1; j < lv.length - 1; j++) lv[j] = Math.min(land[j], Math.max(land[j] - most, 0.5 * (lv[j - 1] + lv[j + 1])));
+        }
     }
 
     /**
@@ -4837,7 +4863,7 @@ final class Hydrology {
             nearHalf *= poolAt(pool, nearD, nearHalf);
             if (!p.falls() && nearD - nearHalf < 10) {
                 if (rag == 0) rag = raggedAt(x, z);
-                nearHalf = ragged(rag, nearD, nearHalf) + p.worn(MathUtil.clamp(nearTg, 0, 1));
+                nearHalf = ragged(rag * p.frayed(), nearD, nearHalf) + p.worn(MathUtil.clamp(nearTg, 0, 1));
             } else if (p.falls() && nearD - nearHalf < 12) {
                 nearHalf = p.basin(MathUtil.clamp(nearTg, 0, 1), nearHalf, crag(x, z)); // (the banks stand around its pool)
             }
@@ -5204,7 +5230,7 @@ final class Hydrology {
                 double tgBack = (k + Math.min(t, tRaw)) / segs;
                 double bw = p.wide(k, t);
                 if (p.pool) bw *= poolAt(pool, d, 0.5 * bw);
-                double half = falls ? p.basin(tg, bw * 0.5, crag) : ragged(rag, d, bw * 0.5) + p.worn(tg);
+                double half = falls ? p.basin(tg, bw * 0.5, crag) : ragged(rag * p.frayed(), d, bw * 0.5) + p.worn(tg);
                 double bank = atMost(p.bank(tgBack), bankCap, bankFree);
                 // How sharply the river bends here, -1..1 (positive: turning towards the side
                 // where (v x q) >= 0 is the outer bank).
