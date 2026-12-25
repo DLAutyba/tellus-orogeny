@@ -133,6 +133,7 @@ public final class Biomes {
     private static int land(Climate climate, TerrainEngine.Column c, double x, double z, double wobble, double t0, double t, double h, double y) {
         int sea = EngineSettings.SEA_LEVEL;
         double variety = climate.variety(x, z);
+        h = byWater(c, t, h);
         if (t < TREELINE) return cold(c, t0, t, h, y, variety);
         if (c.flood && t > 8) return t > 19 ? MANGROVE : SWAMP; // (land under water by a river: see Hydrology#boggy)
         // A border at one height alone is a contour line: straight and smooth on an even slope.
@@ -171,7 +172,7 @@ public final class Biomes {
         if (t < 21) {
             if (lowland && h > 0.62) return t > 19 ? MANGROVE : SWAMP;
             if (h < 0.27) return h < 0.18 ? DESERT : SEMI_DESERT;
-            if (h < 0.4) return t < 17.2 ? h < 0.32 ? STEPPE : PLAINS : SAVANNA;
+            if (h < 0.4) return t < 17.2 - 2 * c.roots ? h < 0.32 ? STEPPE : PLAINS : SAVANNA;
             if (h < 0.5) return h > 0.44 && variety > 0 ? FOREST : PLAINS;
             // (Between grassland and jungle there is always a strip of the kind in between.)
             if (h < 0.72) return variety < -0.6 && h < 0.65 ? PLAINS : FOREST;
@@ -190,6 +191,20 @@ public final class Biomes {
         if (h < 0.55) return c.plateau > 0.5 ? SAVANNA_PLATEAU : c.rugged > 0.45 ? WINDSWEPT_SAVANNA : SAVANNA;
         if (h < 0.7) return variety < -0.5 && h < 0.63 ? SAVANNA : SPARSE_JUNGLE;
         return variety > 0.5 ? BAMBOO : JUNGLE;
+    }
+
+    /**
+     * The water of rivers and lakes turns dry country into open grassland with single acacias, not into green meadows and
+     * woods: the air stays dry. So between the bank and the sand there is always savanna and then semi-desert.
+     */
+    private static double byWater(TerrainEngine.Column c, double t, double h) {
+        c.green = 0;
+        if (t < 13) return h;
+        double sand = t < 15.5 ? 0.11 : t < 21 ? 0.18 : 0.3, most = t < 15.5 ? 0.245 : t < 17.2 - 2 * c.roots ? 0.31 : t < 21 ? 0.385 : 0.5;
+        double grass = t < 15.5 ? 0.2 : t < 21 ? 0.27 : 0.4, near = c.roots;
+        h = Math.max(h, near < 0.12 ? sand * near / 0.12 : near < 0.62 ? MathUtil.lerp((near - 0.12) / 0.5, sand, grass) : MathUtil.lerp((near - 0.62) / 0.38, grass, most));
+        c.green = MathUtil.clamp((h - sand) / (grass - sand), 0, 1);
+        return Math.min(h, MathUtil.lerp(MathUtil.smoothstep(sand, sand + 0.12, c.rain), most, 1));
     }
 
     /** Where the snow of cold lowlands begins, beyond a belt of tundra. */

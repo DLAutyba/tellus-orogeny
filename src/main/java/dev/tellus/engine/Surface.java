@@ -66,6 +66,8 @@ public final class Surface {
         public int topBlock, filler, fillerDepth;
         /** Layers under the filler (see {@link Surface#below}) and how deep they go under the top. */
         int strata, strataDepth;
+        /** To be set before: see {@link TerrainEngine.Column#green}. */
+        public double green;
 
         /** Whether this is the cliff by a waterfall: see {@link Surface#groove}. */
         public boolean cliff() {
@@ -176,6 +178,24 @@ public final class Surface {
     }
 
     /**
+     * The rock beside a waterfall: a single column of the pool between the falling water and the cliff belongs to the cliff,
+     * or the fall stands out of its wall like a box. Its height, or a very low number where there is no such place.
+     */
+    static int shoulder(double[] h, int[] water, int k, int stride) {
+        for (int q = 0; q < 8; q++) {
+            int back = (q & 1) == 0 ? 1 : stride, side = (q & 1) == 0 ? stride : 1;
+            if ((q & 2) != 0) back = -back;
+            if ((q & 4) != 0) side = -side;
+            int up = water[k + side + back];
+            // (Beside it water falls that comes from behind.)
+            if (up < water[k] + 3 || up <= Math.floor(h[k + side + back]) || water[k + side] != water[k] || water[k + side] <= Math.floor(h[k + side])) continue;
+            int wall = (int) Math.floor(Math.min(h[k + back], h[k - side]));
+            if (water[k + back] <= Math.floor(h[k + back]) && water[k - side] <= Math.floor(h[k - side]) && wall >= water[k] + 2) return Math.min(wall, up);
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    /**
      * Decides column k of the grid (stride = grid width) at world position (x, z). The grid
      * holds height, water top, how that water runs ({@link #running}, or null), kind, beach flag and biome (that of the country around, for water:
      * {@link TerrainEngine.Column#country}) of the sampled columns.
@@ -217,6 +237,13 @@ public final class Surface {
         }
         // No puddle and no islet of a single block by a river, nor notches and spikes of one in its banks.
         byte own = kind[k];
+        int rock = wet && pour == Integer.MIN_VALUE ? shoulder(h, water, k, stride) : Integer.MIN_VALUE;
+        if (rock > waterTop) {
+            top = rock;
+            wet = false;
+            own = ROCKS;
+            nextWet = Integer.MIN_VALUE;
+        }
         if (nextWet != Integer.MIN_VALUE || wet) {
             boolean river = own == RIVER || own == STREAM || own == BROOK || own == MARSH;
             int level = wet ? waterTop : nextWet, same = 0, dry = 0, land = Integer.MAX_VALUE;
@@ -704,7 +731,12 @@ public final class Surface {
             case Biomes.WINDSWEPT_SAVANNA -> v < 0.3 ? STONE : v < 0.45 ? COARSE : GRASS;
             case Biomes.STEPPE -> stains(0x5EE1L, x, z, 24) < 0.25 ? COARSE : GRASS;
             // Bare sandy ground with single tufts, here more of them, there less.
-            case Biomes.SEMI_DESERT -> tuft(0x5EE5L, x, z, 1.5 * (0.7 * blob(0x5EE6L, x / 73.0, z / 73.0) + 0.3 * blob(0x5EE7L, x / 21.0, z / 21.0)) - 0.25) ? GRASS : SAND;
+            // (Towards the grassland patches of soil and grass come together: the grass ended at the sand like a carpet.)
+            case Biomes.SEMI_DESERT -> {
+                double soil = 0.6 * blob(0x5EEAL, (0.8 * x + 0.6 * z) / 9, (0.8 * z - 0.6 * x) / 9) + 0.4 * blob(0x5EEBL, (0.36 * x - 0.93 * z) / 3.2, (0.93 * x + 0.36 * z) / 3.2) - MathUtil.lerp(r.green, 0.95, 0.42);
+                if (soil > 0) yield soil < 0.07 ? COARSE : GRASS;
+                yield tuft(0x5EE5L, x, z, 1.5 * (0.7 * blob(0x5EE6L, x / 73.0, z / 73.0) + 0.3 * blob(0x5EE7L, x / 21.0, z / 21.0)) - 0.25) ? GRASS : SAND;
+            }
             // Frost lifts stones to the top; moss and grass between them.
             case Biomes.TUNDRA -> {
                 double bare = stains(0x5EE9L, x, z, 21);

@@ -118,7 +118,7 @@ class RiverProfileTest {
         List<String> inLakes = rises.stream().filter(r -> r.endsWith(" lake")).toList();
         List<String> elsewhere = rises.stream().filter(r -> !r.endsWith(" lake")).toList();
         assertTrue(inLakes.size() <= samples / 500, inLakes.size() + " rises in lakes, first: " + first(inLakes));
-        assertTrue(elsewhere.size() <= samples / 2000, elsewhere.size() + " places where the water rises downstream, first: " + first(elsewhere));
+        assertTrue(elsewhere.size() <= samples / 4000, elsewhere.size() + " places where the water rises downstream, first: " + first(elsewhere));
         assertTrue(jumps.size() <= samples / 4000, jumps.size() + " steps of more than 5 blocks without a waterfall, first: " + first(jumps));
     }
 

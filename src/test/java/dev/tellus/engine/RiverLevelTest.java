@@ -121,4 +121,85 @@ class RiverLevelTest {
         assertTrue(flooded > 1000, "hardly any flooded land: " + flooded);
         assertTrue(leaks.size() <= flooded / 500, leaks.size() + " leaks of flooded land, first: " + (leaks.isEmpty() ? "" : leaks.get(0)));
     }
+
+    /** Falling water has rock on both sides of it: with the pool reaching around its lip it stood out of the wall like a box of water. */
+    @Test
+    void fallsStandInTheirRock() {
+        TerrainEngine e = new TerrainEngine(SEEDS[2], EngineSettings.defaults());
+        java.util.Set<Long> chunks = new java.util.HashSet<>();
+        e.hydrology().forEachRiver(-3500, -3500, 3500, 3500, p -> {
+            if (p.dry || p.stepAt == null && !p.falls()) return;
+            for (int k = 0; k <= p.segs; k++) chunks.add((long) Math.floorDiv((int) p.x[k], 16) << 32 | Math.floorDiv((int) p.z[k], 16) & 0xffffffffL);
+        });
+        int[] ends = new int[2];
+        new ArrayList<>(chunks).parallelStream().forEach(q -> {
+            int d = 18, x0 = (int) (q >> 32) * 16 - 1, z0 = (int) (long) q * 16 - 1, open = 0, closed = 0;
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            double[] h = new double[d * d];
+            int[] water = new int[d * d], step = {1, d, -1, -d};
+            for (int k = 0; k < d * d; k++) {
+                e.sample(x0 + k % d, z0 + k / d, c);
+                h[k] = c.height;
+                water[k] = c.waterTop;
+            }
+            for (int z = 1; z <= 16; z++) for (int x = 1; x <= 16; x++) {
+                int k = z * d + x, from = -1;
+                if (!wet(h, water, k)) continue;
+                for (int s = 0; s < 4; s++) if (wet(h, water, k + step[s]) && water[k + step[s]] >= water[k] + 3) from = s;
+                if (from < 0) continue;
+                int up = water[k + step[from]];
+                for (int side = 1; side < 4; side += 2) {
+                    int m = k + step[(from + side) % 4], behind = m + step[from];
+                    // (More of the same fall, or the river above it.)
+                    if (wet(h, water, m) && (water[m] == up || behind >= 0 && behind < d * d && wet(h, water, behind) && water[behind] == up)) continue;
+                    if (!wet(h, water, m) && Math.floor(h[m]) >= up - 1 || wet(h, water, m) && z > 1 && z < 16 && x > 1 && x < 16 && Surface.shoulder(h, water, m, d) >= up - 1) closed++;
+                    else open++;
+                }
+            }
+            synchronized (ends) {
+                ends[0] += open;
+                ends[1] += closed;
+            }
+        });
+        System.out.printf("sides of falls: %d open, %d in the rock%n", ends[0], ends[1]);
+        assertTrue(ends[0] + ends[1] > 60, "too few falls: " + (ends[0] + ends[1]));
+        assertTrue(ends[0] <= 0.35 * (ends[0] + ends[1]), ends[0] + " of " + (ends[0] + ends[1]) + " sides of falls stand free");
+    }
+
+    private static boolean wet(double[] h, int[] water, int k) {
+        return water[k] > Math.floor(h[k]);
+    }
+
+    /** Along the rivers of a desert there is green country here and there: their water reaches the roots of trees. */
+    @Test
+    void riversMakeTheDesertGreen() {
+        int[] n = new int[2], wet = new int[1];
+        for (long seed : new long[]{-6758650119335157449L}) { // (a world with a big desert near its middle)
+            TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            e.hydrology().forEachRiver(-R, -4000, -1000, 4000, p -> {
+                int k = p.segs / 2;
+                if (p.dry || p.falls() || p.w[k] < 3.5) return;
+                double dx = p.x[k + 1] - p.x[k], dz = p.z[k + 1] - p.z[k], l = Math.max(1e-9, Math.hypot(dx, dz));
+                for (int side = -1; side <= 1; side += 2) {
+                    double far = side * (p.w[k] * 0.5 + 130), near = side * (p.w[k] * 0.5 + 7);
+                    if (biome(e, c, p.x[k] - dz / l * far, p.z[k] + dx / l * far) != Biomes.DESERT) continue;
+                    n[0]++;
+                    int b = biome(e, c, p.x[k] - dz / l * near, p.z[k] + dx / l * near);
+                    if (b != Biomes.DESERT) n[1]++;
+                    // (Dry grassland with acacias, not green meadows and woods: the air stays dry.)
+                    if (b == Biomes.PLAINS || b == Biomes.FOREST || b == Biomes.FLOWER_FOREST || b == Biomes.BIRCH_FOREST) wet[0]++;
+                }
+            });
+        }
+        System.out.printf("banks in the desert: %d, green %d, meadow or wood %d%n", n[0], n[1], wet[0]);
+        assertTrue(wet[0] <= 0.05 * n[0], wet[0] + " banks in the desert are meadows or woods");
+        assertTrue(n[0] > 60, "too few rivers in deserts: " + n[0]);
+        assertTrue(n[1] >= 0.4 * n[0] && n[1] <= 0.95 * n[0], n[1] + " of " + n[0] + " banks in the desert are green");
+    }
+
+    private static int biome(TerrainEngine e, TerrainEngine.Column c, double x, double z) {
+        e.sample((int) x, (int) z, c);
+        return e.biome((int) x, (int) z, c);
+    }
 }

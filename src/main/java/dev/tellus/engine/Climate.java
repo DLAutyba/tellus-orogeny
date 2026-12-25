@@ -187,6 +187,18 @@ final class Climate {
         // First the ways the air came, then the land along them, then what is left of its water.
         double[] px = new double[m * m * stops], pz = new double[m * m * stops], air = new double[m * m], mild = new double[m * m], brought = new double[m * m];
         java.util.Set<Long> needed = new java.util.LinkedHashSet<>();
+        // (The wind asks for the land around: the tiles it most likely passes are surveyed side by side first.)
+        for (int q = 0; q < m * m; q += q % m == m - 1 ? 2 * m + 1 : 3) {
+            double x = (ti * TILE + q / m - 1) * (double) STEP, z = (tj * TILE + q % m - 1) * (double) STEP;
+            for (int s = 0; s < NEAR; s++) {
+                for (int k = 1; k < 8; k += 2) needed.add(key(tileOf(x + 1.42 * AROUND * COS[k]), tileOf(z + 1.42 * AROUND * SIN[k])));
+                double wind = aloft(x, z);
+                x -= LEGS[s] * StrictMath.cos(wind);
+                z -= LEGS[s] * StrictMath.sin(wind);
+            }
+        }
+        Long[] first = needed.toArray(new Long[0]);
+        team.each(first.length, q -> land((int) (first[q] >> 32), (int) (long) first[q]));
         for (int q = 0; q < m * m; q++) {
             follow((ti * TILE + q / m - 1) * (double) STEP, (tj * TILE + q % m - 1) * (double) STEP, px, pz, q * stops);
             for (int s = q * stops; s < (q + 1) * stops; s++) needed.add(key(tileOf(px[s]), tileOf(pz[s])));
@@ -229,7 +241,7 @@ final class Climate {
 
     /** How much of the humidity is chance, and how the rain of a place (see {@link #carried}) becomes its humidity. */
     private static final double CHANCE = 0.16;
-    private static final double[] RAIN = {0.13, 0.148, 0.202, 0.266, 0.317, 0.363, 0.404, 0.45, 0.503, 0.552, 0.651, 0.779, 0.912},
+    private static final double[] RAIN = {0.132, 0.158, 0.209, 0.273, 0.324, 0.372, 0.414, 0.459, 0.511, 0.561, 0.68, 0.84, 0.95},
             HUMID = {0, 0.02, 0.067, 0.168, 0.251, 0.332, 0.403, 0.478, 0.551, 0.616, 0.763, 0.913, 1};
 
     private static double moisture(double rain) {
@@ -246,9 +258,85 @@ final class Climate {
         return (long) ti << 32 | tj & 0xffffffffL;
     }
 
-    /** Where the wind blows to at a place: an angle that turns slowly over tens of thousands of blocks. */
-    double wind(double x, double z) {
+    /** Where the wind high above blows to: an angle that turns slowly over tens of thousands of blocks. */
+    private double aloft(double x, double z) {
         return trade + 2.1 * winds.fbm(x, z, 1.0 / 21_000, 2);
+    }
+
+    /** Where the wind by the ground blows to at a place: see {@link #breeze}. */
+    double wind(double x, double z) {
+        double[] w = new double[2];
+        breeze(x, z, w);
+        return StrictMath.atan2(w[1], w[0]);
+    }
+
+    /** How strong the wind by the ground is: about 1 on open land. */
+    double windForce(double x, double z) {
+        double[] w = new double[2];
+        breeze(x, z, w);
+        return Math.sqrt(w[0] * w[0] + w[1] * w[1]);
+    }
+
+    /** How far around a place the land is looked at that turns its wind (blocks), and in how many directions. */
+    private static final double AROUND = 1300;
+    /** How many legs of the way of the air follow the wind by the ground. */
+    private static final int NEAR = 6;
+    private static final double[] COS = new double[8], SIN = new double[8];
+
+    static {
+        for (int k = 0; k < 8; k++) {
+            COS[k] = StrictMath.cos(k * Math.PI / 4);
+            SIN[k] = StrictMath.sin(k * Math.PI / 4);
+        }
+    }
+
+    /**
+     * The wind by the ground, as a vector. High ranges turn it aside, so that it runs along their foot, and low ones it
+     * crosses; in a gap or a long valley between two ranges it follows the valley and blows harder; from the sea it is
+     * drawn in over the land, the more the warmer the country; and over water it is faster than over woods and hills.
+     */
+    private void breeze(double x, double z, double[] out) {
+        double angle = aloft(x, z), wx = StrictMath.cos(angle), wz = StrictMath.sin(angle);
+        double upX = 0, upZ = 0, longX = 0, longZ = 0, inX = 0, inZ = 0, wet = 0;
+        for (int k = 0; k < 8; k++) {
+            double px = x + AROUND * COS[k], pz = z + AROUND * SIN[k];
+            Land l = land(tileOf(px), tileOf(pz));
+            double wall = l.at(l.wall, px, pz), sea = l.at(l.sea, px, pz);
+            upX += wall * COS[k] / 4;
+            upZ += wall * SIN[k] / 4;
+            longX += wall * COS[2 * k & 7] / 4;
+            longZ += wall * SIN[2 * k & 7] / 4;
+            inX -= sea * COS[k] / 4;
+            inZ -= sea * SIN[k] / 4;
+            wet += sea / 8;
+        }
+        Land here = land(tileOf(x), tileOf(z));
+        // The slope of the land: what of the wind runs up against it is held back.
+        double rise = Math.sqrt(upX * upX + upZ * upZ);
+        if (rise > 1) {
+            double against = (wx * upX + wz * upZ) / rise, held = against * (against > 0 ? 0.85 : 0.3) * MathUtil.smoothstep(14, 85, rise);
+            wx -= held * upX / rise;
+            wz -= held * upZ / rise;
+            // (The air held back has to go somewhere: along the range it blows on.)
+            double left = Math.max(0.05, Math.sqrt(wx * wx + wz * wz)), on = (0.45 + 0.55 * left) / left;
+            wx *= on;
+            wz *= on;
+        }
+        // A valley: higher land on two sides across from each other.
+        double sides = Math.sqrt(longX * longX + longZ * longZ), gap = MathUtil.smoothstep(12, 70, sides);
+        if (gap > 0) {
+            // (Half the angle, for a line has no front and no back.)
+            double line = 0.5 * StrictMath.atan2(longZ, longX), hx = StrictMath.cos(line), hz = StrictMath.sin(line), across = 0.75 * gap * (wx * hx + wz * hz);
+            double low = MathUtil.smoothstep(0, 60, sides - Math.max(0, here.at(here.wall, x, z) - EngineSettings.SEA_LEVEL - 40));
+            wx = (wx - across * hx) * (1 + 0.45 * gap * low);
+            wz = (wz - across * hz) * (1 + 0.45 * gap * low);
+        }
+        double drawn = 0.8 * MathUtil.lerp(MathUtil.smoothstep(4, 22, seaLevelTemperature(x, z)), 0.35, 1);
+        wx += drawn * inX;
+        wz += drawn * inZ;
+        double fast = MathUtil.lerp(0.5 * (wet + here.at(here.sea, x, z)), 1, 1.35);
+        out[0] = wx * fast;
+        out[1] = wz * fast;
     }
 
     /** The way of the air that comes to (x, z), from there back against the wind, into px and pz from {@code at} on. */
@@ -257,7 +345,8 @@ final class Climate {
             px[at + s] = x;
             pz[at + s] = z;
             if (s == LEGS.length) return;
-            double wind = wind(x, z);
+            // (Far away the wind on high will do: the land around all the way would have to be looked at.)
+            double wind = s < NEAR ? wind(x, z) : aloft(x, z);
             x -= LEGS[s] * StrictMath.cos(wind);
             z -= LEGS[s] * StrictMath.sin(wind);
         }

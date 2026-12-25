@@ -276,6 +276,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         boolean[] beach = new boolean[18 * 18];
         double[] wall = new double[3 * 256]; // of walls: how far their layers stand out, the ground without them, how they lie
         byte[] biome = new byte[18 * 18];
+        float[] green = new float[256];
         int[][] caves = null; // where a river goes through a hill: see TerrainEngine.Column#caveFloor
         List<int[]> spouts = null; // springs: column and y, see TerrainEngine.Column#spout
         for (int dz = -1; dz <= 16; dz++) {
@@ -292,6 +293,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     if (col.spout != 0) (spouts == null ? spouts = new java.util.ArrayList<>() : spouts).add(new int[]{dx, dz, col.spout});
                     engine.biome(bx + dx, bz + dz, col);
                     biome[k] = (byte) col.country;
+                    green[dz * 16 + dx] = (float) col.green;
                     int q = 3 * (dz * 16 + dx);
                     wall[q] = col.face;
                     wall[q + 1] = col.plain;
@@ -309,12 +311,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         Heightmap surface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
         int minY = chunk.getMinBuildHeight();
         int sea = EngineSettings.SEA_LEVEL;
-        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
         Surface.Result[] columns = new Surface.Result[256];
         int lowest = Integer.MAX_VALUE;
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 Surface.Result res = columns[lz * 16 + lx] = new Surface.Result();
+                res.green = green[lz * 16 + lx];
                 Surface.decide(h, water, slide, kind, beach, biome, (lz + 1) * 18 + lx + 1, 18, bx + lx, bz + lz, res);
                 lowest = Math.min(lowest, res.top);
             }
@@ -345,13 +347,15 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 int w = 3 * (lz * 16 + lx);
                 if (wall[w] > 0 && !res.cliff() && waterTop <= top) {
                     // Under a ledge of hard rock the soft one has crumbled away.
-                    for (int y = top - 1, end = (int) (wall[w + 1] - wall[w]) - 1; y > end; y--) {
+                    int wet = fallsBeside(h, water, (lz + 1) * 18 + lx + 1);
+                    for (int y = top - 1, end = Math.max(wet, (int) (wall[w + 1] - wall[w]) - 1); y > end; y--) {
                         if (Strata.hollow(y, wall[w + 1], wall[w], wall[w + 2])) setBlock(chunk, lx, y, lz, AIR);
                     }
                 }
                 if (res.cliff() && waterTop <= top) {
                     int k = (lz + 1) * 18 + lx + 1;
                     double low = Math.min(Math.min(h[k + 1], h[k - 1]), Math.min(h[k + 18], h[k - 18]));
+                    low = Math.max(low, fallsBeside(h, water, k) - 2);
                     for (int y = top - 3; y > low + 2; y--) {
                         if (Surface.groove(h, water, k, 18, bx + lx, bz + lz, y, res)) setBlock(chunk, lx, y, lz, AIR);
                     }
@@ -408,8 +412,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     for (int y = waterTop + 1; y < pour; y++) setBlock(chunk, lx, y, lz, WATER_FALLING);
                     setBlock(chunk, lx, pour, lz, SLIDE[res.edge]);
                     surface.update(lx, pour, lz, SLIDE[res.edge]);
-                    // The game checks it once the chunk is loaded, as it does vanilla springs.
-                    chunk.markPosForPostprocessing(mpos.set(bx + lx, pour, bz + lz));
+                    // (Nothing for the game to check here: it only let the water run on over ground where it does not belong.)
                 }
             }
         }
@@ -417,6 +420,13 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             for (int[] s : spouts) spring(chunk, columns[s[1] * 16 + s[0]], s[0], s[1], s[2], surface);
         }
         return chunk;
+    }
+
+    /** The highest water around a column of rock: below it nothing is hollowed out, or a waterfall would run into the hole. */
+    private static int fallsBeside(double[] h, int[] water, int k) {
+        int wet = Integer.MIN_VALUE + 2;
+        for (int dz = -18; dz <= 18; dz += 18) for (int dx = -1; dx <= 1; dx++) if (water[k + dz + dx] > Math.floor(h[k + dz + dx])) wet = Math.max(wet, water[k + dz + dx]);
+        return wet;
     }
 
     /** The water of a spring in its rock (y), or on its way from there down to the pond (-y). */

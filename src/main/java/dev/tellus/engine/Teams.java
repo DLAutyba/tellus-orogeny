@@ -102,7 +102,8 @@ final class Teams<T> {
 
     private static final class Loop implements Runnable {
         final int parts;
-        final IntConsumer job;
+        /** (Let go of when all is done: a helper may find this loop in its queue much later, and it held on to all the land the job knew.) */
+        private IntConsumer job;
         final AtomicInteger next = new AtomicInteger();
         private int done;
         private Throwable failed;
@@ -132,6 +133,7 @@ final class Teams<T> {
         /** Waits for the parts that others have taken. */
         synchronized void finish() {
             pause(this, () -> done == parts);
+            job = null;
             if (failed != null) throw new IllegalStateException("A part of a tile failed", failed);
         }
     }

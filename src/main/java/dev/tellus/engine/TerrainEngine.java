@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 46;
+    public static final int ALGORITHM_VERSION = 47;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -87,6 +87,10 @@ public final class TerrainEngine {
         double rain;
         /** What the lakes around add to it, and what rivers do through the ground ({@link Hydrology#moisten}). */
         double lakeAir, moist;
+        /** How well roots reach the water of a river, 0..1. */
+        double roots;
+        /** How far a semi-desert here is on the way from the sand, 0, to the grass, 1. */
+        public double green;
         /** How much this is the floor of a broad river valley, 0..1. */
         public double floor;
         /** How mountainous the ground is, 0..1: young ranges at plate edges and old worn ones. */
@@ -212,8 +216,8 @@ public final class TerrainEngine {
     /** The biome ({@link Biomes} number) of a column just sampled into {@code c}; fills in its climate. */
     public int biome(int x, int z, Column c) {
         climate.sample(x, z, c);
-        // (In humid country the ground is moist all over.)
-        c.humidity = Math.min(1, c.humidity + c.lakeAir + c.moist * (1 - MathUtil.smoothstep(0.4, 0.6, c.humidity)));
+        // (In humid country the ground is moist all over; for what grows by the rivers of dry country see Biomes#byWater.)
+        c.humidity = Math.min(1, c.humidity + c.lakeAir + c.moist * MathUtil.smoothstep(0.12, 0.3, c.rain) * (1 - MathUtil.smoothstep(0.4, 0.6, c.humidity)));
         // Where there is just enough rain for trees they stand on the shady side of a hill, and grass on the sunny one.
         // (Green grass, that is: with patches of dry steppe on every sunny slope the meadows looked stained.)
         double scarce = MathUtil.smoothstep(0.28, 0.34, c.humidity) * (1 - MathUtil.smoothstep(0.46, 0.6, c.humidity));
@@ -325,7 +329,7 @@ public final class TerrainEngine {
         out.slide = 8;
         out.spout = 0;
         out.worn = 0;
-        out.lakeAir = out.moist = out.floor = 0;
+        out.lakeAir = out.moist = out.roots = out.floor = 0;
         out.scree = out.dune = false;
         out.waterTop = EngineSettings.SEA_LEVEL - 1;
         out.beach = 0.006;
@@ -353,7 +357,7 @@ public final class TerrainEngine {
     private void sample(int x, int z, Column out, boolean wear) {
         sampleBase(x, z, out);
         out.face = 0;
-        out.lakeAir = out.moist = out.floor = 0;
+        out.lakeAir = out.moist = out.roots = out.floor = 0;
         // Water and frost wear down the mountains only; the plains know nothing of it.
         double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0, face = out.face;
         out.face = out.worn = 0;
@@ -438,6 +442,7 @@ public final class TerrainEngine {
         out.height = Math.max(ground, EngineSettings.MIN_Y + 8);
         Hydrology.moisten(x, z, w, out.height - out.worn);
         out.moist = w.moist;
+        out.roots = w.roots;
         out.floor = w.floor;
         out.riverWidth = w.riverWidth;
         // (In a lake and out in the sea it soon dies away.)

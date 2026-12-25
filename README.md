@@ -5,15 +5,15 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.8.6.7). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.6.8). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
-![A world from above, 33 000 blocks across](docs/images/0.6.2-world.jpg)
+![A river through the desert with acacias along it (0.8.6.8)](docs/images/0.8.6.8-desert-river.jpg)
 
-![A mountain lake](docs/images/0.6.1-mountain-lake.jpg)
+![A waterfall in a gorge (0.8.6.8)](docs/images/0.8.6.8-waterfall.jpg)
 
-![The same world in 0.5.0 (left) and 0.6.0 (right)](docs/images/0.6.0-map-before-after.jpg)
+![One world from above: heights and rivers, humidity and wind, currents, biomes (0.8.6.3, labels in Russian)](docs/images/0.8.6.3-maps.jpg)
 
 ## Features (current)
 
@@ -53,6 +53,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.8.6.8 | Waterfalls stand between rocks, do not freeze over and do not spill; sparse acacias along desert rivers; wind turns along mountain ranges and blows in from the sea |
 | 0.8.6.7 | Steep brooks fall in two to four clean sheets with long pools between them; no lump of water beside wide falls |
 | 0.8.6.6 | Steep brooks cut small gorges and come down in cascades with pools between them; rivers are fed by melting snow and glaciers |
 | 0.8.6.5 | Rounder and wider pools below waterfalls, each edge uneven in its own way; moss, vines and dripstone in river caves, whose fallen roofs have ragged edges; stony mossy banks by steep brooks; beds of mixed blocks; flooded swamps |
