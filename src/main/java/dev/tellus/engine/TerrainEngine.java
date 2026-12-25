@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 53;
+    public static final int ALGORITHM_VERSION = 54;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -636,7 +636,7 @@ public final class TerrainEngine {
                     // The outer ranges stand higher than the high plain between them.
                     * (1 + 0.35 * MathUtil.smoothstep(0.02, 0.25, ps.beltCore) * (1 - tableland))
                     * (s.mountainHeight() + s.titanHeight() * titan) * (1 - 0.25 * gentle);
-            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), most, gentle, range);
+            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), most, gentle, crestNoise(mx, mz, ps), range);
             // A range too high for the world is made smaller as a whole: cut off at the top it
             // would end in a table.
             double peak = most * (0.1 + 1.25 * range[2]);
@@ -709,7 +709,20 @@ public final class TerrainEngine {
 
     /** Zero along the main crests of the young ranges. */
     private double crestNoise(double x, double z) {
-        return mountains.fbm(warpX(x, z), warpZ(x, z), 1 / (3500 * broad), 2);
+        Plates.Sample ps = new Plates.Sample();
+        plates.sample(x, z, ps);
+        return crestNoise(warpX(x, z), warpZ(x, z), ps);
+    }
+
+    /**
+     * The same where the plates are known. The chains of a belt run along it, side by side, for they are folds that the
+     * push of the plates has raised across its direction: one main chain with lower ones before it, or two with a
+     * high plain between. They wind, draw near each other and part again; only away from belts they go anywhere.
+     */
+    private double crestNoise(double mx, double mz, Plates.Sample ps) {
+        double free = mountains.fbm(mx, mz, 1 / (3500 * broad), 2);
+        if (ps.belt <= 0) return free;
+        return MathUtil.lerp(ps.belt, free, 0.45 * Math.cos(Math.PI * (1.25 * ps.across + 0.5 * (1 - ps.twin) + 0.85 * free)));
     }
 
     /** Zero along the side ranges. */
@@ -741,11 +754,11 @@ public final class TerrainEngine {
      * and spurs on them come later, see {@link Valleys}. Gives the height, how close the nearest
      * crest is (1 on it), and how high the summits are around here.
      */
-    private void ranges(double x, double z, double mx, double mz, double away, double aside, double height, double gentle, double[] out) {
+    private void ranges(double x, double z, double mx, double mz, double away, double aside, double height, double gentle, double n, double[] out) {
         // Ranges are broad here and narrow there, and one side is steeper than the other. One in
         // four is a block of crust tilted along a fault (Sierra Nevada, Tetons): a wall on this
         // side, a long slope on that.
-        double n = mountains.fbm(mx, mz, 1.0 / 3500, 2), side = n / Math.sqrt(n * n + 0.02);
+        double side = n / Math.sqrt(n * n + 0.02);
         // (The highest would be a wall of six hundred blocks: they lean less.)
         double block = MathUtil.smoothstep(0.1, 0.26, mountains.fbm(x + 71_000, z + 23_000, 1.0 / 9000, 2)) * (1 - 0.6 * MathUtil.smoothstep(240, 480, height));
         // (And they are broader, or their sides would be walls from top to bottom.)
@@ -986,7 +999,8 @@ public final class TerrainEngine {
         // Walls of rock. (Like hills they stand back from rivers and lakes.)
         double crag = how == ROUGH || mountain < 50 ? 0 : MathUtil.smoothstep(0.1, 0.26, v[Macro.KIND]) * MathUtil.smoothstep(50, 120, mountain) * (1 - fire);
         // (None on high plains: where the ground hardly climbs they were lone lumps.)
-        if (crag > 0) crag *= (1 - MathUtil.smoothstep(0.1, 0.5, tableland)) * MathUtil.smoothstep(0.09, 0.2, macro.slope(Macro.MOUNTAIN, x, z, out.macro));
+        // (Nor on the very crest, where they stood as a tower with a flat lid.)
+        if (crag > 0) crag *= (1 - MathUtil.smoothstep(0.1, 0.5, tableland)) * (1 - 0.85 * MathUtil.smoothstep(0.7, 0.92, v[Macro.CREST])) * MathUtil.smoothstep(0.09, 0.2, macro.slope(Macro.MOUNTAIN, x, z, out.macro));
         if (crag > 0) out.hills += crag * crags(x, z, 0.3 * (h - base) + 0.7 * mountain * body(mountain));
         // Smaller spurs and gullies on the sides of the mountains, running straight down them.
         if (fire > 0) {
@@ -1040,7 +1054,9 @@ public final class TerrainEngine {
         // (The first storey is the foot: no walls right on the plain.)
         if (q < 1) return 0;
         double wall = MathUtil.clamp(0.42 + 0.95 * mountains.fbm(x - 17_000, z - 8000, 1.0 / 640, 2), 0.08, 0.72);
-        double up = f < WALL ? wall * f / WALL : wall + (1 - wall) * (f - WALL) / (1 - WALL);
+        // (Sheer here, further on a steep side.)
+        double steep = WALL + 0.24 * MathUtil.smoothstep(-0.05, 0.32, mountains.fbm(x + 21_000, z - 33_000, 1.0 / 780, 2));
+        double up = f < steep ? wall * f / steep : wall + (1 - wall) * (f - steep) / (1 - steep);
         return STOREY * Math.max(0, up - f) * (1 - MathUtil.smoothstep(320, 470, rise));
     }
 

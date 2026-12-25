@@ -13,10 +13,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractSliderButton;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
@@ -94,7 +94,22 @@ public final class TellusSettingsScreen extends Screen {
     /** Kept while the numbers stay the same: moving the map is much faster then. */
     private TerrainEngine engine;
 
-    private CycleButton<Integer> presetButton;
+    /** The pages of the panel and which numbers of {@link #PARAMS} are on them. */
+    private static final String[] TABS = {"presets", "plates", "mountains", "lowlands", "start"};
+    private static final int[][] ON_TAB = {{}, {0, 1, 2}, {3, 4, 5}, {6, 7}, {}};
+    private int tab;
+
+    /** Colours of the screen: rock, and the rust of a red layer for what is chosen. */
+    private static final int PANEL = 0xC0141619, LINE = 0xFF3B4046, FIELD = 0xFF24282D, OVER = 0xFF30363C, RUST = 0xFFB5653B, TEXT = 0xFFE8E4DC, FAINT = 0xFFA39E94;
+    /** The layers under the title, from above, and the land on the cards of the presets: heights of its profile, 5 is the sea. */
+    private static final int[] LAYERS = {0xFF8A8F94, 0xFF5E6368, 0xFFB5653B, 0xFF75797D, 0xFFC9C2B2, 0xFF4C5054};
+    private static final int[][] PROFILE = {
+            {3, 4, 6, 7, 8, 13, 10, 15, 11, 8, 7, 8, 6, 4, 3},
+            {4, 6, 7, 10, 16, 21, 17, 26, 20, 14, 17, 9, 7, 6, 3},
+            {7, 10, 14, 11, 15, 12, 17, 13, 16, 12, 15, 11, 13, 9, 7},
+            {2, 6, 3, 2, 7, 10, 4, 2, 3, 8, 6, 2, 3, 7, 2},
+            {4, 6, 7, 7, 8, 11, 14, 10, 8, 7, 7, 9, 12, 8, 7},
+            {6, 7, 7, 6, 7, 8, 7, 7, 6, 7, 7, 8, 7, 7, 6}};
 
     public TellusSettingsScreen(CreateWorldScreen parent, WorldCreationContext context, TellusChunkGenerator generator) {
         super(Component.translatable("tellus_orogeny.settings.title"));
@@ -138,51 +153,43 @@ public final class TellusSettingsScreen extends Screen {
             changed(0);
         }
         int size = mapSize();
-        int x = 20 + size + 16, w = Math.min(230, width - x - 16), y = 28, step = 21;
-
-        presetButton = addRenderableWidget(CycleButton.<Integer>builder(
-                        i -> Component.translatable("tellus_orogeny.settings.preset." + (i == CUSTOM ? "custom" : PRESETS[i])))
-                .withValues(IntStream.rangeClosed(0, CUSTOM).boxed().toList())
-                .withInitialValue(preset)
-                .create(x, y, w, 20, Component.translatable("tellus_orogeny.settings.preset"), (b, i) -> {
-                    if (i == CUSTOM) return;
-                    preset = i;
-                    load(PRESET_VALUES[i]);
-                    changed(0);
-                    rebuildWidgets();
-                }));
-        CycleButton<Integer> kinds = addRenderableWidget(CycleButton.<Integer>builder(
-                        i -> Component.translatable("tellus_orogeny.settings.map." + KINDS[i]))
-                .withValues(IntStream.range(0, KINDS.length).boxed().toList())
-                .withInitialValue(kind)
-                .displayOnlyValue()
-                .create(20 + size - 62, 30, 60, 16, Component.translatable("tellus_orogeny.settings.map.kind"), (b, i) -> {
-                    kind = i;
-                    changed(0);
-                }));
+        int x = panelX() + 6, w = panelWidth() - 12, y = 28;
+        // The tabs share the width by the length of their names.
+        int[] ends = new int[TABS.length + 1];
+        for (int i = 0; i < TABS.length; i++) ends[i + 1] = ends[i] + 8 + font.width(Component.translatable("tellus_orogeny.settings.tab." + TABS[i]));
+        for (int i = 0; i < TABS.length; i++) {
+            int from = panelX() + panelWidth() * ends[i] / ends[TABS.length], to = panelX() + panelWidth() * ends[i + 1] / ends[TABS.length];
+            addRenderableWidget(new Tab(from, y, to - from, i));
+        }
+        Flat kinds = addRenderableWidget(new Flat(20 + size - 64, 32, 60, Component.translatable("tellus_orogeny.settings.map." + KINDS[kind]), false, () -> {
+            kind = (kind + 1) % KINDS.length;
+            changed(0);
+            rebuildWidgets();
+        }));
         kinds.setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.map.tooltip")));
-        y += step;
-        for (int i = 0; i < PARAMS.length; i++, y += step) addRenderableWidget(new ParamSlider(x, y, w, i));
-        CycleButton<Integer> pre = addRenderableWidget(CycleButton.<Integer>builder(
-                        r -> r == 0 ? Component.translatable("tellus_orogeny.settings.pregen.off")
-                                : Component.translatable("tellus_orogeny.settings.pregen.radius", r, (2 * r + 1) * (2 * r + 1)))
-                .withValues(PREGEN.contains(pregen) ? PREGEN : withOwn(pregen))
-                .withInitialValue(pregen)
-                .create(x, y, w, 20, Component.translatable("tellus_orogeny.settings.pregen"), (b, r) -> pregen = r));
-        pre.setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.pregen.tooltip")));
+        y += 26;
+        if (tab == 0) {
+            int tall = cardHeight();
+            for (int i = 0; i < PRESETS.length; i++) {
+                addRenderableWidget(new Card(x + (i & 1) * (w / 2 + 2), y + (i >> 1) * (tall + 4), w / 2 - 2, tall, i));
+            }
+        }
+        for (int i : ON_TAB[tab]) {
+            addRenderableWidget(new ParamSlider(x, y, w, i));
+            y += rowHeight();
+        }
+        if (tab == 4) addRenderableWidget(new PregenSlider(x, y, w)).setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.pregen.tooltip")));
 
         int by = height - 26, bw = 100;
-        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> apply())
-                .bounds(width / 2 - bw * 3 / 2 - 6, by, bw, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("tellus_orogeny.settings.reset"), b -> {
+        addRenderableWidget(new Flat(width / 2 - bw * 3 / 2 - 6, by, bw, CommonComponents.GUI_DONE, true, this::apply));
+        addRenderableWidget(new Flat(width / 2 - bw / 2, by, bw, Component.translatable("tellus_orogeny.settings.reset"), false, () -> {
             load(EngineSettings.defaults());
             preset = 0;
             pregen = 0;
             changed(0);
             rebuildWidgets();
-        }).bounds(width / 2 - bw / 2, by, bw, 20).build());
-        addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, b -> onClose())
-                .bounds(width / 2 + bw / 2 + 6, by, bw, 20).build());
+        }));
+        addRenderableWidget(new Flat(width / 2 + bw / 2 + 6, by, bw, CommonComponents.GUI_CANCEL, false, this::onClose));
     }
 
     private static List<Integer> withOwn(int r) {
@@ -190,6 +197,27 @@ public final class TellusSettingsScreen extends Screen {
         l.add(r);
         l.sort(Integer::compare);
         return l;
+    }
+
+    private int panelX() {
+        return 20 + mapSize() + 14;
+    }
+
+    private int panelWidth() {
+        return Math.min(270, width - panelX() - 14);
+    }
+
+    private int panelBottom() {
+        return Math.min(height - 34, 28 + Math.max(mapSize(), 170));
+    }
+
+    private int cardHeight() {
+        return Mth.clamp((panelBottom() - 54 - 34) / 3, 24, 60);
+    }
+
+    /** A slider and what it does, below it. */
+    private int rowHeight() {
+        return Mth.clamp((panelBottom() - 56) / 3, 34, 54);
     }
 
     private int mapSize() {
@@ -306,7 +334,9 @@ public final class TellusSettingsScreen extends Screen {
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
-        g.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
+        g.drawCenteredString(font, title, width / 2, 6, TEXT);
+        layers(g, 18);
+        panel(g);
         int size = mapSize(), x = 20, y = 28;
         g.fill(x - 1, y - 1, x + size + 1, y + size + 1, 0xFF000000);
         double area = area(), scale = size / area;
@@ -329,6 +359,38 @@ public final class TellusSettingsScreen extends Screen {
         if (shown != wanted) g.drawString(font, Component.translatable("tellus_orogeny.settings.map.loading"), x + 4, y + 4, 0xFFFFFF);
         String km = area < 10_000 ? String.format(java.util.Locale.ROOT, "%.1f", area / 1000) : Long.toString(Math.round(area / 1000));
         g.drawString(font, Component.translatable("tellus_orogeny.settings.map", worldSeed, km, km), x, y + size + 5, 0xA0A0A0);
+    }
+
+    /** A strip of rock layers across the screen, a little folded. */
+    private void layers(GuiGraphics g, int y) {
+        for (int x = 0; x < width; x += 2) {
+            double fold = 1.4 * Math.sin(x / 47.0) + 0.9 * Math.sin(x / 19.0 + 2);
+            int at = y + (int) Math.round(fold);
+            for (int i = 0; i < LAYERS.length; i++) g.fill(x, at + i, x + 2, at + i + 1, LAYERS[i]);
+        }
+    }
+
+    /** What stands behind the widgets on the right, with the explanations under the sliders. */
+    private void panel(GuiGraphics g) {
+        int x = panelX(), w = panelWidth(), bottom = panelBottom();
+        g.fill(x - 1, 27, x + w + 1, bottom + 1, LINE);
+        g.fill(x, 28, x + w, bottom, PANEL);
+        int y = 54;
+        for (int i : ON_TAB[tab]) {
+            about(g, PARAMS[i].key + ".about", y + 21, rowHeight() - 23);
+            y += rowHeight();
+        }
+        if (tab == 4) about(g, "pregen.about", y + 21, 60);
+        if (tab == 0) about(g, preset == CUSTOM ? "presets.custom" : "preset." + PRESETS[preset] + ".about", y + 3 * (cardHeight() + 4), panelBottom() - y - 3 * (cardHeight() + 4));
+    }
+
+    private void about(GuiGraphics g, String key, int y, int room) {
+        for (var line : font.split(Component.translatable("tellus_orogeny.settings." + key), panelWidth() - 14)) {
+            if (room < 9) return;
+            g.drawString(font, line, panelX() + 7, y, FAINT, false);
+            y += 9;
+            room -= 9;
+        }
     }
 
     private void apply() {
@@ -354,11 +416,136 @@ public final class TellusSettingsScreen extends Screen {
         if (e != null) CompletableFuture.allOf(drawing == null ? CompletableFuture.completedFuture(null) : drawing).whenComplete((r, t) -> e.release());
     }
 
-    private final class ParamSlider extends AbstractSliderButton {
+    /** A flat button: lighter under the mouse, the main one of rust. */
+    private class Flat extends AbstractButton {
+        private final Runnable action;
+        private final boolean main;
+
+        Flat(int x, int y, int w, Component text, boolean main, Runnable action) {
+            super(x, y, w, 20, text);
+            this.main = main;
+            this.action = action;
+        }
+
+        @Override
+        public void onPress() {
+            action.run();
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            g.fill(getX(), getY(), getX() + width, getY() + height, isHoveredOrFocused() ? TEXT : LINE);
+            g.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, main ? RUST : isHoveredOrFocused() ? OVER : FIELD);
+            g.drawCenteredString(font, getMessage(), getX() + width / 2, getY() + 6, TEXT);
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput out) {
+            defaultButtonNarrationText(out);
+        }
+    }
+
+    private final class Tab extends Flat {
+        private final boolean open;
+
+        Tab(int x, int y, int w, int index) {
+            super(x, y, w, Component.translatable("tellus_orogeny.settings.tab." + TABS[index]), false, () -> {
+                tab = index;
+                rebuildWidgets();
+            });
+            open = tab == index;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            if (open || isHoveredOrFocused()) g.fill(getX(), getY(), getX() + width, getY() + height, open ? OVER : FIELD);
+            g.fill(getX(), getY() + height - (open ? 2 : 1), getX() + width, getY() + height, open ? RUST : LINE);
+            renderScrollingString(g, font, getMessage(), getX() + 2, getY(), getX() + width - 2, getY() + height - 1, open ? TEXT : FAINT);
+        }
+    }
+
+    /** A preset, with the profile of its land. */
+    private final class Card extends Flat {
+        private final int index;
+
+        Card(int x, int y, int w, int h, int index) {
+            super(x, y, w, Component.translatable("tellus_orogeny.settings.preset." + PRESETS[index]), false, () -> {
+                preset = index;
+                load(PRESET_VALUES[index]);
+                changed(0);
+                rebuildWidgets();
+            });
+            this.index = index;
+            height = h;
+            setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.preset." + PRESETS[index] + ".about")));
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = getX(), y = getY(), low = y + height - 1;
+            g.fill(x, y, x + width, y + height, preset == index ? RUST : isHoveredOrFocused() ? TEXT : LINE);
+            g.fill(x + 1, y + 1, x + width - 1, low, isHoveredOrFocused() ? OVER : FIELD);
+            int[] p = PROFILE[index];
+            double unit = (height - 14) / 27.0;
+            int sea = (int) Math.round(5 * unit);
+            for (int i = x + 1; i < x + width - 1; i++) {
+                double at = (i - x - 1) * (p.length - 1.0) / (width - 2), f = at - (int) at;
+                int a = p[(int) at], b = p[Math.min(p.length - 1, (int) at + 1)];
+                double rough = a + (b - a) * f + (a + b > 18 ? 0.8 : 0.25) * Math.sin(i * 1.3 + index) * Math.sin(Math.PI * f);
+                int h = Math.max(1, (int) Math.round(rough * unit));
+                g.fill(i, low - h, i + 1, low, rough > 9.5 ? 0xFF75797D : 0xFF5A4A3A);
+                if (h < sea) g.fill(i, low - sea, i + 1, low - h, 0xFF3A6EA5);
+                else g.fill(i, low - h, i + 1, low - h + 1 + (rough > 9.5 && rough < 14 ? 0 : 1), rough > 14 ? 0xFFF0F2F4 : rough > 9.5 ? 0xFF9A9EA2 : 0xFF6E9B45);
+            }
+            g.drawString(font, getMessage(), x + 5, y + 4, TEXT);
+        }
+    }
+
+    /** A flat slider: the part up to the handle is of rust. */
+    private abstract class Slider extends AbstractSliderButton {
+        Slider(int x, int y, int w, double value) {
+            super(x, y, w, 18, Component.empty(), value);
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = getX(), y = getY(), at = x + 1 + (int) Math.round(value * (width - 5));
+            g.fill(x, y, x + width, y + height, isHoveredOrFocused() ? FAINT : LINE);
+            g.fill(x + 1, y + 1, x + width - 1, y + height - 1, FIELD);
+            g.fill(x + 1, y + height - 4, at, y + height - 1, RUST);
+            g.fill(at, y + height - 6, at + 3, y + height - 1, TEXT);
+            g.drawString(font, getMessage(), x + 6, y + 3, TEXT);
+        }
+    }
+
+    private final class PregenSlider extends Slider {
+        private final List<Integer> steps = PREGEN.contains(pregen) ? PREGEN : withOwn(pregen);
+
+        PregenSlider(int x, int y, int w) {
+            super(x, y, w, 0);
+            value = steps.indexOf(pregen) / (steps.size() - 1.0);
+            updateMessage();
+        }
+
+        @Override
+        protected void updateMessage() {
+            setMessage(Component.translatable("tellus_orogeny.settings.pregen").append(": ").append(pregen == 0 ? Component.translatable("tellus_orogeny.settings.pregen.off")
+                    : Component.translatable("tellus_orogeny.settings.pregen.radius", pregen, (2 * pregen + 1) * (2 * pregen + 1))));
+        }
+
+        @Override
+        protected void applyValue() {
+            int i = (int) Math.round(value * (steps.size() - 1));
+            pregen = steps.get(i);
+            value = i / (steps.size() - 1.0);
+        }
+    }
+
+    private final class ParamSlider extends Slider {
         private final int index;
 
         ParamSlider(int x, int y, int w, int index) {
-            super(x, y, w, 20, Component.empty(), (values[index] - PARAMS[index].min) / (most(PARAMS[index]) - PARAMS[index].min));
+            super(x, y, w, (values[index] - PARAMS[index].min) / (most(PARAMS[index]) - PARAMS[index].min));
             this.index = index;
             updateMessage();
         }
@@ -378,7 +565,6 @@ public final class TellusSettingsScreen extends Screen {
             v = Math.round(Math.round(v / p.step) * p.step * 100) / 100.0; // exact, so presets are recognised
             values[index] = Mth.clamp(v, p.min, most(p));
             preset = matchPreset();
-            if (presetButton != null) presetButton.setValue(preset);
             changed(250);
         }
     }

@@ -35,7 +35,9 @@ public final class Strata {
         for (int y = 0; y < PERIOD; y++) {
             double sum = 0;
             for (int k = -1; k <= 1; k++) sum += HARD[Math.floorMod(y + k, PERIOD)];
-            OUT[y] = (float) (2 * sum / 3 - 1);
+            // (Few layers stand far out, or a wall is a stack of shelves.)
+            double out = 2 * sum / 3 - 1;
+            OUT[y] = (float) (out * (0.25 + 0.95 * Math.abs(out)));
         }
     }
 
@@ -76,11 +78,18 @@ public final class Strata {
         double y = ground + face, over = ground + face * out(y + fold) - y;
         while (over < 0) {
             double below = ground + face * out(y - 1 + fold) - (y - 1);
-            if (below >= 0) return y - 1 + below / (below - over);
+            // (A thin piece over a hollow has fallen down: such ones stood in the air on the edges of walls.)
+            if (below >= 0 && !thin(y - 1, ground, face, fold)) return y - 1 + below / (below - over);
             y--;
             over = below;
         }
         return y;
+    }
+
+    /** Whether there is a hollow less than three blocks below y. */
+    private static boolean thin(double y, double ground, double face, double fold) {
+        int b = (int) Math.floor(y);
+        return y > ground && (hollow(b - 1, ground, face, fold) || hollow(b - 2, ground, face, fold) || hollow(b - 3, ground, face, fold));
     }
 
     /** Whether block y of such a column, somewhere below its top, is gone: a hollow under a ledge. */

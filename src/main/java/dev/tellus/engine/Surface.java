@@ -16,7 +16,7 @@ public final class Surface {
             ANDESITE = 15, GRANITE = 16, DIORITE = 17, CALCITE = 18, TUFF = 19, TERRACOTTA = 20,
             ORANGE_TERRACOTTA = 21, YELLOW_TERRACOTTA = 22, WHITE_TERRACOTTA = 23, GRAY_TERRACOTTA = 24,
             RED_TERRACOTTA = 25, BROWN_TERRACOTTA = 26, MOSS = 27, ROOTED = 28, PACKED_MUD = 29,
-            BASALT = 30, SMOOTH_BASALT = 31, MAGMA = 32, LAVA = 33;
+            BASALT = 30, SMOOTH_BASALT = 31, MAGMA = 32, LAVA = 33, SLATE = 34;
     // What lies under the filler, down to strataDepth.
     private static final int PLAIN = 0, BANDS = 1, ROCK = 2, SAND_ROCK = 3, WET_ROCK = 4;
     // Water plants on beds.
@@ -159,27 +159,48 @@ public final class Surface {
      * the region; the harder layers are the lighter ones, so that ledges stand out in colour, too.
      */
     static int rock(int x, int z, int y, double fold) {
-        // (The faces of the layers are a little uneven.)
-        double at = y + 0.5 + fold + 1.6 * (blob(0x20C8L, x / 5.0, z / 5.0) - 0.5), hard = Strata.hard(at);
-        if (hard < 0.35) return STONE;
+        // (The faces of the layers are uneven, and there one rock mixes into the other for a block or two.)
+        double at = y + 0.5 + fold + 3.2 * (blob(0x20C8L, x / 7.0, z / 7.0) - 0.5) + 1.7 * (Hash.unit(Hash.cell(0x20C9L + y, x, z)) - 0.5), hard = Strata.hard(at);
         long own = Hash.cell(0x20C5L, Strata.layer(at), 0);
+        if (hard < 0.35) {
+            // Some of the soft ones are dark slate, in the hollows between the ledges. They thin out, too.
+            if (Hash.unit(Hash.mix(own + 3)) > 0.55) return worn(x, z, y, at);
+            double dark = 4 * (blob(own + 2, x / 120.0, z / 120.0) + 0.35 * blob(own + 3, x / 27.0, z / 27.0) - 0.55) - 1 + Strata.inside(at);
+            return dark < 0 ? worn(x, z, y, at) : dark < 0.45 + 0.5 * (blob(0x20D7L, (x + y) / 6.0, (z - y) / 6.0) - 0.5) ? TUFF : SLATE;
+        }
         // (Every layer changes at a place of its own. All at one place they ended in an upright line down the wall.)
         double u = Hash.unit(own), region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.12 * (Hash.unit(Hash.mix(own)) - 0.5);
         // No layer goes all through a massif: it thins out to both sides and ends as a wedge in plain stone.
         double much = 5 * (blob(own, x / 110.0, z / 110.0) + 0.3 * blob(own + 1, x / 31.0, z / 31.0) - 0.5);
         much = Math.min(much, 25 * Math.min(Math.abs(region - 0.38), Math.min(Math.abs(region - 0.49), Math.abs(region - 0.64))));
-        if (1 - Strata.inside(at) > much) return STONE;
+        if (1 - Strata.inside(at) > much) return worn(x, z, y, at);
         // (Mostly greys close to each other. Red and white ones are few, or the wall is a striped cloth.)
-        if (region < 0.38) return hard > 0.7 ? ANDESITE : u < 0.4 ? TUFF : STONE;
-        if (region < 0.49) return hard > 0.75 ? u < 0.3 ? GRANITE : ANDESITE : STONE;
-        if (region < 0.64) return hard > 0.75 ? u < 0.2 ? CALCITE : u < 0.6 ? DIORITE : ANDESITE : hard > 0.5 && u < 0.5 ? ANDESITE : STONE;
-        return hard > 0.88 && u < 0.5 ? DIORITE : hard > 0.55 ? ANDESITE : STONE;
+        // (Red or white is the layer itself, not the region: else one went on as the other at the same height.)
+        int m = STONE;
+        if (region < 0.38) m = hard > 0.7 ? ANDESITE : u < 0.4 ? TUFF : STONE;
+        else if (region < 0.49) m = hard > 0.75 ? u < 0.25 ? GRANITE : ANDESITE : STONE;
+        else if (region < 0.64) m = hard > 0.75 ? u < 0.25 ? STONE : u < 0.4 ? CALCITE : u < 0.65 ? DIORITE : ANDESITE : hard > 0.5 && u < 0.5 ? ANDESITE : STONE;
+        else m = hard > 0.88 && u > 0.6 ? DIORITE : hard > 0.55 ? ANDESITE : STONE;
+        return m == STONE ? worn(x, z, y, at) : m;
+    }
+
+    /**
+     * Plain rock as weather leaves it: lighter where a piece broke off not long ago, dark streaks where water runs
+     * down, broken stone in cracks. Every layer has a tone of its own, in broad fields of greys close to each other.
+     */
+    private static int worn(int x, int z, int y, double at) {
+        double broad = blob(0x20D1L, (x + 0.45 * y) / 47, (z - 0.35 * y) / 47), spot = 0.66 * blob(0x20D2L, (x + 0.5 * y) / 13, (z - 0.4 * y) / 13) + 0.34 * blob(0x20D3L, (x - 0.6 * y) / 3.4, (z + 0.7 * y) / 3.4);
+        double fresh = 0.5 + 0.6 * (spot - 0.5) + 0.6 * (broad - 0.5) + 0.34 * (Hash.unit(Hash.cell(0x20D6L, Strata.layer(at), 0)) - 0.5);
+        if (fresh > 0.6) return ANDESITE;
+        double streak = 0.6 * blob(0x20D4L, x / 3.1, z / 3.1) + 0.4 * blob(0x20D5L, (x + z) / 13.0, y / 21.0);
+        if (streak > 0.67) return TUFF;
+        return fresh < 0.22 ? COBBLE : STONE;
     }
 
     /** The cliff by a waterfall: the same layers, the soft ones darker with wet, and moss in their hollows. */
     private static int wetRock(int x, int z, int y, double fold) {
         int m = rock(x, z, y, fold);
-        if (m != STONE || Strata.hard(y + 0.5 + fold) > 0.45) return m;
+        if (m != STONE && m != TUFF && m != COBBLE || Strata.hard(y + 0.5 + fold) > 0.45) return m;
         return blob(0xFA13L + y, x / 4.0, z / 4.0) > 0.62 ? MOSSY : TUFF;
     }
 

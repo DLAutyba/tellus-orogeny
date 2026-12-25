@@ -32,16 +32,20 @@ final class Plates {
         double apron;
         /** 1 inside a mountain belt, falling to 0 at its edges, however strong the push is. */
         double inside;
+        /** Place across the belt, about -1..1 from edge to edge and 0 in its middle; and how sure that is, 0..1. */
+        double across, belt;
         /** How well volcanoes fit here: 1 above an edge where a plate of the ocean dives under another one. (Not for averages between places.) */
         double arc;
+        /** 1 where the belt is broad enough for two main chains, 0 where there is one. */
+        double twin;
         /** Id of the nearest plate (debug only; jumps at boundaries by nature). */
         long plateId;
 
         /** The fields that change smoothly from place to place, for averages between places. */
-        static final int KEPT = 8;
+        static final int KEPT = 11;
 
         double[] keep() {
-            return new double[]{continent, uplift, rift, titanZone, foreland, beltCore, inside, apron};
+            return new double[]{continent, uplift, rift, titanZone, foreland, beltCore, inside, apron, across, belt, twin};
         }
 
         void restore(double[] kept) {
@@ -53,6 +57,9 @@ final class Plates {
             beltCore = kept[5];
             inside = kept[6];
             apron = kept[7];
+            across = kept[8];
+            belt = kept[9];
+            twin = kept[10];
         }
 
         // Scratch: nearest plate centers, in plate units.
@@ -143,7 +150,7 @@ final class Plates {
         double twin = MathUtil.smoothstep(0.55, 0.9, broad);
         // Nothing in nature keeps an even distance from a plate edge.
         double wander = breadth.fbm(x + 12_000, z - 31_000, 1.0 / 3300, 3);
-        double uplift = 0, rift = 0, titan = 0, foreland = 0, core = 0, arc = 0, inside = 0, apron = 0;
+        double uplift = 0, rift = 0, titan = 0, foreland = 0, core = 0, arc = 0, inside = 0, apron = 0, place = 0, weight = 0;
         double edge = Double.MAX_VALUE, edgeConv = 0;
         for (int i = 0; i < count; i++) {
             for (int j = i + 1; j < count; j++) {
@@ -176,16 +183,26 @@ final class Plates {
                     double u;
                     if (ti > 0 && tj > 0) {
                         // Continent hits continent: wide belt centred on the edge (Himalaya).
-                        u = strength * range(d0 / (half * (1.3 + 0.35 * wander)), twin);
+                        // One of the two is pushed under the other: on its side the belt is narrow and steep with
+                        // low land before it (the plain of the Ganges), on the other broad (Tibet).
+                        double side = (hi < hj ? sgn : -sgn) / half, lean = side / (0.6 + d0 / half), wide = 1 + 0.36 * lean;
+                        double t = d0 / (half * wide);
+                        u = strength * range(t / (1.3 + 0.35 * wander), twin);
+                        double w = strength * (1 - MathUtil.smoothstep(1.4, 2.6, t));
+                        weight += w;
+                        place += w * Math.copySign(t / 1.3, side);
                         titan = Math.max(titan, strength * MathUtil.bump(d0 / (belt * 0.6)));
-                        foreland = Math.max(foreland, strength * foot(d0 / half - 1.3 + 0.7 * wander));
-                        apron = Math.max(apron, strength * hilly(d0 / half - 1.3 - 0.35 * wander));
-                        core = Math.max(core, strength * twin * middle(d0 / (half * (1.3 + 0.35 * wander))));
+                        foreland = Math.max(foreland, strength * (1 - 0.6 * Math.max(0, lean)) * foot(t - 1.3 + 0.7 * wander));
+                        apron = Math.max(apron, strength * hilly(t - 1.3 - 0.35 * wander));
+                        core = Math.max(core, strength * twin * middle(t / (1.3 + 0.35 * wander)));
                     } else if (ti != tj) {
                         // Ocean dives under continent: range set back inland (Andes).
                         double signedCont = ti > 0 ? sgn : -sgn;
                         double t = (signedCont - belt * 0.18 - half * 0.42) / (half * (1 + 0.25 * wander));
                         u = strength * range(t, twin);
+                        double w = strength * (1 - MathUtil.smoothstep(1.2, 2.2, Math.abs(t)));
+                        weight += w;
+                        place += w * (ti > 0 == hi < hj ? t : -t);
                         foreland = Math.max(foreland, strength * foot(t - 1 + 0.6 * wander));
                         apron = Math.max(apron, strength * hilly(Math.abs(t) - 1));
                         core = Math.max(core, strength * twin * middle(Math.abs(t)));
@@ -212,6 +229,9 @@ final class Plates {
         out.inside = inside;
         out.apron = apron;
         out.arc = arc;
+        out.across = place / (weight + 0.02);
+        out.belt = MathUtil.smoothstep(0.08, 0.4, weight);
+        out.twin = twin;
         out.boundaryDistance = (edge == Double.MAX_VALUE ? 0 : edge) * p;
         out.convergence = edgeConv;
     }

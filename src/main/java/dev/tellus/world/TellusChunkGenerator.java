@@ -124,7 +124,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             Blocks.LIGHT_GRAY_TERRACOTTA.defaultBlockState(), Blocks.RED_TERRACOTTA.defaultBlockState(),
             Blocks.BROWN_TERRACOTTA.defaultBlockState(), Blocks.MOSS_BLOCK.defaultBlockState(),
             Blocks.ROOTED_DIRT.defaultBlockState(), Blocks.PACKED_MUD.defaultBlockState(), Blocks.BASALT.defaultBlockState(),
-            Blocks.SMOOTH_BASALT.defaultBlockState(), Blocks.MAGMA_BLOCK.defaultBlockState(), Blocks.LAVA.defaultBlockState()};
+            Blocks.SMOOTH_BASALT.defaultBlockState(), Blocks.MAGMA_BLOCK.defaultBlockState(), Blocks.LAVA.defaultBlockState(),
+            Blocks.DEEPSLATE.defaultBlockState()};
 
     private final EngineSettings settings;
     private final int algorithmVersion;
@@ -263,6 +264,19 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         }), Util.backgroundExecutor());
     }
 
+    /** Single pieces of a ledge over a hollow, with nothing beside them that would hold them, have fallen down. */
+    private static void dropLoose(double[] h, double[] wall) {
+        for (int q = 0; q < 256; q++) {
+            double face = wall[3 * q], plain = wall[3 * q + 1], fold = wall[3 * q + 2];
+            if (face <= 0) continue;
+            int k = (q / 16 + 1) * 18 + q % 16 + 1, top = (int) Math.floor(h[k]), low = (int) (plain - face) - 1, y = top - 1;
+            while (y > low && !Strata.hollow(y, plain, face, fold)) y--;
+            if (y <= low || Math.max(Math.max(h[k - 1], h[k + 1]), Math.max(h[k - 18], h[k + 18])) >= y + 1) continue;
+            while (y > low && Strata.hollow(y, plain, face, fold)) y--;
+            h[k] = y + 0.5;
+        }
+    }
+
     private ChunkAccess doFill(RandomState random, StructureManager structures, ChunkAccess chunk) {
         TerrainEngine engine = engine(random);
         TerrainEngine.Column col = scratch.get();
@@ -302,6 +316,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 }
             }
         }
+        dropLoose(h, wall);
         Crumbs.clear(h, water, kind, 19, 18);
         engine.sample(bx + 8, bz + 8, col);
         List<Grotto> grottoes = engine.grottoes(bx, bz, bx + 15, bz + 15, col);

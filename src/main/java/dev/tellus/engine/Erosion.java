@@ -16,11 +16,15 @@ import java.util.Map;
 final class Erosion {
     /** Size of a cell and of a tile in cells: 256 blocks. */
     private static final int CELL = 2, TILE = 128;
-    private static final int STEPS = 34, SCREE = 8, MARGIN = STEPS + SCREE + 30, WIDE = TILE + 2 * MARGIN, ROW = TILE + 1;
+    private static final int STEPS = 34, SCREE = 8, MARGIN = STEPS + SCREE + 38, WIDE = TILE + 2 * MARGIN, ROW = TILE + 1;
     /** Width of the three sizes of gullies in blocks, and their depth where they are deepest. */
     private static final double[] SIZE = {54, 27, 13.5}, DEEP = {7.5, 4, 1.8};
-    /** How far hard layers of rock stand out of a wall, and the depth of the cracks in it. */
+    /** How far hard layers of rock stand forward out of a wall, and the depth of the cracks in it. */
     private static final double LEDGE = 4.6, CRACK = 6;
+    /** What a wall without ledges counts as. */
+    private static final float CALM = 0.6f;
+    /** Width of the three sizes of blocks that joints cut a wall into, and how far one stands before the next. */
+    private static final double[] BLOCK = {44, 19, 9}, FORWARD = {6.4, 3.4, 1.3};
     /** What a drop moves, for there are fewer of them than cells. */
     private static final double DROP = 5 / 3.0;
     /** Tiles kept: about 200 KB each. */
@@ -111,7 +115,10 @@ final class Erosion {
         gullies(h, n, ox, oz, team);
         float[] loose = rain(h, hard, n, ox, oz), before = h.clone();
         scree(h, hard, n);
-        float[] wall = walls(h, n, ox, oz);
+        float[] smooth = new float[n * n];
+        blur(h, smooth, new float[n * n], n, 2);
+        joints(h, smooth, n, ox, oz);
+        float[] wall = walls(h, smooth, n, ox, oz);
         float[] out = new float[3 * ROW * ROW];
         for (int j = 0; j < ROW; j++) {
             for (int i = 0; i < ROW; i++) {
@@ -128,19 +135,22 @@ final class Erosion {
      * How far the layers of rock may stand out of the ground, in blocks: not on slopes, and more or
      * less from place to place on walls. Those are split by cracks, too.
      */
-    private float[] walls(float[] h, int n, int ox, int oz) {
-        float[] wall = new float[n * n], s = new float[n * n], t = new float[n * n];
-        blur(h, s, t, n, 2);
+    private float[] walls(float[] h, float[] s, int n, int ox, int oz) {
+        float[] wall = new float[n * n];
         int a = 2;
         for (int j = MARGIN - 1; j < n - MARGIN + 2; j++) {
             for (int i = MARGIN - 1; i < n - MARGIN + 2; i++) {
                 int k = j * n + i;
                 double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
-                double on = MathUtil.smoothstep(0.8, 1.5, Math.sqrt(gx * gx + gz * gz));
+                double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(0.8, 1.5, g);
                 if (on <= 0) continue;
+                wall[k] = CALM;
                 double x = (ox + i) * CELL, z = (oz + j) * CELL;
-                double own = MathUtil.clamp(0.75 + 1.1 * kinds.sample(x / 95 + 13.1, z / 95 - 40.4), 0.15, 1.35);
-                wall[k] = (float) (LEDGE * on * own);
+                double own = MathUtil.clamp(0.75 + 1.1 * kinds.sample(x / 95 + 13.1, z / 95 - 40.4), 0.2, 1.5);
+                // (Where they would come forward by less than a block or two it is calm: else the wall was full of dashes.)
+                own *= MathUtil.smoothstep(0.35, 0.75, own);
+                // (Up and down it is the more the steeper the wall is: only so a ledge comes forward.)
+                wall[k] = (float) Math.max(CALM, LEDGE * on * own * MathUtil.clamp(g, 1, 4));
                 double crack = Math.abs(kinds.sample(x / 52 + 0.5 * own, z / 52 + 71.3)) / 0.075;
                 if (crack < 1) h[k] -= (float) (CRACK * on * (1 - crack) * MathUtil.smoothstep(-0.25, 0.35, kinds.sample(x / 170 - 5.2, z / 170 + 8.8)));
             }
@@ -150,11 +160,74 @@ final class Erosion {
             for (int i = MARGIN - 1; i < n - MARGIN + 2; i++) {
                 int k = j * n + i;
                 if (wall[k] <= 0) continue;
-                float behind = Math.max(Math.max(h[k - 1], h[k + 1]), Math.max(h[k - n], h[k + n]));
-                wall[k] = Math.max(0, Math.min(wall[k], 0.9f * (behind - h[k])));
+                float next = Math.max(Math.max(h[k - 1], h[k + 1]), Math.max(h[k - n], h[k + n])), behind = Math.max(Math.max(h[k - 2], h[k + 2]), Math.max(h[k - 2 * n], h[k + 2 * n]));
+                // (A wall is known as one also where nothing stands out of it: its joints are no seams.)
+                wall[k] = Math.max(CALM, Math.min(wall[k], Math.min(0.75f * (behind - h[k]), 1.4f * (next - h[k]))));
             }
         }
         return wall;
+    }
+
+    /**
+     * Joints cut a wall into blocks: one stands forward as a buttress, the next draws back, and some of the
+     * gaps between them are chimneys. (The ground is taken from a little further up or down the wall.)
+     */
+    private void joints(float[] h, float[] s, int n, int ox, int oz) {
+        float[] from = h.clone();
+        int a = 2;
+        for (int j = MARGIN - 6; j < n - MARGIN + 7; j++) {
+            for (int i = MARGIN - 6; i < n - MARGIN + 7; i++) {
+                int k = j * n + i;
+                double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
+                double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(1.1, 1.8, g);
+                if (on <= 0) continue;
+                double x = (ox + i) * CELL, z = (oz + j) * CELL, push = 0;
+                double wx = x + 5 * kinds.sample(x / 29 + 2.2, z / 29 - 8.1), wz = z + 5 * kinds.sample(x / 29 - 6.4, z / 29 + 3.7);
+                // (Shattered here, whole and calm there: cut up evenly everywhere, it looked like knitting.)
+                double broken = MathUtil.smoothstep(-0.12, 0.3, kinds.sample(x / 83 - 17.7, z / 83 + 5.9));
+                for (int o = 0; o < BLOCK.length; o++) push += FORWARD[o] * (o == 0 ? 1 : broken) * block(o, wx / BLOCK[o], wz / BLOCK[o]);
+                push *= on / (g * CELL);
+                double u = i + push * gx, v = j + push * gz;
+                int p = (int) Math.floor(u), q = (int) Math.floor(v), m = q * n + p;
+                u -= p;
+                v -= q;
+                h[k] = (float) ((from[m] * (1 - u) + from[m + 1] * u) * (1 - v) + (from[m + n] * (1 - u) + from[m + n + 1] * u) * v);
+            }
+        }
+        // What would be left standing as a needle, thinner than a dozen blocks, has broken off.
+        System.arraycopy(h, 0, from, 0, n * n);
+        for (int j = MARGIN - 3; j < n - MARGIN + 4; j++) {
+            for (int i = MARGIN - 3; i < n - MARGIN + 4; i++) {
+                int k = j * n + i, b = 3 * n;
+                float round = Math.max(Math.max(Math.max(from[k - 3], from[k + 3]), Math.max(from[k - b], from[k + b])),
+                        Math.max(Math.max(from[k - 2 * n - 2], from[k - 2 * n + 2]), Math.max(from[k + 2 * n - 2], from[k + 2 * n + 2])));
+                h[k] = Math.min(h[k], round + 3);
+            }
+        }
+    }
+
+    /** How far the block of rock at (x, z) stands forward, -1..1, measured in widths of blocks; -1 in a chimney between two. */
+    private double block(int o, double x, double z) {
+        int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
+        double first = 9, second = 9;
+        long own = 0, next = 0;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                long e = Hash.cell(seed + 91 + o, ix + dx, iz + dz);
+                double px = ix + dx + 0.15 + 0.7 * Hash.unit(e) - x, pz = iz + dz + 0.15 + 0.7 * Hash.unit(Hash.mix(e + 1)) - z, d = Math.sqrt(px * px + pz * pz);
+                if (d < first) {
+                    second = first;
+                    next = own;
+                    first = d;
+                    own = e;
+                } else if (d < second) {
+                    second = d;
+                    next = e;
+                }
+            }
+        }
+        double out = 2 * Hash.unit(Hash.mix(own + 2)) - 1;
+        return (Hash.mix(own ^ next) & 3) == 0 ? MathUtil.lerp(MathUtil.smoothstep(0.03, 0.14, second - first), -1, out) : out;
     }
 
     /** Whether there is a slope at all that water or frost would work on. (The least one is below what the steps ask for.) */
@@ -305,7 +378,7 @@ final class Erosion {
         // (A cone, not a heap: what comes out of a gully spreads to all sides.)
         for (int q = 0; q < 3; q++) blur(put, put, t, n, 3);
         for (int k = 0; k < n * n; k++) {
-            put[k] = (float) (10 * (1 - Math.exp(-1.7 * put[k] / 10)));
+            put[k] = (float) (17 * (1 - Math.exp(-2.2 * put[k] / 17)));
             h[k] += (float) (put[k] - 12 * (1 - Math.exp(-take[k] / 12)));
         }
         return put;
