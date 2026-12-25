@@ -221,8 +221,8 @@ final class Climate {
     private static final double WIND = 0.5;
 
     /** How much of the humidity is chance, and how the rain of a place (see {@link #carried}) becomes its humidity. */
-    private static final double CHANCE = 0.2;
-    private static final double[] RAIN = {0.177, 0.228, 0.267, 0.31, 0.344, 0.375, 0.406, 0.438, 0.473, 0.52, 0.638, 0.791, 0.914},
+    private static final double CHANCE = 0.16;
+    private static final double[] RAIN = {0.13, 0.188, 0.235, 0.285, 0.32, 0.352, 0.379, 0.411, 0.445, 0.487, 0.595, 0.762, 0.912},
             HUMID = {0, 0.02, 0.067, 0.168, 0.251, 0.332, 0.403, 0.478, 0.551, 0.616, 0.763, 0.913, 1};
 
     private static double moisture(double rain) {
@@ -277,7 +277,7 @@ final class Climate {
             // The rain falls where the air climbs higher than it has been. Behind the ridge it sinks
             // and is dry; a second ridge as high as the first gets little.
             if (wall > crest) {
-                air *= StrictMath.exp((crest - wall) / 260);
+                air *= StrictMath.exp((crest - wall) / 190);
                 crest = wall;
             } else {
                 crest = wall + (crest - wall) * SINK[s];
@@ -288,7 +288,7 @@ final class Climate {
         double climb = MathUtil.clamp((here.at(here.height, px[at], pz[at]) - before) / 110, -1, 1);
         double shore = 1 - MathUtil.smoothstep(0, 0.3, here.at(here.inland, px[at], pz[at]));
         // (Air that comes down a slope warms up and takes water from the ground instead of giving any.)
-        out[0] = MathUtil.clamp(air + (climb > 0 ? 0.55 : 0.25) * climb * Math.sqrt(air) + 0.08 * shore, 0, 1);
+        out[0] = MathUtil.clamp(air + (climb > 0 ? 0.72 : 0.4) * climb * Math.sqrt(air) + 0.08 * shore, 0, 1);
         out[1] = salt;
         // (Air that has rained out over a range comes down warm on the other side.)
         out[2] = warm + 2.4 * MathUtil.smoothstep(25, 170, crest - (here.at(here.wall, px[at], pz[at]) - EngineSettings.SEA_LEVEL)) - 0.8 * Math.max(0, climb);

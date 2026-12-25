@@ -39,6 +39,7 @@
   "biome.tellus_orogeny.mountain_river": "Горная река",
   "biome.tellus_orogeny.dry_river": "Мутная река",
   "biome.tellus_orogeny.taiga_river": "Таёжная река",
+  "biome.tellus_orogeny.clear_river": "Чистая река",
   "gamerule.tellusRiverCurrent": "Сила течения рек (%)",
   "gamerule.tellusRiverCurrent.description": "Как сильно реки Tellus Orogeny несут лодки, предметы и пловцов. 0 выключает течение."
 }

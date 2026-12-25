@@ -16,7 +16,7 @@
       "tick_delay": 6000
     },
     "sky_color": 8103167,
-    "water_color": 4437440,
+    "water_color": 4368572,
     "water_fog_color": 871516,
     "grass_color": 8299347,
     "foliage_color": 6857828
@@ -80,8 +80,7 @@
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_sugar_cane",
-      "minecraft:patch_pumpkin",
-      "minecraft:seagrass_river"
+      "minecraft:patch_pumpkin"
     ],
     [
       "minecraft:freeze_top_layer"

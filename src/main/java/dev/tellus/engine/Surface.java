@@ -18,13 +18,13 @@ public final class Surface {
             RED_TERRACOTTA = 25, BROWN_TERRACOTTA = 26, MOSS = 27, ROOTED = 28, PACKED_MUD = 29,
             BASALT = 30, SMOOTH_BASALT = 31, MAGMA = 32, LAVA = 33;
     // What lies under the filler, down to strataDepth.
-    private static final int PLAIN = 0, BANDS = 1, ROCK = 2, SAND_ROCK = 3;
+    private static final int PLAIN = 0, BANDS = 1, ROCK = 2, SAND_ROCK = 3, WET_ROCK = 4;
     // Water plants on beds.
     public static final int NO_PLANT = 0, SEAGRASS = 1, TALL_SEAGRASS = 2, LILY_PAD = 3;
 
     // Kinds of water a column belongs to.
     public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
-            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23, EARTH = 24, DUNE = 25;
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23, EARTH = 24, DUNE = 25, CRAG = 26;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -64,6 +64,12 @@ public final class Surface {
         public int topBlock, filler, fillerDepth;
         /** Layers under the filler (see {@link Surface#below}) and how deep they go under the top. */
         int strata, strataDepth;
+
+        /** Whether this is the cliff by a waterfall: see {@link Surface#groove}. */
+        public boolean cliff() {
+            return strata == WET_ROCK;
+        }
+
         /** How the layers of rock lie here (see {@link Strata#fold}); only where there is rock. */
         double fold;
         /** Per-column random bits (also used for bedrock). */
@@ -133,7 +139,7 @@ public final class Surface {
         int d = r.top - y;
         if (d < r.fillerDepth) return r.filler;
         if (d >= r.strataDepth) return STONE;
-        return r.strata == BANDS ? band(x, z, y) : r.strata == ROCK ? rock(x, z, y, r.fold) : SANDSTONE;
+        return r.strata == BANDS ? band(x, z, y) : r.strata == ROCK ? rock(x, z, y, r.fold) : r.strata == WET_ROCK ? wetRock(x, z, y, r.fold) : SANDSTONE;
     }
 
     /** Level bands of coloured clay, the same over a whole badlands. */
@@ -158,6 +164,13 @@ public final class Surface {
         if (region < 0.49) return hard > 0.75 ? GRANITE : hard > 0.5 ? ANDESITE : STONE;
         if (region < 0.64) return hard > 0.75 ? u < 0.55 ? CALCITE : DIORITE : hard > 0.5 ? DIORITE : hard > 0.25 ? ANDESITE : STONE;
         return hard > 0.88 ? DIORITE : hard > 0.55 ? ANDESITE : u < 0.35 ? TUFF : STONE;
+    }
+
+    /** The cliff by a waterfall: the same layers, the soft ones darker with wet, and moss in their hollows. */
+    private static int wetRock(int x, int z, int y, double fold) {
+        int m = rock(x, z, y, fold);
+        if (m != STONE || Strata.hard(y + 0.5 + fold) > 0.45) return m;
+        return blob(0xFA13L + y, x / 4.0, z / 4.0) > 0.62 ? MOSSY : TUFF;
     }
 
     /**
@@ -200,13 +213,17 @@ public final class Surface {
         byte own = kind[k];
         if (nextWet != Integer.MIN_VALUE || wet) {
             boolean river = own == RIVER || own == STREAM || own == BROOK || own == MARSH;
-            int level = wet ? waterTop : nextWet, same = 0, land = Integer.MAX_VALUE;
+            int level = wet ? waterTop : nextWet, same = 0, dry = 0, land = Integer.MAX_VALUE;
             for (int q = 0; q < 4; q++) {
                 int m = q == 0 ? k + 1 : q == 1 ? k - 1 : q == 2 ? k + stride : k - stride, t = (int) Math.floor(h[m]);
-                if (water[m] <= t) land = Math.min(land, t);
-                else if (water[m] == level) same++;
+                if (water[m] <= t) {
+                    land = Math.min(land, t);
+                    dry++;
+                } else if (water[m] == level) same++;
             }
-            if (wet && river && same <= 1 && nextWet <= waterTop && waterTop - top <= 2 && land >= waterTop) {
+            // (Only in a nook of the bank: where the water of a river comes down a step, it left blocks of grass and stone standing in it.)
+            if (wet && river && same <= 1 && nextWet <= waterTop && waterTop - top <= 2 && land >= waterTop && dry > 1) {
+                slope = Math.min(slope, 0.6); // (the bed beside it is no cliff)
                 top = waterTop;
                 wet = false;
                 own = LAND;
@@ -225,13 +242,15 @@ public final class Surface {
         boolean lipRock = false;
         if (!wet && nextWet - top > 2 && nextWet - top <= 16 && (nearKind == STREAM || nearKind == RIVER)
                 && own != LAKE && top >= sea) {
+            // (By a small fall of the banks' own earth: a single grey block stuck out there.)
+            lipRock = nextWet - top > 5;
+            if (!lipRock) slope = Math.min(slope, 0.5);
             top = nextWet;
-            lipRock = true;
         }
 
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
-        int b = biome[k], soaked = wet || slope > 1.6 && own != ROCKS && own != ASH ? -1 : own == ASH ? ash(b, slope, v, soft, x, z, top) : own == CRATER ? lavaLake(x, z) : own == BAR ? bar(b, style, high, power)
-                : own == CUT ? cutSoil(b, high, soft) : own == ROCKS ? fallRock(b, x, z, top, rnd) : own == SCAR ? scarSoil(b, soft)
+        int b = biome[k], soaked = wet || slope > 1.6 && own != ROCKS && own != CRAG && own != ASH ? -1 : own == ASH ? ash(b, slope, v, soft, x, z, top) : own == CRATER ? lavaLake(x, z) : own == BAR ? bar(b, style, high, power)
+                : own == CUT ? cutSoil(b, high, soft) : own == ROCKS ? fallRock(b, x, z, top, rnd) : own == CRAG && !sandy(b) ? ledge(b, x, z, top, slope, v, r) : own == SCAR ? scarSoil(b, soft)
                 : own == SCREE ? scree(b, slope, top - sea, v, soft) : own == EDGE ? riverside(b, style, high, MARGIN) : own == HIGH_EDGE || own == VERGE ? riverside(b, style, high, STRIP) : own == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = own == DRY_BED || own == DRY_SIDE || own == DRY_BIG;
         int dry = -1;
@@ -327,14 +346,14 @@ public final class Surface {
             fillerDepth = 0;
         } else if (soaked >= 0) {
             topBlock = soaked;
-            if (own == ROCKS) {
-                // (The wall by a fall shows the same layers as the mountain around it.)
-                r.strata = ROCK;
+            if (own == ROCKS || own == CRAG) {
+                // (The wall by a fall shows the same layers as the mountain around it. Soil lies only on top of its ledges.)
+                r.strata = WET_ROCK;
                 r.fold = Strata.fold(x, z);
                 r.strataDepth = 6 + (int) Math.min(60, 4 * slope);
                 fillerDepth = 0;
             }
-            filler = own == CRATER ? MAGMA : own == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : own == ROCKS ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
+            filler = own == CRATER ? MAGMA : own == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : own == ROCKS || own == CRAG ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
         } else if (nearKind == LAKE && (own == LAND || own == EARTH) && top <= nextWet && shore(b, style, high, MARGIN) >= 0) {
             // The wet edge of a lake, level with its water (a strip on top of a bank looked like a
             // kerb). Rivers have theirs from {@link Hydrology}; a brook has grass down to the water.
@@ -344,8 +363,8 @@ public final class Surface {
             // (The sides of a broad valley are of earth: the river cut them into its own old plains. Only hard layers stand bare.)
             boolean earth = own == SOFT || own == EDGE || own == HIGH_EDGE || own == VERGE || own == CUT || own == SCAR || own == DAMP
                     || own == EARTH && slope > 0.5 && (sandy(b) || Strata.hard(top + Strata.fold(x, z)) < 0.75);
-            // (Dunes are loose sand to the crest, without rock in their steep side.)
-            topBlock = ground(b, own == DUNE ? Math.min(0.4, slope) : earth && slope < 2.8 ? (sandy(b) ? 0.35 : 0.5) * slope : slope, v, x, z, top, r);
+            // (Dunes are loose sand to the crest, without rock in their steep side. Beside a small fall the bank stays earth as well.)
+            topBlock = ground(b, own == DUNE ? Math.min(0.4, slope) : earth && slope < (nearKind != LAND ? 4.6 : 2.8) ? Math.min(nearKind != LAND ? 0.9 : 1.4, (sandy(b) ? 0.35 : 0.5) * slope) : slope, v, x, z, top, r);
             // (The bank of a river in the desert is the sand it cut into, not a kerb of sandstone.)
             if (topBlock == SANDSTONE && nearKind != LAND && top <= nextWet + 3) topBlock = v < 0.62 ? SAND : v < 0.8 ? PACKED_MUD : COARSE;
             // (Nor in a meadow or a wood a kerb of rock: only where the slope goes on behind it. The step down to the water is earth.)
@@ -364,7 +383,8 @@ public final class Surface {
         // Water plants in patches on soft beds of rivers, lakes and deltas (the sea has its own).
         r.plant = NO_PLANT;
         r.slide = wet && !ice && waterTop == water[k] && slide != null ? slide[k] & 15 : 8;
-        if (wet && own != LAND && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14
+        // (None in a strong current: weeds stood in the falling water of waterfalls.)
+        if (wet && own != LAND && power < 0.58 && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14
                 && topBlock != COBBLE && topBlock != MOSSY && topBlock != STONE) {
             double g = blob(0x6EA55L, x / 10.0, z / 10.0);
             int roll = (int) ((rnd >>> 30) % 100);
@@ -486,6 +506,30 @@ public final class Surface {
         double green = blob(0xFA11L, x / 5.5, z / 5.5) + 0.2 * (Hash.unit(Hash.mix(rnd + 9)) - 0.5);
         if (green > 0.5 && !Biomes.snowy(b) && !sandy(b)) return green > 0.6 ? MOSS : MOSSY;
         return (rnd >>> 9 & 15) < 2 ? COBBLE : rock(x, z, top, Strata.fold(x, z));
+    }
+
+    /** A ledge in the cliff beside a waterfall: grass and moss of the country on most of them, bare rock on the others. */
+    private static int ledge(int b, int x, int z, int top, double slope, double v, Result r) {
+        double green = blob(0xFA12L, x / 7.0, z / 7.0) + 0.3 * (v - 0.5);
+        return green < 0.38 ? rock(x, z, top, Strata.fold(x, z)) : green > 0.68 && !Biomes.snowy(b) ? MOSS : ground(b, Math.min(slope, 0.6), v, x, z, top, r);
+    }
+
+    /**
+     * Whether block y in the side of a cliff by a waterfall is gone: right under a hard layer the soft one has crumbled
+     * away, one block deep all along the cliff. (h, water, k and stride as for {@link #decide}, with its result.)
+     */
+    public static boolean groove(double[] h, int[] water, int k, int stride, int x, int z, int y, Result r) {
+        double at = y + 0.5 + r.fold;
+        if (Strata.hard(at) >= 0.5 || Strata.hard(at + 1) < 0.5 && (Strata.hard(at + 2) < 0.5 || blob(0xFA14L, x / 6.0, z / 6.0) < 0.5)) return false;
+        boolean open = false;
+        int held = 0;
+        for (int q = 0; q < 4; q++) {
+            int m = q == 0 ? k + 1 : q == 1 ? k - 1 : q == 2 ? k + stride : k - stride, top = (int) Math.floor(h[m]);
+            if (top < y && water[m] >= y) return false; // it holds this water
+            open |= Math.max(top, water[m]) < y;
+            if (top >= r.top - 1) held++;
+        }
+        return open && held > 1; // (or what is over it would hang in the air)
     }
 
     /** Soil laid bare on the slope over a river. (No plain dirt: grass would grow over it in a day.) */

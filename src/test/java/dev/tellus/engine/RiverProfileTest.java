@@ -98,7 +98,8 @@ class RiverProfileTest {
                     // the river just upstream. Anything more is water climbing.
                     if (c.waterTop == low + 1 && c.lake) meets++;
                     else if (c.waterTop > low) rises.add(seed + " " + (int) a[0] + "," + (int) a[1] + " " + c.waterTop + " after " + low + (c.lake ? " lake" : "") + (c.delta ? " delta" : ""));
-                    if (!p.falls() && prev != Integer.MIN_VALUE && prev - c.waterTop > 2) {
+                    // (A steep reach comes down in small falls of up to five blocks, since 0.8.6.3.)
+                    if (!p.falls() && prev != Integer.MIN_VALUE && prev - c.waterTop > 5) {
                         jumps.add(seed + " " + (int) a[0] + "," + (int) a[1] + " " + prev + "->" + c.waterTop);
                     }
                     low = Math.min(low, c.waterTop);
@@ -118,7 +119,7 @@ class RiverProfileTest {
         List<String> elsewhere = rises.stream().filter(r -> !r.endsWith(" lake")).toList();
         assertTrue(inLakes.size() <= samples / 500, inLakes.size() + " rises in lakes, first: " + first(inLakes));
         assertTrue(elsewhere.size() <= samples / 2000, elsewhere.size() + " places where the water rises downstream, first: " + first(elsewhere));
-        assertTrue(jumps.size() <= samples / 4000, jumps.size() + " steps of more than 2 blocks without a waterfall, first: " + first(jumps));
+        assertTrue(jumps.size() <= samples / 4000, jumps.size() + " steps of more than 5 blocks without a waterfall, first: " + first(jumps));
     }
 
     @Test

@@ -332,10 +332,17 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     if (y >= filled || state != plain) setBlock(chunk, lx, y, lz, state);
                 }
                 int w = 3 * (lz * 16 + lx);
-                if (wall[w] > 0 && waterTop <= top) {
+                if (wall[w] > 0 && !res.cliff() && waterTop <= top) {
                     // Under a ledge of hard rock the soft one has crumbled away.
                     for (int y = top - 1, end = (int) (wall[w + 1] - wall[w]) - 1; y > end; y--) {
                         if (Strata.hollow(y, wall[w + 1], wall[w], wall[w + 2])) setBlock(chunk, lx, y, lz, AIR);
+                    }
+                }
+                if (res.cliff() && waterTop <= top) {
+                    int k = (lz + 1) * 18 + lx + 1;
+                    double low = Math.min(Math.min(h[k + 1], h[k - 1]), Math.min(h[k + 18], h[k - 18]));
+                    for (int y = top - 3; y > low + 2; y--) {
+                        if (Surface.groove(h, water, k, 18, bx + lx, bz + lz, y, res)) setBlock(chunk, lx, y, lz, AIR);
                     }
                 }
                 if (cut != null && waterTop <= top) {

@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 40;
+    public static final int ALGORITHM_VERSION = 42;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -371,7 +371,7 @@ public final class TerrainEngine {
             out.riverOwner = hydrology;
             out.riverCell = cell;
         }
-        out.lakeAir = Hydrology.lakeAir(x, z, out.lakes);
+        out.lakeAir = Math.max(Hydrology.lakeAir(x, z, out.lakes), hydrology.lakeWind(x, z));
         Hydrology.Water w = out.water;
         hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
         double ground = w.ground;
@@ -391,6 +391,13 @@ public final class TerrainEngine {
                 ground = Strata.top(ground, out.face, out.fold);
                 out.worn += ground - out.plain;
             }
+        }
+        if (w.ledge > 0.3 && out.face == 0 && !w.lake && Double.isNaN(w.surface)) {
+            out.face = w.ledge;
+            out.plain = ground;
+            out.fold = Strata.fold(x, z);
+            ground = Strata.top(ground, out.face, out.fold);
+            out.worn += ground - out.plain;
         }
         if (!w.lake && Double.isNaN(w.surface)) {
             double sand = sand(x, z, out, w);
@@ -423,6 +430,7 @@ public final class TerrainEngine {
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
         out.waterTop = top;
         if (w.slide < 8 && top == (int) Math.floor(w.surface)) out.slide = (byte) w.slide;
+        hydrology.fount(x, z, out.rivers, out);
         if (out.continent < 0.06 && out.continent > -0.1 && out.height < sea + 3 && out.height >= sea - 2 && !out.lake) out.beach = beach(x, z, out);
     }
 

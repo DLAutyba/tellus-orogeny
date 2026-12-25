@@ -20,7 +20,7 @@ public final class Biomes {
             RIVER = 35, FROZEN_RIVER = 36, BEACH = 37, SNOWY_BEACH = 38, STONY_SHORE = 39, OCEAN = 40, DEEP_OCEAN = 41,
             COLD_OCEAN = 42, DEEP_COLD_OCEAN = 43, FROZEN_OCEAN = 44, DEEP_FROZEN_OCEAN = 45, LUKEWARM_OCEAN = 46,
             DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48,
-            JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53;
+            JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53, CLEAR_RIVER = 54;
 
     private static final String[] NAMES = {
             "plains", "sunflower_plains", "forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
@@ -31,7 +31,7 @@ public final class Biomes {
             "jagged_peaks", "grove", "tellus_orogeny:steppe", "tellus_orogeny:semi_desert", "tellus_orogeny:tundra", "river", "frozen_river", "beach", "snowy_beach", "stony_shore", "ocean",
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
             "deep_lukewarm_ocean", "warm_ocean", "tellus_orogeny:jungle_river", "tellus_orogeny:dark_river", "tellus_orogeny:mountain_river",
-            "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river"};
+            "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river", "tellus_orogeny:clear_river"};
 
     public static int count() {
         return NAMES.length;
@@ -43,9 +43,7 @@ public final class Biomes {
         return n.indexOf(':') < 0 ? "minecraft:" + n : n;
     }
 
-    /** Rivers at least this wide get the river biome; streams stay part of the land around them. */
-    private static final double RIVER_WIDTH = 6;
-    /** The same where the water has a colour of its own: a blue brook in a jungle would run into a green river. */
+    /** Water at least this wide has the river biome: a brook has the colour of the river it runs into. */
     private static final double BROOK_WIDTH = 3;
 
     /** Whether this is one of the rivers without ice. */
@@ -55,7 +53,8 @@ public final class Biomes {
 
     /**
      * What a river or a lake is like in this climate: murky green in the jungle, brown as tea in wet dark woods, pale green
-     * with silt in dry country, dark blue in the taiga, turquoise with the dust of rock below glaciers and high mountains.
+     * with silt in dry country, dark blue in the taiga, turquoise with the dust of rock below glaciers and high mountains, and
+     * between all of them clear. (The game's own bright blue is none of these: next to it each of the others began at a line.)
      * (By the climate alone and not by the biome beside it, which may be another every hundred blocks. And by the rain, for by
      * the water itself even the desert is moist.)
      */
@@ -65,7 +64,7 @@ public final class Biomes {
         // (The hotter, the less rain it takes, as for the jungle itself: in thin jungle the rivers stayed blue.)
         if (t > 17.5 && rain > Math.max(0.41, 0.62 - 0.06 * (t - 17.5))) return JUNGLE_RIVER;
         if (t > 13.5 && rain < (t > 17 ? 0.4 : 0.24)) return DRY_RIVER;
-        return rain > 0.64 ? DARK_RIVER : RIVER;
+        return rain > 0.64 ? DARK_RIVER : CLEAR_RIVER;
     }
 
     /** Colder than this no forest grows: the treeline. */
@@ -86,7 +85,6 @@ public final class Biomes {
         // (A bar that stands out of the water has the grass of the country around it.)
         boolean river = c.riverWidth >= BROOK_WIDTH && !c.offshore && c.waterTop > Math.floor(c.height);
         int water = river || c.lake ? water(c, t0, Climate.at(t0, Math.max(y, c.waterTop))) : RIVER;
-        if (water == RIVER && c.riverWidth < RIVER_WIDTH) river = false;
         if (river || c.lake) {
             // Fish live here, and nothing is built on it. Frozen exactly where the land around it
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.
@@ -111,11 +109,8 @@ public final class Biomes {
         // belongs to the river, or its edges would be blue.
         // (And so does still water: an old bend beside the river it was cut from.)
         if ((c.beside < 2.9 || !c.offshore && c.waterTop > Math.floor(c.height)) && !c.dryBed && !c.salt && land != SWAMP && land != MANGROVE && !snowy(land)) {
-            int own = water(c, t0, t);
-            if (own != RIVER) {
-                c.country = land;
-                return own;
-            }
+            c.country = land;
+            return water(c, t0, t);
         }
         return land;
     }
