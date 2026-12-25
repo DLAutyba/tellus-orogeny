@@ -4374,6 +4374,8 @@ final class Hydrology {
         double power, flowX, flowZ;
         /** How far the water of the nearest river is, in blocks (less than 0 in it, 99 where there is none close by). */
         double beside;
+        /** About how many blocks the shore of a lake is away, on land. */
+        double lakeside;
         /** Beside a waterfall: from a buttress of rock, 0, to a cleft, 1. */
         double cleft;
         /** How much higher or lower the bank of a brook is here than along its way. */
@@ -4704,6 +4706,7 @@ final class Hydrology {
             up = MathUtil.lerp(even, up, line);
         }
         up += byShore * (1 - even) * bays * (0.2 + 0.8 * rough) * (1 - MathUtil.smoothstep(3, 13, Math.abs(up)));
+        out.lakeside = 0.6 * Math.max(0, up) / Math.max(out.line[1], 0.05);
         double beach = up >= 0 ? -0.55 * Math.min(up, 3) * (1 - MathUtil.smoothstep(6, 28, up))
                 : 0.5 * Math.min(-up, 4) * (1 - MathUtil.smoothstep(4, 14, -up));
         // (Rocks lie in groups, here and there.)
@@ -5039,6 +5042,7 @@ final class Hydrology {
 
     /** Second step: the lake at the column, or by it, and its shore. Null if there is none. */
     private Lake lakeAround(double x, double z, double h, double detail, int ci, int cj, List<Piece> pieces, double[] near, Water out) {
+        out.lakeside = 99;
         double ground = h, surface = Double.NaN;
         boolean lake = false;
         // Lakes: the distance to the nearest wet node shapes a tent-like rim (the bed rises to the

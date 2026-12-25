@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 47;
+    public static final int ALGORITHM_VERSION = 48;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -447,7 +447,7 @@ public final class TerrainEngine {
         out.riverWidth = w.riverWidth;
         // (In a lake and out in the sea it soon dies away.)
         out.power = w.lake ? 0 : w.offshore ? w.power * MathUtil.smoothstep(60, 0, w.seaward) : w.power;
-        out.beside = w.beside;
+        out.beside = Math.min(w.beside, w.lakeside);
         out.flowX = w.flowX;
         out.flowZ = w.flowZ;
         out.lake = w.lake;

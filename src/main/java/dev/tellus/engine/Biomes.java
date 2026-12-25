@@ -112,7 +112,55 @@ public final class Biomes {
             c.country = land;
             return water(c, t0, t);
         }
-        return land;
+        return mingled(climate, c, x, z, t, y, land);
+    }
+
+    /**
+     * Two kinds of country reach into each other for some ten blocks on both sides of their border, on mountains for sixteen: a column
+     * takes the kind of a place a little way off, mostly a very short one, so the deeper in, the rarer. A small patch among another
+     * kind mixes less, or there would be nothing left of it. (Snow has its own ragged edge: see {@link Climate#snow}.)
+     */
+    private static int mingled(Climate climate, TerrainEngine.Column c, double x, double z, double t, double y, int own) {
+        if (own == SWAMP || own == MANGROVE || c.volcano.hot()) return own;
+        double steep = Math.max(MathUtil.smoothstep(0.15, 0.5, c.rugged), MathUtil.smoothstep(EngineSettings.SEA_LEVEL + 50, EngineSettings.SEA_LEVEL + 120, y));
+        double reach = MathUtil.lerp(steep, 10, 16);
+        double dx = aside(0x3A1L, x, z), dz = aside(0x3A5L, x, z), up = aside(0x3A9L, x, z) * MathUtil.lerp(steep, 0.5, 6);
+        double temperature = c.temperature, humidity = c.humidity, rain = c.rain, green = c.green;
+        int other = there(climate, c, x + reach * dx, z + reach * dz, y + up, humidity - rain);
+        double greenThere = c.green;
+        if (other != own && snowy(other) == snowy(own) && other != SWAMP && other != MANGROVE) {
+            // How much of the country around is of the rarer kind?
+            int mine = 0, its = 0;
+            for (int q = 0; q < 8; q++) {
+                c.temperature = temperature;
+                int b = there(climate, c, x + 38 * StrictMath.cos(q * Math.PI / 4), z + 38 * StrictMath.sin(q * Math.PI / 4), y, humidity - rain);
+                if (b == own) mine++;
+                else if (b == other) its++;
+            }
+            double far = Math.sqrt(dx * dx + dz * dz), room = Math.min(mine, its) / 3.0;
+            if (far > Math.min(1, room)) other = own;
+        } else {
+            other = own;
+        }
+        c.temperature = temperature;
+        c.humidity = humidity;
+        c.rain = rain;
+        c.green = other == own ? green : greenThere;
+        return other;
+    }
+
+    /** What would grow at another place on ground as high as here. Changes the climate of the column. */
+    private static int there(Climate climate, TerrainEngine.Column c, double x, double z, double y, double more) {
+        climate.sample(x, z, c);
+        c.humidity = c.rain + more;
+        double wobble = climate.wobble(x, z), t0 = c.temperature + Climate.ragged(wobble, y);
+        return onFloor(c, x, z, land(climate, c, x, z, wobble, t0, Climate.at(t0, y), c.humidity + 0.02 * wobble, y));
+    }
+
+    /** How far to the side a column looks, -1..1, mostly near 0: in clumps a few blocks wide. */
+    private static double aside(long salt, double x, double z) {
+        double n = 0.6 * Surface.blob(salt, (0.8 * x + 0.6 * z) / 5.5, (0.8 * z - 0.6 * x) / 5.5) + 0.4 * Surface.blob(salt + 1, (0.36 * x - 0.93 * z) / 2.3, (0.93 * x + 0.36 * z) / 2.3);
+        return MathUtil.clamp(3.5 * (n - 0.5), -1, 1);
     }
 
     /** On the floor of a broad river valley woods open up into meadows: high water stands there in spring. */

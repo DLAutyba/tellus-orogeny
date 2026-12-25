@@ -1,0 +1,9 @@
+{
+  "values": [
+    "minecraft:plains",
+    "minecraft:sunflower_plains",
+    "minecraft:savanna",
+    "tellus_orogeny:steppe",
+    "tellus_orogeny:tundra"
+  ]
+}

@@ -307,17 +307,16 @@ public final class Surface {
             int depth = waterTop - top;
             // (Along the steep side of a pool the sand on its floor ended as if cut with a knife.)
             double ragged = 3 * (middle - 0.5) + 2.6 * (v - 0.5);
-            if (top < sea - 18) {
+            // (The edge of the deep is no contour line.)
+            if (top < sea - 18 || top < sea - 14 && top < sea - 23 + 9 * islands(0x5EF0L, x, z, 34)) {
                 topBlock = GRAVEL;
             } else if (dryBed) {
                 topBlock = MUD;
             } else if (own == LAKE) {
                 // Lake floors go down in belts: what lies on the shore, then the bed, then fine mud and clay.
-                // (Mountain lakes have a stony edge.)
-                double down = depth + 5 * (soft - 0.5);
-                topBlock = mixed(down < 9 ? riverBed(b, style, soft, top >= sea + 45, depth, false) : wetland(b) || style < 0.45 ? MUD : CLAY, b, 0.1, x, z);
+                topBlock = lakeBed(b, style, top >= sea + 45, depth, x, z);
             } else if (own == RIVER) {
-                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(washed(b, riverBed(b, style, soft, high, depth, true), power, soft, depth, ragged), b, power, x, z);
+                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(washed(b, riverBed(b, style, soft, high, depth), power, soft, depth, ragged), b, power, x, z);
                 // (Fast water leaves no mud on its bed.)
                 if (running && (topBlock == MUD || topBlock == CLAY)) topBlock = GRAVEL;
             } else if (own == MARSH) {
@@ -327,12 +326,14 @@ public final class Surface {
                 // Delta channels: silt; the shallow bays mostly sand.
                 topBlock = v < 0.22 ? CLAY : SAND;
             } else if (own == STREAM) {
-                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(washed(b, riverBed(b, style, soft, high, depth, true), power, soft, depth, ragged), b, power, x, z);
+                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(washed(b, riverBed(b, style, soft, high, depth), power, soft, depth, ragged), b, power, x, z);
             } else if (own == BROOK) {
                 topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(brookBed(b, middle, style, top >= sea + 80 || slope > 0.7), b, power, x, z);
             } else {
                 boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.STONY_SHORE;
-                topBlock = top >= sea && (rnd & 6) != 0 || cold && v < 0.6 ? GRAVEL : SAND;
+                // (Broad lenses of the other kind: in patches of a few blocks the floor of cold seas was checkered.)
+                double lens = islands(0x5EF1L, x, z, 40);
+                topBlock = top >= sea && (rnd & 6) != 0 || (cold ? lens < 0.62 : lens > 0.7) ? GRAVEL : SAND;
             }
             if ((own == STREAM || own == RIVER || own == BROOK && topBlock != MUD) && pour == Integer.MIN_VALUE && topBlock != MOSSY && !sandy(b)) {
                 // Loose stones on the bed, and now and then a boulder standing on it. (None in the sand of a desert.)
@@ -422,9 +423,11 @@ public final class Surface {
         // (None in a strong current: weeds stood in the falling water of waterfalls.)
         if (wet && own != LAND && power < 0.58 && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14
                 && topBlock != COBBLE && topBlock != MOSSY && topBlock != STONE) {
-            double g = blob(0x6EA55L, x / 10.0, z / 10.0);
+            double g = own == LAKE ? 0.65 * blob(0x6EA55L, x / 17.0, z / 17.0) + 0.35 * blob(0x6EA56L, x / 6.0, z / 6.0) : blob(0x6EA55L, x / 10.0, z / 10.0);
             int roll = (int) ((rnd >>> 30) % 100);
-            if (g > 0.58 && roll < (topBlock == GRAVEL || topBlock == COARSE ? 25 : 55)) {
+            // (In lakes they stand in a belt along the shore, as deep as the light reaches, and thin out below. In rivers fewer where it runs.)
+            double from = own == LAKE ? (bareOfPlants(b, top >= sea + 45) + 0.6 * MathUtil.smoothstep(top >= sea + 45 ? 4 : 6, top >= sea + 45 ? 8 : 11, waterTop - top)) : 0.58 + 0.4 * MathUtil.smoothstep(0.3, 0.58, power);
+            if (g > from && roll < (topBlock == GRAVEL || topBlock == COARSE ? 25 : 55)) {
                 r.plant = waterTop - top >= 3 && roll < 15 ? TALL_SEAGRASS : SEAGRASS;
             }
         }
@@ -445,6 +448,11 @@ public final class Surface {
         r.filler = filler;
         r.fillerDepth = fillerDepth;
         r.rnd = rnd;
+    }
+
+    /** How much of the belt of water plants in a lake stays bare: most in cold high ones, least in swamps. */
+    private static double bareOfPlants(int b, boolean high) {
+        return high ? 0.58 : wetland(b) ? 0.46 : sandy(b) ? 0.6 : 0.53;
     }
 
     /** Biomes where the shore of a mountain lake is pebbles (elsewhere it is snow, mud or coloured clay). */
@@ -502,12 +510,10 @@ public final class Surface {
         return belt != MARGIN || sandy(b) ? -1 : Biomes.snowy(b) || b == Biomes.TUNDRA || b == Biomes.TAIGA || b == Biomes.OLD_SPRUCE || b == Biomes.OLD_PINE || b == Biomes.MONTANE_FOREST || b == Biomes.DARK_FOREST ? GRAVEL : SAND;
     }
 
-    /** The bed of a river or the upper floor of a lake: the wet edge goes on under the water, then one kind of bed, another in the deep. */
-    private static int riverBed(int b, double style, double soft, boolean high, int depth, boolean river) {
-        int margin = river ? -1 : shore(b, style, high, MARGIN);
-        if (depth <= 1 && margin >= 0 && margin != GRASS) return margin;
+    /** The bed of a river: one kind, and another in the deep. */
+    private static int riverBed(int b, double style, double soft, boolean high, int depth) {
         // (One kind for a long stretch. In patches, the pale ones lay there like slabs of ice.)
-        if (river && !sandy(b) && depth + 3 * (soft - 0.5) > 5) return wetland(b) ? CLAY : high ? GRAVEL : style < 0.5 ? CLAY : shore(b, style, high, BED);
+        if (!sandy(b) && depth + 3 * (soft - 0.5) > 5) return wetland(b) ? CLAY : high ? GRAVEL : style < 0.5 ? CLAY : shore(b, style, high, BED);
         return shore(b, style, high, BED);
     }
 
@@ -527,20 +533,38 @@ public final class Surface {
     }
 
     /**
-     * What lies among the main ground of a bed: patches some blocks wide of one or two kinds that go with it in colour and that a current
+     * The floor of a lake in belts by its depth: what the waves leave by the shore, then sand or gravel, and in the quiet deep fine clay
+     * and mud. The belts reach into each other in tongues, and in each lie a few broad lenses of the kind next to it.
+     */
+    private static int lakeBed(int b, double style, boolean high, int depth, int x, int z) {
+        int margin = shore(b, style, high, MARGIN);
+        if (depth <= 1 && margin >= 0 && margin != GRASS) return margin;
+        double down = depth + 9 * (islands(0x5EEDL, x, z, 38) - 0.5);
+        boolean lens = islands(0x5EEEL, x, z, 24) > 0.64;
+        if (wetland(b)) return down < 4 ? (lens ? DIRT : MUD) : lens ? CLAY : MUD;
+        if (high) return down < 15 ? (lens ? (depth < 5 ? ANDESITE : CLAY) : GRAVEL) : lens ? GRAVEL : CLAY;
+        boolean dry = sandy(b) || b == Biomes.SEMI_DESERT || b == Biomes.SAVANNA || b == Biomes.SAVANNA_PLATEAU || b == Biomes.WINDSWEPT_SAVANNA;
+        if (dry) return down < 11 ? (lens ? (depth < 4 && sandy(b) ? SANDSTONE : CLAY) : SAND) : lens ? SAND : CLAY;
+        // (Light sand only in light country: see the shores.)
+        int shallow = shore(b, style, false, BED);
+        return down < 7 ? (lens ? (shallow == SAND ? GRAVEL : SAND) : shallow) : lens ? (down < 12 ? shallow : MUD) : CLAY;
+    }
+
+    /**
+     * What lies among the main ground of a bed: lenses some blocks wide of a kind that goes with it in colour and that a current
      * of this strength leaves there. (One kind alone for a hundred blocks looked empty; block by block it would be noise.)
      */
     private static int mixed(int bed, int b, double power, int x, int z) {
-        double n = patches(0x5EE3L, x, z) + 0.05 * (Hash.unit(Hash.cell(0x5EE4L, x, z)) - 0.5);
-        if (n > 0.37 && n < 0.62) return bed;
-        boolean one = n >= 0.62;
+        double n = islands(0x5EE3L, x, z, 13);
+        if (n < 0.63) return bed;
+        // (One other kind at a place, close in colour. With two, and brown earth among them, the bed was spotted like camouflage.)
         return switch (bed) {
-            case GRAVEL -> one ? (power > 0.45 ? STONE : COARSE) : power > 0.6 ? COBBLE : power > 0.3 ? ANDESITE : wetland(b) ? MUD : DIRT;
-            case SAND -> one ? GRAVEL : sandy(b) || power > 0.35 ? SANDSTONE : CLAY;
-            case RED_SAND -> one ? GRAVEL : TERRACOTTA;
-            case CLAY -> one ? SAND : GRAVEL;
-            case MUD -> one ? DIRT : wetland(b) ? ROOTED : CLAY;
-            case DIRT -> one ? GRAVEL : COARSE;
+            case GRAVEL -> power > 0.6 ? STONE : power > 0.3 ? ANDESITE : wetland(b) ? MUD : SAND;
+            case SAND -> sandy(b) ? SANDSTONE : power > 0.35 ? GRAVEL : CLAY;
+            case RED_SAND -> TERRACOTTA;
+            case CLAY -> SAND;
+            case MUD -> wetland(b) ? DIRT : CLAY;
+            case DIRT -> COARSE;
             default -> bed;
         };
     }
