@@ -1,0 +1,8 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#tellus_orogeny:own_trees",
+  "features": [
+    "tellus_orogeny:own_trees"
+  ],
+  "step": "vegetal_decoration"
+}

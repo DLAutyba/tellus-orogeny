@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import dev.tellus.feature.CliffVinesFeature;
 import dev.tellus.feature.DryShrubsFeature;
 import dev.tellus.feature.EdgeTreesFeature;
+import dev.tellus.feature.OwnTreesFeature;
 import dev.tellus.feature.RiversideFeature;
 import dev.tellus.world.Pregen;
 import dev.tellus.world.RiverCurrent;
@@ -40,6 +41,8 @@ public final class Tellus {
             FEATURES.register("riverside", RiversideFeature::new);
     public static final DeferredHolder<Feature<?>, EdgeTreesFeature> EDGE_TREES =
             FEATURES.register("edge_trees", EdgeTreesFeature::new);
+    public static final DeferredHolder<Feature<?>, OwnTreesFeature> OWN_TREES =
+            FEATURES.register("own_trees", OwnTreesFeature::new);
     public static final DeferredHolder<Feature<?>, DryShrubsFeature> DRY_SHRUBS =
             FEATURES.register("dry_shrubs", DryShrubsFeature::new);
 
