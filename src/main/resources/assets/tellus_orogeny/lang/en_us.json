@@ -41,6 +41,7 @@
   "biome.tellus_orogeny.dry_river": "Silty River",
   "biome.tellus_orogeny.taiga_river": "Taiga River",
   "biome.tellus_orogeny.clear_river": "Clear River",
+  "biome.tellus_orogeny.foothill_river": "Foothill River",
   "gamerule.tellusRiverCurrent": "River current strength (%)",
   "gamerule.tellusRiverCurrent.description": "How strongly rivers of Tellus Orogeny carry boats, items and swimmers. 0 turns it off."
 }

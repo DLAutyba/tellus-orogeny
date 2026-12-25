@@ -152,14 +152,15 @@ final class Climate {
         // In the lowlands the edge would be a thousand blocks wide with as many degrees as on a mountain: the whole tundra was speckled.
         double mountain = MathUtil.smoothstep(4, 7, t0), wide = MathUtil.lerp(mountain, 0.45, 2.6);
         if (colder < -wide - 2) return TerrainEngine.NO_SNOW;
-        // (Patches some twenty to forty blocks wide with a ragged edge, not single white blocks.)
-        double size = MathUtil.lerp(mountain, 58, 27);
-        double patch = 0.8 * edge.sample(x / size + 3.1, z / size - 8.7) + 0.3 * edge.sample(x / 13 - 5.9, z / 13 + 2.3) + 0.08 * edge.sample(x / 5 + 1.7, z / 5 - 6.1);
+        // (Patches some thirty to eighty blocks wide with a ragged edge, not single white blocks. On mountains the ground decides
+        // more than chance: with small patches everywhere rock, grass and snow looked like camouflage.)
+        double size = MathUtil.lerp(mountain, 58, 46);
+        double patch = MathUtil.lerp(mountain, 0.8, 0.6) * edge.sample(x / size + 3.1, z / size - 8.7) + MathUtil.lerp(mountain, 0.3, 0.16) * edge.sample(x / 13 - 5.9, z / 13 + 2.3) + 0.08 * edge.sample(x / 5 + 1.7, z / 5 - 6.1);
         if (colder >= 0) {
             if (slope + 0.6 * patch > 1.25) return TerrainEngine.STEEP_SNOW;
             return colder / 1.7 + 0.85 * patch < 0.5 ? TerrainEngine.THIN_SNOW : TerrainEngine.SNOW;
         }
-        colder += Math.min(1, -colder) * (1.2 * MathUtil.clamp(north, -1, 1) + 0.25 * MathUtil.clamp(hollow, -4, 4));
+        colder += Math.min(1, -colder) * (1.2 * MathUtil.clamp(north, -1, 1) + MathUtil.lerp(mountain, 0.25, 0.42) * MathUtil.clamp(hollow, -4, 4));
         double cover = MathUtil.smoothstep(-wide, -0.08 * wide, colder) * (1 - MathUtil.smoothstep(0.9, 1.5, slope));
         // (Far from that edge the lowlands have none at all.)
         patch *= MathUtil.lerp(mountain, MathUtil.smoothstep(0, 0.3, cover), 1);

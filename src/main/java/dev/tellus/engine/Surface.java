@@ -734,6 +734,11 @@ public final class Surface {
             default -> { }
         }
         boolean snow = b == Biomes.SNOWY_SLOPES || b == Biomes.FROZEN_PEAKS || b == Biomes.JAGGED_PEAKS;
+        // (On bare heights rock, rubble and grass each lie in broad fields.)
+        if (b == Biomes.STONY_PEAKS) {
+            v = 0.8 * islands(0x5EF7L, x, z, 42) + 0.2 * v;
+            steep = slope + 0.9 * (v - 0.5);
+        }
         double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW ? 1.05 : 1.45;
         if (steep > limit) {
             r.strata = ROCK;

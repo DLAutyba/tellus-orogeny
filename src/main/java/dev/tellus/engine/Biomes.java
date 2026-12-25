@@ -21,7 +21,7 @@ public final class Biomes {
             COLD_OCEAN = 42, DEEP_COLD_OCEAN = 43, FROZEN_OCEAN = 44, DEEP_FROZEN_OCEAN = 45, LUKEWARM_OCEAN = 46,
             DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48,
             JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53, CLEAR_RIVER = 54,
-            MEADOW_STEPPE = 55;
+            MEADOW_STEPPE = 55, FOOTHILL_RIVER = 56;
 
     private static final String[] NAMES = {
             "plains", "sunflower_plains", "forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
@@ -33,7 +33,7 @@ public final class Biomes {
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
             "deep_lukewarm_ocean", "warm_ocean", "tellus_orogeny:jungle_river", "tellus_orogeny:dark_river", "tellus_orogeny:mountain_river",
             "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river", "tellus_orogeny:clear_river",
-            "tellus_orogeny:meadow_steppe"};
+            "tellus_orogeny:meadow_steppe", "tellus_orogeny:foothill_river"};
 
     public static int count() {
         return NAMES.length;
@@ -50,7 +50,7 @@ public final class Biomes {
 
     /** Whether this is one of the rivers without ice. */
     public static boolean isRiver(int b) {
-        return b == RIVER || b >= JUNGLE_RIVER && b <= CLEAR_RIVER;
+        return b == RIVER || b >= JUNGLE_RIVER && b <= CLEAR_RIVER || b == FOOTHILL_RIVER;
     }
 
     /**
@@ -63,6 +63,8 @@ public final class Biomes {
     private static int water(TerrainEngine.Column c, double t0, double t) {
         double rain = c.rain;
         if (t < CONIFERS) return t0 > 8.5 || t0 > 5 && t < TREELINE ? MOUNTAIN_RIVER : TAIGA_RIVER;
+        // (Between turquoise and clear lies a belt of the colour in between: a fall often ends in the other one.)
+        if (t < CONIFERS + 2.5 && t0 > 8.5) return FOOTHILL_RIVER;
         // (The hotter, the less rain it takes, as for the jungle itself: in thin jungle the rivers stayed blue.)
         if (t > 17.5 && rain > Math.max(0.41, 0.62 - 0.06 * (t - 17.5))) return JUNGLE_RIVER;
         if (t > 13.5 && rain < (t > 17 ? 0.4 : 0.24)) return DRY_RIVER;
@@ -130,6 +132,8 @@ public final class Biomes {
         double temperature = c.temperature, humidity = c.humidity, rain = c.rain, green = c.green;
         int other = there(climate, c, x + reach * dx, z + reach * dz, y + up, humidity - rain);
         double greenThere = c.green;
+        // (Between grass and sand there is always semi-desert, in their patches too.)
+        if (other == DESERT && own != DESERT && own != SEMI_DESERT && !red(own) || own == DESERT && other != DESERT && other != SEMI_DESERT && !red(other)) other = SEMI_DESERT;
         if (other != own && snowy(other) == snowy(own) && other != SWAMP && other != MANGROVE) {
             // How much of the country around is of the rarer kind?
             int mine = 0, its = 0;
@@ -149,6 +153,10 @@ public final class Biomes {
         c.rain = rain;
         c.green = other == own ? green : greenThere;
         return other;
+    }
+
+    private static boolean red(int b) {
+        return b == BADLANDS || b == WOODED_BADLANDS;
     }
 
     /** What would grow at another place on ground as high as here. Changes the climate of the column. */
@@ -213,7 +221,12 @@ public final class Biomes {
             if (h < 0.285) return h < 0.24 && t > CONIFERS + 1.1 ? STEPPE : MEADOW_STEPPE;
             if (h < 0.33) return variety > 0.5 ? SUNFLOWER_PLAINS : PLAINS;
             // Meadows on the lower mountain slopes, now and then with cherry trees.
-            if (t0 - t > 5.5 && t < 10 && variety > 0.42) return h > 0.4 && h < 0.72 ? CHERRY : ALPINE_MEADOW;
+            // (Around the cherry trees lies a glade: their grass is much lighter than that of the woods.)
+            if (t0 - t > 5.1 && t < 10.45 && variety > 0.38) {
+                boolean inside = t0 - t > 5.5 && t < 10 && variety > 0.42;
+                if (h > 0.4 && h < 0.72) return inside ? CHERRY : PLAINS;
+                if (inside) return ALPINE_MEADOW;
+            }
             if (h < 0.43) return variety > -0.05 ? FOREST : PLAINS;
             if (variety < -0.62) return PLAINS; // clearings
             // (High up in the game's own taiga it snows, however mild the country: white trees stood among green ones.)
@@ -224,7 +237,7 @@ public final class Biomes {
         }
         if (t < 21) {
             if (lowland && h > 0.62) return t > 19 ? MANGROVE : SWAMP;
-            if (h < 0.27) return h < 0.18 ? DESERT : SEMI_DESERT;
+            if (h < 0.27) return t > 19.8 && orange(c, x, z, t, wobble, variety) ? BADLANDS : h < 0.18 ? DESERT : SEMI_DESERT;
             if (h < 0.4) return t < 17.2 - 2 * c.roots ? h < 0.305 ? STEPPE : h < 0.35 ? MEADOW_STEPPE : PLAINS : h < 0.385 ? SAVANNA : MEADOW_STEPPE;
             if (h < 0.425) return MEADOW_STEPPE;
             if (h < 0.5) return h > 0.44 && variety > 0 ? FOREST : PLAINS;
@@ -235,11 +248,7 @@ public final class Biomes {
         if (lowland && h > 0.6 && y + 2 * wobble < sea + 6) return MANGROVE;
         if (h < 0.4) {
             // Deserts: sand on the low ground, bare layered rock on tables and in dry mountains.
-            // (With a ragged border: the mountains' own field is so smooth that it drew an ellipse.)
-            double edge = 0.12 * wobble + 0.1 * variety;
-            if (c.plateau > 0.35 + edge || c.rugged > 0.3 + edge || c.hillSize > 80 * (1 + edge)) {
-                return h > 0.2 && y > 190 ? WOODED_BADLANDS : BADLANDS;
-            }
+            if (orange(c, x, z, t, wobble, variety)) return h > 0.2 && y > 190 ? WOODED_BADLANDS : BADLANDS;
             return h < 0.3 ? DESERT : SEMI_DESERT;
         }
         if (h < 0.55) return c.plateau > 0.5 ? SAVANNA_PLATEAU : c.rugged > 0.45 ? WINDSWEPT_SAVANNA : SAVANNA;
@@ -259,6 +268,17 @@ public final class Biomes {
         h = Math.max(h, near < 0.12 ? sand * near / 0.12 : near < 0.62 ? MathUtil.lerp((near - 0.12) / 0.5, sand, grass) : MathUtil.lerp((near - 0.62) / 0.38, grass, most));
         c.green = MathUtil.clamp((h - sand) / (grass - sand), 0, 1);
         return Math.min(h, MathUtil.lerp(MathUtil.smoothstep(sand, sand + 0.12, c.rain), most, 1));
+    }
+
+    /**
+     * Whether dry hot country here has the orange ground of badlands. With a ragged border: the mountains' own field is so smooth
+     * that it drew an ellipse, and one height alone a contour line. So the border has bays, and patches of each lie in the other.
+     */
+    private static boolean orange(TerrainEngine.Column c, double x, double z, double t, double wobble, double variety) {
+        double bays = Surface.islands(0xBAD1L, x, z, 120) - 0.5, patches = Surface.islands(0xBAD5L, x, z, 28) - 0.5;
+        if (t + 4.5 * bays + 2 * patches < 21) return false;
+        double edge = 0.12 * wobble + 0.1 * variety - 0.35 * bays - 0.16 * patches;
+        return c.plateau > 0.35 + edge || c.rugged > 0.3 + edge || c.hillSize > 80 * (1 + edge);
     }
 
     /** Where the snow of cold lowlands begins, beyond a belt of tundra. */
