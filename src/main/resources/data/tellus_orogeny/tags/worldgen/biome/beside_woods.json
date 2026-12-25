@@ -5,6 +5,7 @@
     "minecraft:meadow",
     "minecraft:savanna",
     "tellus_orogeny:steppe",
+    "tellus_orogeny:meadow_steppe",
     "tellus_orogeny:tundra",
     "tellus_orogeny:alpine_meadow"
   ]

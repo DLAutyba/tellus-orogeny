@@ -20,7 +20,8 @@ public final class Biomes {
             RIVER = 35, FROZEN_RIVER = 36, BEACH = 37, SNOWY_BEACH = 38, STONY_SHORE = 39, OCEAN = 40, DEEP_OCEAN = 41,
             COLD_OCEAN = 42, DEEP_COLD_OCEAN = 43, FROZEN_OCEAN = 44, DEEP_FROZEN_OCEAN = 45, LUKEWARM_OCEAN = 46,
             DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48,
-            JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53, CLEAR_RIVER = 54;
+            JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53, CLEAR_RIVER = 54,
+            MEADOW_STEPPE = 55;
 
     private static final String[] NAMES = {
             "plains", "sunflower_plains", "forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
@@ -31,7 +32,8 @@ public final class Biomes {
             "jagged_peaks", "grove", "tellus_orogeny:steppe", "tellus_orogeny:semi_desert", "tellus_orogeny:tundra", "river", "frozen_river", "beach", "snowy_beach", "stony_shore", "ocean",
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
             "deep_lukewarm_ocean", "warm_ocean", "tellus_orogeny:jungle_river", "tellus_orogeny:dark_river", "tellus_orogeny:mountain_river",
-            "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river", "tellus_orogeny:clear_river"};
+            "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river", "tellus_orogeny:clear_river",
+            "tellus_orogeny:meadow_steppe"};
 
     public static int count() {
         return NAMES.length;
@@ -48,7 +50,7 @@ public final class Biomes {
 
     /** Whether this is one of the rivers without ice. */
     public static boolean isRiver(int b) {
-        return b == RIVER || b >= JUNGLE_RIVER;
+        return b == RIVER || b >= JUNGLE_RIVER && b <= CLEAR_RIVER;
     }
 
     /**
@@ -116,14 +118,14 @@ public final class Biomes {
     }
 
     /**
-     * Two kinds of country reach into each other for some ten blocks on both sides of their border, on mountains for sixteen: a column
+     * Two kinds of country reach into each other for some twenty-five blocks on both sides of their border, on mountains a little more: a column
      * takes the kind of a place a little way off, mostly a very short one, so the deeper in, the rarer. A small patch among another
      * kind mixes less, or there would be nothing left of it. (Snow has its own ragged edge: see {@link Climate#snow}.)
      */
     private static int mingled(Climate climate, TerrainEngine.Column c, double x, double z, double t, double y, int own) {
         if (own == SWAMP || own == MANGROVE || c.volcano.hot()) return own;
         double steep = Math.max(MathUtil.smoothstep(0.15, 0.5, c.rugged), MathUtil.smoothstep(EngineSettings.SEA_LEVEL + 50, EngineSettings.SEA_LEVEL + 120, y));
-        double reach = MathUtil.lerp(steep, 10, 16);
+        double reach = MathUtil.lerp(steep, 26, 34);
         double dx = aside(0x3A1L, x, z), dz = aside(0x3A5L, x, z), up = aside(0x3A9L, x, z) * MathUtil.lerp(steep, 0.5, 6);
         double temperature = c.temperature, humidity = c.humidity, rain = c.rain, green = c.green;
         int other = there(climate, c, x + reach * dx, z + reach * dz, y + up, humidity - rain);
@@ -133,7 +135,7 @@ public final class Biomes {
             int mine = 0, its = 0;
             for (int q = 0; q < 8; q++) {
                 c.temperature = temperature;
-                int b = there(climate, c, x + 38 * StrictMath.cos(q * Math.PI / 4), z + 38 * StrictMath.sin(q * Math.PI / 4), y, humidity - rain);
+                int b = there(climate, c, x + 60 * StrictMath.cos(q * Math.PI / 4), z + 60 * StrictMath.sin(q * Math.PI / 4), y, humidity - rain);
                 if (b == own) mine++;
                 else if (b == other) its++;
             }
@@ -157,10 +159,12 @@ public final class Biomes {
         return onFloor(c, x, z, land(climate, c, x, z, wobble, t0, Climate.at(t0, y), c.humidity + 0.02 * wobble, y));
     }
 
-    /** How far to the side a column looks, -1..1, mostly near 0: in clumps a few blocks wide. */
+    /** How far to the side a column looks, -1..1, mostly near 0: patches a dozen blocks wide by the border, with small ones around them. */
     private static double aside(long salt, double x, double z) {
-        double n = 0.6 * Surface.blob(salt, (0.8 * x + 0.6 * z) / 5.5, (0.8 * z - 0.6 * x) / 5.5) + 0.4 * Surface.blob(salt + 1, (0.36 * x - 0.93 * z) / 2.3, (0.93 * x + 0.36 * z) / 2.3);
-        return MathUtil.clamp(3.5 * (n - 0.5), -1, 1);
+        double n = 0.5 * Surface.blob(salt, (0.8 * x + 0.6 * z) / 13, (0.8 * z - 0.6 * x) / 13) + 0.3 * Surface.blob(salt + 1, (0.36 * x - 0.93 * z) / 5, (0.93 * x + 0.36 * z) / 5)
+                + 0.2 * Surface.blob(salt + 2, (0.95 * x + 0.31 * z) / 2.2, (0.95 * z - 0.31 * x) / 2.2);
+        n = MathUtil.clamp(4 * (n - 0.5), -1, 1);
+        return n * (0.5 + 0.5 * Math.abs(n));
     }
 
     /** On the floor of a broad river valley woods open up into meadows: high water stands there in spring. */
@@ -196,7 +200,7 @@ public final class Biomes {
             // (The last woods stand in islands in the tundra.)
             if (t < TREELINE + 1.7 && variety > 0.75 - 0.9 * (TREELINE + 1.7 - t)) return TUNDRA;
             // (Between yellow steppe and dark conifers there is always a strip of green grass.)
-            if (h < 0.24 && t > 4.2) return STEPPE;
+            if (h < 0.265 && t > 4.2) return h < 0.225 && t0 < 8 ? STEPPE : MEADOW_STEPPE;
             if (h < 0.3 && t > 3.2) return PLAINS;
             if (h > 0.68) return variety > 0 ? OLD_SPRUCE : OLD_PINE;
             return TAIGA;
@@ -205,7 +209,8 @@ public final class Biomes {
             if (lowland && h > 0.6 && t > 8) return SWAMP;
             // (On the cold side of a desert too the steppe never begins right at the sand.)
             if (t > 13 && h < 0.2) return h < 0.11 && t > 13.8 ? DESERT : SEMI_DESERT;
-            if (h < 0.255) return STEPPE;
+            // (The colour of the grass goes over from yellow to green by way of meadow steppe: between two kinds alone it was a line.)
+            if (h < 0.285) return h < 0.24 && t > CONIFERS + 1.1 ? STEPPE : MEADOW_STEPPE;
             if (h < 0.33) return variety > 0.5 ? SUNFLOWER_PLAINS : PLAINS;
             // Meadows on the lower mountain slopes, now and then with cherry trees.
             if (t0 - t > 5.5 && t < 10 && variety > 0.42) return h > 0.4 && h < 0.72 ? CHERRY : ALPINE_MEADOW;
@@ -220,7 +225,8 @@ public final class Biomes {
         if (t < 21) {
             if (lowland && h > 0.62) return t > 19 ? MANGROVE : SWAMP;
             if (h < 0.27) return h < 0.18 ? DESERT : SEMI_DESERT;
-            if (h < 0.4) return t < 17.2 - 2 * c.roots ? h < 0.32 ? STEPPE : PLAINS : SAVANNA;
+            if (h < 0.4) return t < 17.2 - 2 * c.roots ? h < 0.305 ? STEPPE : h < 0.35 ? MEADOW_STEPPE : PLAINS : h < 0.385 ? SAVANNA : MEADOW_STEPPE;
+            if (h < 0.425) return MEADOW_STEPPE;
             if (h < 0.5) return h > 0.44 && variety > 0 ? FOREST : PLAINS;
             // (Between grassland and jungle there is always a strip of the kind in between.)
             if (h < 0.72) return variety < -0.6 && h < 0.65 ? PLAINS : FOREST;

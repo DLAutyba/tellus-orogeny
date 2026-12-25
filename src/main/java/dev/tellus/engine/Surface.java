@@ -492,7 +492,7 @@ public final class Surface {
         return switch (b) {
             case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA, Biomes.SEMI_DESERT ->
                     belt >= BED ? SAND : belt == STRIP ? COARSE : style < 0.55 ? PACKED_MUD : SAND;
-            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.CHERRY, Biomes.STEPPE ->
+            case Biomes.PLAINS, Biomes.SUNFLOWER_PLAINS, Biomes.CHERRY, Biomes.STEPPE, Biomes.MEADOW_STEPPE ->
                     belt >= BED ? (style < 0.58 ? GRAVEL : SAND) : style < 0.36 ? -1 : belt == STRIP ? COARSE : style < 0.48 ? MUD : style < 0.58 ? GRAVEL : SAND;
             case Biomes.TAIGA, Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.MONTANE_FOREST ->
                     belt >= BED ? GRAVEL : style < 0.36 ? -1 : belt == STRIP ? (style < 0.55 ? PODZOL : COARSE) : style < 0.5 ? MUD : GRAVEL;
@@ -572,7 +572,7 @@ public final class Surface {
     /** What a bar in the bend of a river is made of: sand, but pebbles where the current is strong and in cold and high country. */
     private static int bar(int b, double style, boolean high, double power) {
         int own = shore(b, style, high, ON_BAR);
-        boolean mild = b == Biomes.PLAINS || b == Biomes.SUNFLOWER_PLAINS || b == Biomes.CHERRY || b == Biomes.STEPPE || b == Biomes.FOREST || b == Biomes.FLOWER_FOREST || b == Biomes.BIRCH_FOREST || b == Biomes.OLD_BIRCH;
+        boolean mild = b == Biomes.PLAINS || b == Biomes.SUNFLOWER_PLAINS || b == Biomes.CHERRY || b == Biomes.STEPPE || b == Biomes.MEADOW_STEPPE || b == Biomes.FOREST || b == Biomes.FLOWER_FOREST || b == Biomes.BIRCH_FOREST || b == Biomes.OLD_BIRCH;
         return own == GRAVEL && mild && power < 0.62 ? SAND : own;
     }
 
@@ -754,6 +754,7 @@ public final class Surface {
             case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU -> v < 0.27 ? COARSE : GRASS;
             case Biomes.WINDSWEPT_SAVANNA -> v < 0.3 ? STONE : v < 0.45 ? COARSE : GRASS;
             case Biomes.STEPPE -> stains(0x5EE1L, x, z, 24) < 0.25 ? COARSE : GRASS;
+            case Biomes.MEADOW_STEPPE -> stains(0x5EE1L, x, z, 24) < 0.17 ? COARSE : GRASS;
             // Bare sandy ground with single tufts, here more of them, there less.
             // (Towards the grassland patches of soil and grass come together: the grass ended at the sand like a carpet.)
             case Biomes.SEMI_DESERT -> {
