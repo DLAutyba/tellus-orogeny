@@ -11,6 +11,7 @@ import dev.tellus.world.RiverCurrent;
 import dev.tellus.world.SpawnFinder;
 import dev.tellus.world.TellusBiomeSource;
 import dev.tellus.world.TellusChunkGenerator;
+import dev.tellus.world.Tidy;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.biome.BiomeSource;
@@ -67,6 +68,8 @@ public final class Tellus {
         NeoForge.EVENT_BUS.addListener(Pregen::onServerStarted);
         NeoForge.EVENT_BUS.addListener(Pregen::onServerTick);
         NeoForge.EVENT_BUS.addListener(Pregen::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(Tidy::onServerTick);
+        NeoForge.EVENT_BUS.addListener(Tidy::onServerStopped);
         LOGGER.info("Tellus Orogeny loaded");
     }
 

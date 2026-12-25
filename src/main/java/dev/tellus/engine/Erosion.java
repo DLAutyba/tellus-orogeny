@@ -42,6 +42,12 @@ final class Erosion {
     /** For flat land. */
     private static final float[] NOTHING = new float[3 * ROW * ROW];
 
+    void release() {
+        synchronized (tiles) {
+            tiles.clear();
+        }
+    }
+
     Erosion(long seed, TerrainEngine engine) {
         this.seed = seed;
         this.engine = engine;

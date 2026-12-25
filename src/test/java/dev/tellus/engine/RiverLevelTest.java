@@ -73,18 +73,23 @@ class RiverLevelTest {
 
     @Test
     void floodedLandHoldsItsWater() {
-        long flooded = 0;
-        List<String> leaks = new ArrayList<>();
+        java.util.concurrent.atomic.LongAdder count = new java.util.concurrent.atomic.LongAdder();
+        List<String> leaks = java.util.Collections.synchronizedList(new ArrayList<>());
         for (long seed : SEEDS) {
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
-            TerrainEngine.Column c = new TerrainEngine.Column();
-            List<Hydrology.Piece> all = calmRivers(e);
             int n = 160;
-            int[] g = new int[n * n], w = new int[n * n];
-            boolean[] f = new boolean[n * n];
-            for (int i = 0; i < all.size(); i += Math.max(1, all.size() / 20)) {
-                Hydrology.Piece p = all.get(i);
+            // (Flooded land is rare, by one river in thirty: a sample of all rivers met it by luck only.)
+            calmRivers(e).parallelStream().forEach(p -> {
+                TerrainEngine.Column c = new TerrainEngine.Column();
+                int[] g = new int[n * n], w = new int[n * n];
+                boolean[] f = new boolean[n * n];
                 int x0 = (int) p.x[p.segs / 2] - n / 2, z0 = (int) p.z[p.segs / 2] - n / 2;
+                boolean any = false;
+                for (int k = 0; k < 400 && !any; k++) {
+                    e.sample(x0 + k % 20 * 8, z0 + k / 20 * 8, c);
+                    any = c.flood;
+                }
+                if (!any) return;
                 for (int k = 0; k < n * n; k++) {
                     e.sample(x0 + k % n, z0 + k / n, c);
                     g[k] = (int) Math.floor(c.height);
@@ -93,7 +98,7 @@ class RiverLevelTest {
                 }
                 for (int k = 0; k < n * n; k++) {
                     if (!f[k]) continue;
-                    flooded++;
+                    count.increment();
                     if (w[k] == Integer.MIN_VALUE || w[k] - g[k] > 2) leaks.add("depth " + (w[k] - g[k]) + " at " + (x0 + k % n) + "," + (z0 + k / n));
                     for (int d = 0; d < 4; d++) {
                         int x = k % n + (d == 0 ? 1 : d == 1 ? -1 : 0), z = k / n + (d == 2 ? 1 : d == 3 ? -1 : 0);
@@ -102,8 +107,9 @@ class RiverLevelTest {
                         if (top < w[k]) leaks.add(seed + " water " + w[k] + " beside " + top + " at " + (x0 + x) + "," + (z0 + z));
                     }
                 }
-            }
+            });
         }
+        long flooded = count.sum();
         System.out.printf("flooded land: %d columns, %d open sides%n", flooded, leaks.size());
         assertTrue(flooded > 1000, "hardly any flooded land: " + flooded);
         assertTrue(leaks.size() <= flooded / 500, leaks.size() + " leaks of flooded land, first: " + (leaks.isEmpty() ? "" : leaks.get(0)));

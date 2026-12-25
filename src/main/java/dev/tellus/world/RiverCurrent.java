@@ -65,6 +65,10 @@ public final class RiverCurrent {
     /** The fields of one generator. */
     static final class Fields {
         private final Map<Long, Field> known = new ConcurrentHashMap<>();
+
+        void clear() {
+            known.clear();
+        }
     }
 
     private static Field field(ServerLevel level, TellusChunkGenerator generator, int cx, int cz) {
@@ -94,8 +98,10 @@ public final class RiverCurrent {
             for (int j = 0; j < SIDE; j++) {
                 engine.sampleFar(x0 + i * STEP, z0 + j * STEP, c);
                 int k = i * SIDE + j;
-                f.top[k] = c.waterTop;
-                if (c.riverWidth <= 0 || c.lake || c.flood || c.dryBed || c.waterTop <= Math.floor(c.height)) continue;
+                // (Also where it goes through a hill.)
+                boolean under = c.caveTop != 0 && c.caveWater > c.caveFloor;
+                f.top[k] = under ? c.caveWater : c.waterTop;
+                if (!under && (c.riverWidth <= 0 || c.lake || c.flood || c.dryBed || c.waterTop <= Math.floor(c.height))) continue;
                 f.x[k] = (float) (c.flowX * (0.08 + 0.92 * c.power));
                 f.z[k] = (float) (c.flowZ * (0.08 + 0.92 * c.power));
                 any = true;

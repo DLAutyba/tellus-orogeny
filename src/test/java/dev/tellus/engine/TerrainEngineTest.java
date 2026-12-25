@@ -84,7 +84,12 @@ class TerrainEngineTest {
         List<double[]> falls = Collections.synchronizedList(new ArrayList<>());
         IntStream.range(0, 25).parallel().forEach(q -> {
             int x0 = -20_500 + q / 5 * 8200, z0 = -20_500 + q % 5 * 8200;
-            engine.forEachFall(x0, z0, x0 + 8200, z0 + 8200, (fx, fz, fh, tiers, w) -> falls.add(new double[]{fx, fz}));
+            engine.forEachFall(x0, z0, x0 + 8200, z0 + 8200, (fx, fz, fh, tiers, w) -> falls.add(new double[]{fx, fz, 150}));
+            // So do the rock with a spring in it and the arches where a river goes through a hill.
+            engine.hydrology().forEachRiver(x0, z0, x0 + 8200, z0 + 8200, p -> {
+                if (p.fount != null) falls.add(new double[]{p.fount[0], p.fount[1], 10});
+                if (p.arch != null) for (int k = (int) p.arch[0]; k <= p.arch[1]; k++) falls.add(new double[]{p.x[k], p.z[k], 30});
+            });
         });
         java.util.concurrent.atomic.LongAdder edges = new java.util.concurrent.atomic.LongAdder();
         double worstStep = squares.parallelStream().flatMap(List::stream).mapToDouble(l -> {
@@ -102,7 +107,7 @@ class TerrainEngineTest {
                     double a = Math.abs(h1 - h0), mid = Math.abs(h2 - h1), b = Math.abs(h3 - h2);
                     if (mid > 4 && !ledge1 && !ledge2) {
                         boolean atFall = false;
-                        for (double[] f : falls) atFall |= Math.abs(f[0] - x) < 150 && Math.abs(f[1] - z) < 150;
+                        for (double[] f : falls) atFall |= Math.abs(f[0] - x) < f[2] && Math.abs(f[1] - z) < f[2];
                         if (!atFall) {
                             worst = Math.max(worst, mid);
                             if (mid > 3 * Math.max(a, b) + 1) {
@@ -110,7 +115,8 @@ class TerrainEngineTest {
                                 // A river may cut a bank of up to three blocks over its water.
                                 int over = (int) Math.floor(Math.max(h1, h2)) - Math.max(h1 < h2 ? w1 : w2, (int) Math.floor(Math.min(h1, h2)));
                                 if (!r1 && !r2) seams.add(s);
-                                else if (over > 3) channelEdges.add(s + ", " + over + " over the water");
+                                // (Beside a small fall the bank is as high as the water above it, on purpose.)
+                                else if (over > 3 && !bySmallFall(x, z)) channelEdges.add(s + ", " + over + " over the water");
                             }
                         }
                     }
@@ -136,6 +142,23 @@ class TerrainEngineTest {
         assertTrue(channelEdges.size() <= edges.sum() * 0.0003, channelEdges.size() + " channel-edge jumps on " + edges.sum() + " edges, first: "
                 + (channelEdges.isEmpty() ? "" : channelEdges.get(0)));
         assertTrue(worstStep < 16, "wall of (away from waterfalls) " + worstStep + " blocks between neighbouring columns");
+    }
+
+    /** Whether the water itself comes down two blocks or more at once within eight blocks of (x, z). */
+    private boolean bySmallFall(int x, int z) {
+        TerrainEngine.Column c = new TerrainEngine.Column();
+        int r = 8, n = 2 * r + 1, none = Integer.MIN_VALUE;
+        int[] water = new int[n * n];
+        for (int k = 0; k < n * n; k++) {
+            engine.sample(x - r + k % n, z - r + k / n, c);
+            water[k] = c.waterTop > Math.floor(c.height) ? c.waterTop : none;
+        }
+        for (int k = 0; k < n * n; k++) {
+            int right = k % n < n - 1 ? water[k + 1] : none, below = k < n * (n - 1) ? water[k + n] : none;
+            if (water[k] == none) continue;
+            if (right != none && Math.abs(right - water[k]) >= 2 || below != none && Math.abs(below - water[k]) >= 2) return true;
+        }
+        return false;
     }
 
     /** Places where volcanic islands were cut off at Y 31 and moraines ended in a wall (both up to 0.8.6). */

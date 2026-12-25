@@ -34,7 +34,7 @@ final class Climate {
     private static final int[] LEGS = new int[24];
     /** What is left of the dry share of the air after such a leg over the sea, and of its water after one over land. */
     private static final double[] FILL = new double[LEGS.length], KEEP = new double[LEGS.length], SINK = new double[LEGS.length], BACK = new double[LEGS.length], HOLD = new double[LEGS.length];
-    /** Water in the air far inland: what the land itself gives back to it. */
+    /** Water in the air far inland: what the land itself gives back to it, on the whole (see {@link #gives}). */
     private static final double INLAND = 0.42;
 
     static {
@@ -43,7 +43,7 @@ final class Climate {
             FILL[s] = StrictMath.exp(-LEGS[s] / 1500.0);
             KEEP[s] = StrictMath.exp(-LEGS[s] / 9000.0);
             SINK[s] = StrictMath.exp(-LEGS[s] / 4000.0);
-            BACK[s] = StrictMath.exp(-LEGS[s] / 5500.0);
+            BACK[s] = StrictMath.exp(-LEGS[s] / 4000.0);
             HOLD[s] = StrictMath.exp(-LEGS[s] / 3500.0);
         }
     }
@@ -71,6 +71,13 @@ final class Climate {
     private final Teams<Tile> teams = new Teams<>();
     private final AtomicReferenceArray<Land> lands = new AtomicReferenceArray<>(SLOTS * SLOTS);
     private final Teams<Land> surveys = new Teams<>();
+
+    void release() {
+        for (int i = 0; i < SLOTS * SLOTS; i++) {
+            tiles.set(i, null);
+            lands.set(i, null);
+        }
+    }
 
     Climate(long seed, TerrainEngine engine) {
         this.engine = engine;
@@ -222,7 +229,7 @@ final class Climate {
 
     /** How much of the humidity is chance, and how the rain of a place (see {@link #carried}) becomes its humidity. */
     private static final double CHANCE = 0.16;
-    private static final double[] RAIN = {0.13, 0.188, 0.235, 0.285, 0.32, 0.352, 0.379, 0.411, 0.445, 0.487, 0.595, 0.762, 0.912},
+    private static final double[] RAIN = {0.13, 0.148, 0.202, 0.266, 0.317, 0.363, 0.404, 0.45, 0.503, 0.552, 0.651, 0.779, 0.912},
             HUMID = {0, 0.02, 0.067, 0.168, 0.251, 0.332, 0.403, 0.478, 0.551, 0.616, 0.763, 0.913, 1};
 
     private static double moisture(double rain) {
@@ -264,14 +271,17 @@ final class Climate {
             Land l = land(tileOf(x), tileOf(z));
             double sea = l.at(l.sea, x, z), wall = l.at(l.wall, x, z) - EngineSettings.SEA_LEVEL, sky = seaLevelTemperature(x, z);
             if (s == LEGS.length) {
-                air = MathUtil.lerp(sea, INLAND, 0.95);
+                air = MathUtil.lerp(sea, gives(x, z, sky), 0.95);
                 salt = sea;
                 crest = wall;
                 warm = sky;
                 continue;
             }
             air += (1 - air) * sea * (1 - FILL[s]);
-            air += (INLAND - air) * (1 - sea) * (1 - (air > INLAND ? KEEP[s] : BACK[s]));
+            if (sea < 1) {
+                double back = gives(x, z, sky);
+                air += (back - air) * (1 - sea) * (1 - (air > back ? KEEP[s] : BACK[s]));
+            }
             salt += (sea - salt) * (1 - (sea > salt ? FILL[s] : BACK[s]));
             warm += (sky - warm) * (1 - HOLD[s]);
             // The rain falls where the air climbs higher than it has been. Behind the ridge it sinks
@@ -292,6 +302,15 @@ final class Climate {
         out[1] = salt;
         // (Air that has rained out over a range comes down warm on the other side.)
         out[2] = warm + 2.4 * MathUtil.smoothstep(25, 170, crest - (here.at(here.wall, px[at], pz[at]) - EngineSettings.SEA_LEVEL)) - 0.8 * Math.max(0, climb);
+    }
+
+    /**
+     * How much water the land here keeps in the air that crosses it: country with woods and bogs gives back about half of its
+     * rain, a hot desert next to nothing. So the wind makes the middle of a continent wet or dry as well, for thousands of blocks
+     * behind such a country, and not only the coasts and the mountains.
+     */
+    private double gives(double x, double z, double sky) {
+        return INLAND + 0.44 * (chance(x, z) - 0.5) - 0.08 * MathUtil.smoothstep(20, 28, sky);
     }
 
     /** The part of the humidity that is chance, 0..1. */

@@ -32,6 +32,11 @@ final class Macro {
     private final AtomicReferenceArray<Tile> tiles = new AtomicReferenceArray<>(SLOTS);
     private final Teams<Tile> teams = new Teams<>();
 
+    void release() {
+        for (int i = 0; i < SLOTS; i++) tiles.set(i, null);
+        for (Lines l : lines) l.release();
+    }
+
     /** lines: noises whose zero lines the source wants to know the distance to. */
     Macro(Plates plates, Source source, Lines... lines) {
         this.plates = plates;

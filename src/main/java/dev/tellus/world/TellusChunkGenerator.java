@@ -93,7 +93,6 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final BlockState SNOW_LAYER = Blocks.SNOW.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
     /** Water flowing over an edge (amount 7) and falling water below it. */
-    private static final BlockState WATER_EDGE = WATER.setValue(LiquidBlock.LEVEL, 1);
     private static final BlockState WATER_FALLING = WATER.setValue(LiquidBlock.LEVEL, 8);
     /** Running water by how full its block is, 1..7. */
     private static final BlockState[] SLIDE = new BlockState[8];
@@ -191,6 +190,14 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         return engine;
     }
 
+    /** Lets go of what the engine remembers: of the places nobody was at for some minutes, or of everything. */
+    void tidy(boolean everything) {
+        for (TerrainEngine engine : engines.values()) {
+            if (everything) engine.release();
+            if (everything || engine.tidy(4)) currents.clear();
+        }
+    }
+
     @Override
     public void createStructures(net.minecraft.core.RegistryAccess registries,
                                  net.minecraft.world.level.chunk.ChunkGeneratorStructureState state,
@@ -269,16 +276,20 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         boolean[] beach = new boolean[18 * 18];
         double[] wall = new double[3 * 256]; // of walls: how far their layers stand out, the ground without them, how they lie
         byte[] biome = new byte[18 * 18];
+        int[][] caves = null; // where a river goes through a hill: see TerrainEngine.Column#caveFloor
+        List<int[]> spouts = null; // springs: column and y, see TerrainEngine.Column#spout
         for (int dz = -1; dz <= 16; dz++) {
             for (int dx = -1; dx <= 16; dx++) {
                 engine.sample(bx + dx, bz + dz, col);
                 int k = (dz + 1) * 18 + dx + 1;
                 h[k] = col.height;
-                water[k] = col.waterTop;
+                water[k] = col.caveTop != 0 && col.caveWater > col.caveFloor ? col.caveWater : col.waterTop;
                 slide[k] = Surface.running(col);
                 kind[k] = Surface.kind(col);
                 beach[k] = Surface.isBeach(col);
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
+                    if (col.caveTop != 0) (caves == null ? caves = new int[256][] : caves)[dz * 16 + dx] = new int[]{col.caveFloor, col.caveWater, col.caveTop, col.caveSlide, col.caveSoil};
+                    if (col.spout != 0) (spouts == null ? spouts = new java.util.ArrayList<>() : spouts).add(new int[]{dx, dz, col.spout});
                     engine.biome(bx + dx, bz + dz, col);
                     biome[k] = (byte) col.country;
                     int q = 3 * (dz * 16 + dx);
@@ -345,6 +356,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                         if (Surface.groove(h, water, k, 18, bx + lx, bz + lz, y, res)) setBlock(chunk, lx, y, lz, AIR);
                     }
                 }
+                if (caves != null && caves[lz * 16 + lx] != null) {
+                    int[] c = caves[lz * 16 + lx];
+                    setBlock(chunk, lx, c[0], lz, BLOCKS[c[4]]);
+                    for (int y = c[0] + 1; y <= Math.min(c[2], top - 2); y++) setBlock(chunk, lx, y, lz, y > c[1] ? AIR : y == c[1] && c[3] < 8 ? SLIDE[c[3]] : y == c[1] - 1 && c[3] < 8 ? WATER_FALLING : WATER);
+                    if (c[2] < top - 1) setBlock(chunk, lx, c[2] + 1, lz, STONE); // no gravel or sand hanging in the roof
+                }
                 if (cut != null && waterTop <= top) {
                     for (Grotto g : grottoes) {
                         if (!g.cut(bx + lx, bz + lz, top, cut)) continue;
@@ -385,14 +402,30 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     // What the water would do on its own, placed now so it is there from the start
                     // (and in LOD mods): falling water down to the pool, flowing water on the edge.
                     for (int y = waterTop + 1; y < pour; y++) setBlock(chunk, lx, y, lz, WATER_FALLING);
-                    setBlock(chunk, lx, pour, lz, WATER_EDGE);
-                    surface.update(lx, pour, lz, WATER_EDGE);
+                    setBlock(chunk, lx, pour, lz, SLIDE[res.edge]);
+                    surface.update(lx, pour, lz, SLIDE[res.edge]);
                     // The game checks it once the chunk is loaded, as it does vanilla springs.
                     chunk.markPosForPostprocessing(mpos.set(bx + lx, pour, bz + lz));
                 }
             }
         }
+        if (spouts != null) {
+            for (int[] s : spouts) spring(chunk, columns[s[1] * 16 + s[0]], s[0], s[1], s[2], surface);
+        }
         return chunk;
+    }
+
+    /** The water of a spring in its rock (y), or on its way from there down to the pond (-y). */
+    private static void spring(ChunkAccess chunk, Surface.Result r, int lx, int lz, int y, Heightmap surface) {
+        if (y > 0) {
+            if (r.top > y) setBlock(chunk, lx, y, lz, WATER);
+            return;
+        }
+        for (int q = Math.max(r.top, r.waterTop) + 1; q < -y; q++) setBlock(chunk, lx, q, lz, WATER_FALLING);
+        if (Math.max(r.top, r.waterTop) < -y) {
+            setBlock(chunk, lx, -y, lz, SLIDE[7]);
+            surface.update(lx, -y, lz, SLIDE[7]);
+        }
     }
 
     /**

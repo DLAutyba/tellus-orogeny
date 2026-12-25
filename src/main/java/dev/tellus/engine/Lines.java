@@ -35,6 +35,10 @@ final class Lines {
         this.field = field;
     }
 
+    void release() {
+        for (int i = 0; i < SLOTS; i++) blocks.set(i, null);
+    }
+
     /** For asking about many places in a square with this corner and size, by one thread. */
     Near near(double x0, double z0, double size) {
         return new Near(x0, z0, size);

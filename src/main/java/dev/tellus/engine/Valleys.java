@@ -83,6 +83,13 @@ final class Valleys {
     private final AtomicReferenceArray<Place> places = new AtomicReferenceArray<>(SLOTS);
     private final AtomicReferenceArray<Line> lines = new AtomicReferenceArray<>(SLOTS);
 
+    void release() {
+        for (int i = 0; i < SLOTS; i++) {
+            places.set(i, null);
+            lines.set(i, null);
+        }
+    }
+
     Valleys(long seed, Range range) {
         this.seed = seed;
         this.range = range;

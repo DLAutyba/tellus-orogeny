@@ -337,6 +337,9 @@ public final class TellusSettingsScreen extends Screen {
             minecraft.getTextureManager().release(MAP_TEXTURE);
             map = null;
         }
+        TerrainEngine e = engine;
+        engine = null;
+        if (e != null) CompletableFuture.allOf(drawing == null ? CompletableFuture.completedFuture(null) : drawing).whenComplete((r, t) -> e.release());
     }
 
     private final class ParamSlider extends AbstractSliderButton {

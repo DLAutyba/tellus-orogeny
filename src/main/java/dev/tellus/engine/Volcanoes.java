@@ -58,6 +58,10 @@ final class Volcanoes {
     private final Noise shape;
     private final AtomicReferenceArray<Cell> cells = new AtomicReferenceArray<>(SLOTS);
 
+    void release() {
+        for (int i = 0; i < SLOTS; i++) cells.set(i, null);
+    }
+
     Volcanoes(long seed, Plates plates, Land land) {
         this.seed = seed;
         this.plates = plates;

@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 42;
+    public static final int ALGORITHM_VERSION = 43;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -19,6 +19,11 @@ public final class TerrainEngine {
         public int waterTop;
         /** How full the top water block is, 1..8: 8 still water, less where a river comes down to its next level. */
         public byte slide;
+        /** Where a spring comes out of the rock of this column: the block of water in it. Or where that water falls into the pond from, as a negative number. 0: none. */
+        public int spout;
+        /** Where a river goes through the hill below this column: the top of its bed, the top block of its water (the bed where it is dry), the last block of air, 0 where there is none; how full that water is, and what the bed is made of. */
+        public int caveFloor, caveWater, caveTop;
+        public byte caveSlide, caveSoil;
         /** Ground height before rivers and lakes shaped it. */
         public double baseHeight;
         /** Width of the river this column is in, 0 outside rivers. */
@@ -182,6 +187,26 @@ public final class TerrainEngine {
         return climate;
     }
 
+    /**
+     * Lets go of what is remembered about places nobody has asked for lately; to be called every now and then. All of
+     * it can be worked out again, always the same. {@code old}: how many calls back is long ago. True if all of it went.
+     */
+    public boolean tidy(int old) {
+        if (hydrology.tidy(old) > 0) return false;
+        release();
+        return true;
+    }
+
+    /** Lets go of everything remembered. (Threads of the game keep a world's engine long after the player has left it.) */
+    public void release() {
+        hydrology.release();
+        climate.release();
+        macro.release();
+        valleys.release();
+        volcanoes.release();
+        erosion.release();
+    }
+
     /** The biome ({@link Biomes} number) of a column just sampled into {@code c}; fills in its climate. */
     public int biome(int x, int z, Column c) {
         climate.sample(x, z, c);
@@ -296,6 +321,7 @@ public final class TerrainEngine {
         out.bank = 0;
         out.rush = false;
         out.slide = 8;
+        out.spout = 0;
         out.worn = 0;
         out.lakeAir = out.moist = out.floor = 0;
         out.scree = out.dune = false;
@@ -344,6 +370,7 @@ public final class TerrainEngine {
         out.bank = 0;
         out.rush = false;
         out.slide = 8;
+        out.spout = out.caveTop = 0;
         int sea = EngineSettings.SEA_LEVEL;
         out.beach = Surface.NO_BEACH;
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
@@ -374,6 +401,7 @@ public final class TerrainEngine {
         out.lakeAir = Math.max(Hydrology.lakeAir(x, z, out.lakes), hydrology.lakeWind(x, z));
         Hydrology.Water w = out.water;
         hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
+        hydrology.under(x, z, out.height, out.rivers, w, out);
         double ground = w.ground;
         if ((out.hills > 0 || worn != 0) && !w.lake && Double.isNaN(w.surface)) {
             // (Like hills, it stands back from rivers and lakes.)
@@ -776,13 +804,15 @@ public final class TerrainEngine {
      * massif to massif. Sets how close the crest is (1 on it) and what stands on it, as a share of
      * the height of the range.
      */
-    private void summit(int x, int z, Column out) {
+    private void summit(int x, int z, double steep, Column out) {
         double[] v = out.macro.v;
         double crest = v[Macro.CREST], top = crest * crest;
         top *= top;
         top *= 0.3 * top;
         double sharp = MathUtil.smoothstep(0.42, 0.7, crest) * MathUtil.smoothstep(70, 190, v[Macro.MOUNTAIN]) * (1 - MathUtil.smoothstep(0.1, 0.5, v[Macro.OLD]))
-                * (1 - v[Macro.TABLELAND]);
+                * (1 - v[Macro.TABLELAND])
+                // (By a rift the sides flatten until nothing carves them any more: there the crest is round again, or a wall ran along that line.)
+                * MathUtil.smoothstep(Valleys.LEAST, 3 * Valleys.LEAST, steep);
         if (sharp > 0) {
             double px = x + 17 * warp.sample(x / 97.0 + 4.1, z / 97.0) + 6 * warp.sample(x / 34.0, z / 34.0 + 8.3);
             double pz = z + 17 * warp.sample(x / 97.0 - 9.6, z / 97.0 + 2.2) + 6 * warp.sample(x / 34.0 + 5.7, z / 34.0);
@@ -837,7 +867,7 @@ public final class TerrainEngine {
         double steep = steepness(v, land, noRift), cut = 0;
         boolean carved = steep > Valleys.LEAST && (how == FULL || how == BARE);
         if (carved) {
-            summit(x, z, out);
+            summit(x, z, steep, out);
             cut = valleys.cut(0, Valleys.BIG, x, z, steep, out.crest, v[Macro.ICE], out.valleys);
         }
 
@@ -893,7 +923,8 @@ public final class TerrainEngine {
         // Hummocks and folds on the sides of the mountains, the steeper the more: smooth ones came down in even steps, like a staircase.
         if (mountain > 6 && (how == FULL || how == MAP)) {
             double lean = Math.min(0.9, macro.slope(Macro.MOUNTAIN, x, z, out.macro) + 0.8 * steep) * (1 - fire) * (1 - tableland) * MathUtil.smoothstep(6, 20, mountain);
-            if (lean > 0.03) fine += lean * (5 * detail.sample(x / 24.0 + 71.7, z / 24.0 - 33.4) + 2 * detail.sample(x / 9.5 - 19.2, z / 9.5 + 55.8));
+            // (Mostly broad ones: strong ones of ten blocks lay side by side like drops on a pane.)
+            if (lean > 0.03) fine += lean * (5.5 * detail.sample(x / 43.0 + 71.7, z / 43.0 - 33.4) + 2.4 * detail.sample(x / 21.0 - 19.2, z / 21.0 + 55.8) + 0.6 * detail.sample(x / 9.5 + 3.6, z / 9.5 - 14.1));
         }
         h += fine;
         out.detail = fine;
