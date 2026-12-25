@@ -288,9 +288,9 @@ public final class Surface {
                 // Lake floors go down in belts: what lies on the shore, then the bed, then fine mud and clay.
                 // (Mountain lakes have a stony edge.)
                 double down = depth + 5 * (soft - 0.5);
-                topBlock = down < 9 ? riverBed(b, style, soft, top >= sea + 45, depth, false) : wetland(b) || style < 0.45 ? MUD : CLAY;
+                topBlock = mixed(down < 9 ? riverBed(b, style, soft, top >= sea + 45, depth, false) : wetland(b) || style < 0.45 ? MUD : CLAY, b, 0.1, x, z);
             } else if (own == RIVER) {
-                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : washed(b, riverBed(b, style, soft, high, depth, true), power, soft, depth, ragged);
+                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(washed(b, riverBed(b, style, soft, high, depth, true), power, soft, depth, ragged), b, power, x, z);
                 // (Fast water leaves no mud on its bed.)
                 if (running && (topBlock == MUD || topBlock == CLAY)) topBlock = GRAVEL;
             } else if (own == MARSH) {
@@ -300,9 +300,9 @@ public final class Surface {
                 // Delta channels: silt; the shallow bays mostly sand.
                 topBlock = v < 0.22 ? CLAY : SAND;
             } else if (own == STREAM) {
-                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : washed(b, riverBed(b, style, soft, high, depth, true), power, soft, depth, ragged);
+                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(washed(b, riverBed(b, style, soft, high, depth, true), power, soft, depth, ragged), b, power, x, z);
             } else if (own == BROOK) {
-                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : brookBed(b, middle, style, top >= sea + 80 || slope > 0.7);
+                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : mixed(brookBed(b, middle, style, top >= sea + 80 || slope > 0.7), b, power, x, z);
             } else {
                 boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.STONY_SHORE;
                 topBlock = top >= sea && (rnd & 6) != 0 || cold && v < 0.6 ? GRAVEL : SAND;
@@ -497,6 +497,25 @@ public final class Surface {
         if (p > 0.5) return GRAVEL;
         if (p > 0.26) return bed == MUD || bed == CLAY && depth < 5 ? SAND : bed;
         return wetland(b) ? MUD : depth > 3 ? (soft < 0.5 ? CLAY : MUD) : SAND;
+    }
+
+    /**
+     * What lies among the main ground of a bed: patches some blocks wide of one or two kinds that go with it in colour and that a current
+     * of this strength leaves there. (One kind alone for a hundred blocks looked empty; block by block it would be noise.)
+     */
+    private static int mixed(int bed, int b, double power, int x, int z) {
+        double n = patches(0x5EE3L, x, z) + 0.05 * (Hash.unit(Hash.cell(0x5EE4L, x, z)) - 0.5);
+        if (n > 0.37 && n < 0.62) return bed;
+        boolean one = n >= 0.62;
+        return switch (bed) {
+            case GRAVEL -> one ? (power > 0.45 ? STONE : COARSE) : power > 0.6 ? COBBLE : power > 0.3 ? ANDESITE : wetland(b) ? MUD : DIRT;
+            case SAND -> one ? GRAVEL : sandy(b) || power > 0.35 ? SANDSTONE : CLAY;
+            case RED_SAND -> one ? GRAVEL : TERRACOTTA;
+            case CLAY -> one ? SAND : GRAVEL;
+            case MUD -> one ? DIRT : wetland(b) ? ROOTED : CLAY;
+            case DIRT -> one ? GRAVEL : COARSE;
+            default -> bed;
+        };
     }
 
     /** What a bar in the bend of a river is made of: sand, but pebbles where the current is strong and in cold and high country. */

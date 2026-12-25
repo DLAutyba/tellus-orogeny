@@ -288,7 +288,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 kind[k] = Surface.kind(col);
                 beach[k] = Surface.isBeach(col);
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
-                    if (col.caveTop != 0) (caves == null ? caves = new int[256][] : caves)[dz * 16 + dx] = new int[]{col.caveFloor, col.caveWater, col.caveTop, col.caveSlide, col.caveSoil};
+                    if (col.caveTop != 0) (caves == null ? caves = new int[256][] : caves)[dz * 16 + dx] = new int[]{col.caveFloor, col.caveWater, col.caveTop, col.caveSlide, col.caveSoil, col.caveIn};
                     if (col.spout != 0) (spouts == null ? spouts = new java.util.ArrayList<>() : spouts).add(new int[]{dx, dz, col.spout});
                     engine.biome(bx + dx, bz + dz, col);
                     biome[k] = (byte) col.country;
@@ -360,7 +360,10 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     int[] c = caves[lz * 16 + lx];
                     setBlock(chunk, lx, c[0], lz, BLOCKS[c[4]]);
                     for (int y = c[0] + 1; y <= Math.min(c[2], top - 2); y++) setBlock(chunk, lx, y, lz, y > c[1] ? AIR : y == c[1] && c[3] < 8 ? SLIDE[c[3]] : y == c[1] - 1 && c[3] < 8 ? WATER_FALLING : WATER);
-                    if (c[2] < top - 1) setBlock(chunk, lx, c[2] + 1, lz, STONE); // no gravel or sand hanging in the roof
+                    if (c[2] < top - 1) {
+                        setBlock(chunk, lx, c[2] + 1, lz, STONE); // no gravel or sand hanging in the roof
+                        CaveGrowth.dress(chunk, lx, lz, c[0], c[1], c[2], c[5], dev.tellus.engine.Biomes.snowy(biome[(lz + 1) * 18 + lx + 1]));
+                    }
                 }
                 if (cut != null && waterTop <= top) {
                     for (Grotto g : grottoes) {
@@ -374,6 +377,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                             waterTop = Math.max(waterTop, cut.water);
                         } else if (cut.ceiling + 1 < top) {
                             setBlock(chunk, lx, cut.ceiling + 1, lz, STONE); // no gravel or sand hanging in the roof
+                            CaveGrowth.dress(chunk, lx, lz, cut.floor, cut.water, cut.ceiling, cut.in, dev.tellus.engine.Biomes.snowy(biome[(lz + 1) * 18 + lx + 1]));
                         }
                     }
                 }
@@ -446,7 +450,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         return y;
     }
 
-    private static void setBlock(ChunkAccess chunk, int lx, int y, int lz, BlockState state) {
+    static void setBlock(ChunkAccess chunk, int lx, int y, int lz, BlockState state) {
         LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(y));
         section.setBlockState(lx, y & 15, lz, state, false);
     }

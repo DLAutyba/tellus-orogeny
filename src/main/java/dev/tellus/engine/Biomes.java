@@ -134,6 +134,7 @@ public final class Biomes {
         int sea = EngineSettings.SEA_LEVEL;
         double variety = climate.variety(x, z);
         if (t < TREELINE) return cold(c, t0, t, h, y, variety);
+        if (c.flood && t > 8) return t > 19 ? MANGROVE : SWAMP; // (land under water by a river: see Hydrology#boggy)
         // A border at one height alone is a contour line: straight and smooth on an even slope.
         boolean lowland = y + 2.5 * wobble < sea + 9 && c.hillSize < 26, valley = y + 14 * wobble < sea + 120;
         if (t < CONIFERS) {

@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 43;
+    public static final int ALGORITHM_VERSION = 44;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -24,6 +24,8 @@ public final class TerrainEngine {
         /** Where a river goes through the hill below this column: the top of its bed, the top block of its water (the bed where it is dry), the last block of air, 0 where there is none; how full that water is, and what the bed is made of. */
         public int caveFloor, caveWater, caveTop;
         public byte caveSlide, caveSoil;
+        /** How many blocks from there to the nearest daylight. */
+        public byte caveIn;
         /** Ground height before rivers and lakes shaped it. */
         public double baseHeight;
         /** Width of the river this column is in, 0 outside rivers. */

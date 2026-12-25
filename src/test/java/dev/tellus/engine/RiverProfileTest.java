@@ -182,7 +182,7 @@ class RiverProfileTest {
                 double from = Math.max(0.5, p.coastTg - 120 / len), to = Math.min(1, p.coastTg + 15 / len);
                 // How long the river would naturally stay at the sea's level before the coast.
                 double drop = p.surface(from, 0, true) - (SEA - 1);
-                double natural = drop <= 0 ? len : (p.coastTg - from) * len / drop;
+                double natural = drop <= 0 ? len : Math.max(0, (p.coastTg - from) * len / drop); // (the coast may lie before the first point looked at)
                 int flat = 0;
                 boolean gap = false;
                 for (double tg = from; tg <= to; tg += step) {

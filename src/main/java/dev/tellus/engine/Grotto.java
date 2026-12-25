@@ -13,6 +13,8 @@ public final class Grotto {
         public int floor, water, ceiling;
         /** Material of the floor ({@link Surface} numbers). */
         public int soil;
+        /** Blocks from its mouth. */
+        public int in;
     }
 
     /** No part of a grotto is farther than this from its spring. */
@@ -160,6 +162,7 @@ public final class Grotto {
         out.ceiling = at < open ? ground : level + Math.max(1, (int) Math.round((0.5 + high[at]) * Math.sqrt(1 - q * q)));
         // (No lid of a single block over the mouth.)
         if (out.ceiling >= ground - 1) out.ceiling = ground;
+        out.in = Math.max(0, at - open);
         double u = Hash.unit(Hash.cell(0x6707L, bx, bz));
         out.soil = wet ? u < 0.45 ? Surface.GRAVEL : u < 0.6 ? Surface.CLAY : Surface.STONE
                 : u < 0.24 ? Surface.MOSSY : u < 0.36 ? Surface.GRAVEL : u < 0.46 ? Surface.COBBLE : Surface.STONE;

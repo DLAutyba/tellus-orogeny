@@ -34,6 +34,22 @@ public final class Crumbs {
                 if (over > own) h[k] = over + 0.01;
             }
         }
+        // A post of water that stands out of a fall comes down to the pool around it.
+        for (int j = 0; j < 16; j++) {
+            for (int k = at + j * stride, end = k + 16; k < end; k++) {
+                if (water[k] <= Math.floor(h[k])) continue;
+                int low = 0, pool = Integer.MIN_VALUE;
+                for (int q = 0; q < 4; q++) {
+                    int m = k + (q == 0 ? 1 : q == 1 ? -1 : q == 2 ? stride : -stride);
+                    if (water[m] <= Math.floor(h[m]) || water[m] > water[k] - 2) continue;
+                    low++;
+                    pool = Math.max(pool, water[m]);
+                }
+                if (low < 3) continue;
+                water[k] = pool;
+                h[k] = Math.min(h[k], pool - 1.01);
+            }
+        }
         // A lone pillar in a cliff is cut down to the rock beside it.
         for (int j = 0; j < 16; j++) {
             for (int k = at + j * stride, end = k + 16; k < end; k++) {
