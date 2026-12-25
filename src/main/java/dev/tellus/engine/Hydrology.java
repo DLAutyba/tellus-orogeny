@@ -718,7 +718,8 @@ final class Hydrology {
             wet = depth >= 2;
         } else if (depth > maxCut) {
             // Dry country evaporates its lakes, and inland seas are rare.
-            double chance = MathUtil.lerp(ice, 0.3, 0.85) * MathUtil.smoothstep(0.16, 0.4, moist(pit)) * (b.area > 250 ? 0.4 : 1);
+            // (Beyond some twelve square kilometres never: one slope that ran out a little further made a sea of a whole lowland.)
+            double chance = MathUtil.lerp(ice, 0.3, 0.85) * MathUtil.smoothstep(0.16, 0.4, moist(pit)) * (b.area > 250 ? 0.4 * (1 - MathUtil.smoothstep(450, 800, b.area)) : 1);
             wet = roll < chance && !desert(pit);
         } else {
             wet = b.area >= MathUtil.lerp(ice, 20, 2) && depth >= 4 - ice && roll < MathUtil.lerp(ice, 0.15, 0.5) && !desert(pit);

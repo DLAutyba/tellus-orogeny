@@ -17,7 +17,7 @@ final class Macro {
     // What is known at each point.
     static final int CONTINENT = 0, UPLIFT = 1, RIFT = 2, FORELAND = 3, HIGH = 4, VALLEY = 5, WARP_X = 6, WARP_Z = 7,
             MOUNTAIN = 8, OLD = 9, TABLELAND = 10, SWELL = 11, STEEP_COAST = 12, ROUGH = 13, PLATEAU = 14, EDGE = 15,
-            TABLE_TOP = 16, HILL_TOPS = 17, CREST = 18, ICE = 19, FRONT = 20, FIELDS = 21;
+            TABLE_TOP = 16, HILL_TOPS = 17, CREST = 18, ICE = 19, FRONT = 20, APRON = 21, FIELDS = 22;
 
     /** Computes the fields at one point, given the plates there and the lines around. */
     interface Source {

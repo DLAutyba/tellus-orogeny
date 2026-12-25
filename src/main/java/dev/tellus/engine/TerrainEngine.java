@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 50;
+    public static final int ALGORITHM_VERSION = 51;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -139,6 +139,8 @@ public final class TerrainEngine {
 
     /** How far uplands inside a continent stand above its lowlands, in blocks. */
     private static final double UPLAND = 54;
+    /** How far the land in front of a mountain belt rises towards it. */
+    private static final double PIEDMONT = 32;
 
     // Lowest land by continentalness: abyss, slope, shelf, coast, lowland. What rises above the
     // lowland inside a continent is up to the regions; see sampleBase.
@@ -618,7 +620,8 @@ public final class TerrainEngine {
             // Titans: rare giant ranges inside the strongest continent collisions.
             double titan = ps.titanZone <= 0 ? 0 : ps.titanZone * MathUtil.smoothstep(0.35, 0.75, mountains.fbm(x, z, 1.0 / 6000, 2));
             double open = openness(lines[2].distance(x, z));
-            double most = up * (0.35 + 0.65 * land) * open
+            // (The front of a belt runs out into a long foot: with the same curve twice it was a wall along a line.)
+            double most = MathUtil.lerp(0.55, up, ps.uplift) * (0.35 + 0.65 * land) * open
                     // The outer ranges stand higher than the high plain between them.
                     * (1 + 0.35 * MathUtil.smoothstep(0.02, 0.25, ps.beltCore) * (1 - tableland))
                     * (s.mountainHeight() + s.titanHeight() * titan);
@@ -660,6 +663,11 @@ public final class TerrainEngine {
         // Where glaciers lay when the world was colder: on cold land everywhere, in the hot zones on
         // the highest ranges only.
         out[at + Macro.ICE] = mountain <= 0 ? 0 : (float) MathUtil.smoothstep(10, 3, climate.seaLevelTemperature(x, z) - Climate.LAPSE * (mountain + 10));
+
+        // Foothills: broad in some places, while in others the range rises straight out of the plain.
+        double apron = far || ps.apron <= 0 ? 0 : ps.apron * land * MathUtil.smoothstep(-0.42, 0.0, regions.fbm(x - 33_000, z + 61_000, 1.0 / 4200, 2));
+        out[at + Macro.APRON] = (float) (apron * (1 - 0.75 * valley));
+        foreland *= 1 - 0.8 * apron;
 
         out[at + Macro.CONTINENT] = (float) c;
         out[at + Macro.UPLIFT] = (float) ps.uplift;
@@ -705,7 +713,7 @@ public final class TerrainEngine {
 
     /** How much of its height a range keeps near a great valley: it comes down to it over a long way. */
     private static double openness(double away) {
-        return 0.3 + 0.7 * MathUtil.smoothstep(60, 1150, away);
+        return 0.3 + 0.7 * MathUtil.smoothstep(60, 1250, away);
     }
 
     private double warpX(double x, double z) {
@@ -730,11 +738,11 @@ public final class TerrainEngine {
         // (The highest would be a wall of six hundred blocks: they lean less.)
         double block = MathUtil.smoothstep(0.1, 0.26, mountains.fbm(x + 71_000, z + 23_000, 1.0 / 9000, 2)) * (1 - 0.6 * MathUtil.smoothstep(240, 480, height));
         // (And they are broader, or their sides would be walls from top to bottom.)
-        double d = away / ((1330 + (500 - 300 * block) * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + (330 + 500 * block) * side)
+        double d = away / ((1650 + (600 - 340 * block) * mountains.fbm(x - 52_000, z + 8000, 1.0 / 2600, 2) + (400 + 560 * block) * side)
                 * (1 + 0.3 * MathUtil.smoothstep(240, 480, height)));
         double crest = Math.exp(-2.3 * (Math.sqrt(d * d + 0.0009) - 0.03));
         // Side ranges leave the main one and sink with the distance from it, as in the Caucasus.
-        double branch = (0.3 + 0.62 * crest) * Math.exp(-2.3 * (Math.sqrt(aside * aside + 1600) - 40) / 800);
+        double branch = (0.3 + 0.62 * crest) * Math.exp(-2.3 * (Math.sqrt(aside * aside + 1600) - 40) / 950);
         double gap = crest - branch;
         crest = 0.5 * (crest + branch + Math.sqrt(gap * gap + 0.0016)) - 0.02;
         double summits = 0.76 + 0.3 * mountains.fbm(x + 31_000, z - 12_000, 1.0 / 2300, 2) + 0.18 * mountains.fbm(x + 7000, z - 3000, 1.0 / 640, 2);
@@ -862,6 +870,8 @@ public final class TerrainEngine {
         double rugged = Math.max(up * (1 - 0.8 * tableland), 0.7 * old);
 
         // The land between is not level either: broad swells and hollows, a few thousand blocks wide.
+        // The land rises towards the mountains before they begin.
+        base += PIEDMONT * v[Macro.APRON] * (1 - up);
         double swell = (5 + 10 * high) * MathUtil.smoothstep(0.1, 0.6, c) * (1 - rugged) * v[Macro.SWELL];
 
         // Rifts: long valleys where plates pull apart; under the sea they become ridges.
@@ -945,9 +955,9 @@ public final class TerrainEngine {
 
         // Hills. Every area has its own character, from calm plains through rolling land to high
         // hills; at the feet of the mountains they are foothills, on their sides the spurs stand.
-        double foot = MathUtil.smoothstep(0.03, 0.4, uplift);
-        double size = s.hillHeight() / 60 * Math.max(MathUtil.curve(v[Macro.ROUGH], HILL_X, HILL_Y), Math.max(66 * foot, 56 * old));
-        size *= (1 - 0.7 * valley) * (1 - 0.6 * tableland) * (1 - 0.9 * MathUtil.smoothstep(0.08, 0.3, steep)) * (1 - fire);
+        double foot = Math.max(MathUtil.smoothstep(0.03, 0.4, uplift), v[Macro.APRON]);
+        double size = s.hillHeight() / 60 * Math.max(MathUtil.curve(v[Macro.ROUGH], HILL_X, HILL_Y), Math.max(MathUtil.lerp(v[Macro.APRON], 66, 84) * foot, 56 * old));
+        size *= (1 - 0.7 * valley) * (1 - 0.6 * tableland) * (1 - 0.9 * MathUtil.smoothstep(0.17, 0.4, steep)) * (1 - fire);
         // On some coasts the hills come right down to the sea and end in slopes and cliffs, on
         // others the land rises slowly.
         size *= MathUtil.smoothstep(0.004, MathUtil.lerp(steepCoast, 0.24, 0.06), c) * (1 - 0.7 * plateau);
