@@ -194,6 +194,7 @@ public final class Biomes {
         int sea = EngineSettings.SEA_LEVEL;
         double variety = climate.variety(x, z);
         h = byWater(c, t, h);
+        if (t > 16 && c.alone > 4 && h < 0.6) h -= 0.14 * MathUtil.smoothstep(4, 18, c.alone); // (bare rock holds no water)
         if (t < TREELINE) return cold(c, t0, t, h, y, variety);
         if (c.flood && t > 8) return t > 19 ? MANGROVE : SWAMP; // (land under water by a river: see Hydrology#boggy)
         // A border at one height alone is a contour line: straight and smooth on an even slope.
@@ -264,7 +265,7 @@ public final class Biomes {
         c.green = 0;
         if (t < 13) return h;
         double sand = t < 15.5 ? 0.11 : t < 21 ? 0.18 : 0.3, most = t < 15.5 ? 0.245 : t < 17.2 - 2 * c.roots ? 0.31 : t < 21 ? 0.385 : 0.5;
-        double grass = t < 15.5 ? 0.2 : t < 21 ? 0.27 : 0.4, near = c.roots;
+        double grass = t < 15.5 ? 0.2 : t < 21 ? 0.27 : 0.4, near = c.roots * (1 - MathUtil.smoothstep(4, 18, c.alone)); // (Nor does it climb a lone rock: grey stone stood in the middle of red towers.)
         h = Math.max(h, near < 0.12 ? sand * near / 0.12 : near < 0.62 ? MathUtil.lerp((near - 0.12) / 0.5, sand, grass) : MathUtil.lerp((near - 0.62) / 0.38, grass, most));
         c.green = MathUtil.clamp((h - sand) / (grass - sand), 0, 1);
         return Math.min(h, MathUtil.lerp(MathUtil.smoothstep(sand, sand + 0.12, c.rain), most, 1));
@@ -276,7 +277,7 @@ public final class Biomes {
      */
     private static boolean orange(TerrainEngine.Column c, double x, double z, double t, double wobble, double variety) {
         double bays = Surface.islands(0xBAD1L, x, z, 120) - 0.5, patches = Surface.islands(0xBAD5L, x, z, 28) - 0.5;
-        if (t + 4.5 * bays + 2 * patches < 21) return false;
+        if (t + 4.5 * bays + 2 * patches < 21 - 4 * MathUtil.smoothstep(4, 18, c.alone)) return false;
         double edge = 0.12 * wobble + 0.1 * variety - 0.35 * bays - 0.16 * patches;
         return c.plateau > 0.35 + edge || c.rugged > 0.3 + edge || c.hillSize > 80 * (1 + edge);
     }

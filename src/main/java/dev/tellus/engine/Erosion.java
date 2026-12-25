@@ -6,7 +6,7 @@ import java.util.Map;
 
 /**
  * What water and frost do to the sides of mountains: gullies that run down the slope and join,
- * rain that carries rock down them and drops it at their feet, and scree under steep walls.
+ * rain that carries rock down them and drops it at their feet, chutes in steep walls and cones of scree under them.
  *
  * <p>The land is worked out in tiles. Every step of the work only looks a limited way around (a drop
  * runs {@link #STEPS} cells and no further, and never sees what other drops did), and a tile is made
@@ -24,7 +24,12 @@ final class Erosion {
     /** What a wall without ledges counts as. */
     private static final float CALM = 0.6f;
     /** Width of the three sizes of blocks that joints cut a wall into, and how far one stands before the next. */
-    private static final double[] BLOCK = {44, 19, 9}, FORWARD = {6.4, 3.4, 1.3};
+    private static final double[] BLOCK = {44, 21, 9}, FORWARD = {6.4, 4.4, 0.8};
+    /** One chute, at most, to so many cells of a wall each way, and how many cells it is followed up and down; highest cone under one in blocks. */
+    private static final int CHUTE = 22, FOLLOW = 20;
+    private static final double CONE = 30;
+    /** How much of the difference to its neighbours every place gives up at the end: a drop of smoothing, against ragged edges. */
+    private static final float SMOOTH = 0.1f;
     /** What a drop moves, for there are fewer of them than cells. */
     private static final double DROP = 5 / 3.0;
     /** Tiles kept: about 200 KB each. */
@@ -115,10 +120,15 @@ final class Erosion {
         gullies(h, n, ox, oz, team);
         float[] loose = rain(h, hard, n, ox, oz), before = h.clone();
         scree(h, hard, n);
-        float[] smooth = new float[n * n];
-        blur(h, smooth, new float[n * n], n, 2);
-        joints(h, smooth, n, ox, oz);
-        float[] wall = walls(h, smooth, n, ox, oz);
+        float[] smooth = new float[n * n], t = new float[n * n], cone = new float[n * n];
+        chutes(first, h, cone, n, ox, oz);
+        float[] steep = new float[n * n];
+        blur(h, steep, t, n, 2);
+        joints(h, steep, n, ox, oz);
+        for (int k = 0; k < n * n; k++) h[k] = Math.max(h[k], cone[k]);
+        blur(h, smooth, t, n, 1);
+        for (int k = 0; k < n * n; k++) h[k] += SMOOTH * (smooth[k] - h[k]);
+        float[] wall = walls(h, steep, cone, n, ox, oz);
         float[] out = new float[3 * ROW * ROW];
         for (int j = 0; j < ROW; j++) {
             for (int i = 0; i < ROW; i++) {
@@ -135,15 +145,17 @@ final class Erosion {
      * How far the layers of rock may stand out of the ground, in blocks: not on slopes, and more or
      * less from place to place on walls. Those are split by cracks, too.
      */
-    private float[] walls(float[] h, float[] s, int n, int ox, int oz) {
+    private float[] walls(float[] h, float[] s, float[] cone, int n, int ox, int oz) {
         float[] wall = new float[n * n];
         int a = 2;
-        for (int j = MARGIN - 1; j < n - MARGIN + 2; j++) {
-            for (int i = MARGIN - 1; i < n - MARGIN + 2; i++) {
+        for (int j = MARGIN - 3; j < n - MARGIN + 4; j++) {
+            for (int i = MARGIN - 3; i < n - MARGIN + 4; i++) {
                 int k = j * n + i;
                 double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
                 double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(0.8, 1.5, g);
                 if (on <= 0) continue;
+                // Scree is no rock. (Where it is steeper than stones can lie the wall looks out of it.)
+                if (cone[k] > h[k] - 1 && Math.max(Math.max(Math.abs(h[k + 1] - h[k]), Math.abs(h[k - 1] - h[k])), Math.max(Math.abs(h[k + n] - h[k]), Math.abs(h[k - n] - h[k]))) < 1.1 * CELL) continue;
                 wall[k] = CALM;
                 double x = (ox + i) * CELL, z = (oz + j) * CELL;
                 double own = MathUtil.clamp(0.75 + 1.1 * kinds.sample(x / 95 + 13.1, z / 95 - 40.4), 0.2, 1.5);
@@ -169,14 +181,112 @@ final class Erosion {
     }
 
     /**
+     * Rock falls down a wall by the same ways again and again: these grow into chutes, and under each lies a cone of what
+     * came down, some thirty-five degrees steep. Side by side the cones are the skirt of scree along the foot of the wall. The
+     * ways are looked for on the land before erosion. The chutes are cut into h, the tops of the cones go into {@code cone} (far
+     * below the ground where there is none).
+     */
+    private void chutes(float[] first, float[] h, float[] cone, int n, int ox, int oz) {
+        Arrays.fill(cone, -9999);
+        float[] f = new float[n * n], cut = new float[n * n];
+        blur(first, f, new float[n * n], n, 1);
+        int edge = FOLLOW + 3;
+        double[] px = new double[2 * FOLLOW + 1], pz = new double[2 * FOLLOW + 1];
+        for (int gz = Math.floorDiv(oz + edge, CHUTE); gz * CHUTE < oz + n - edge; gz++) {
+            for (int gx = Math.floorDiv(ox + edge, CHUTE); gx * CHUTE < ox + n - edge; gx++) {
+                long e = Hash.cell(seed + 55, gx, gz);
+                double x = gx * CHUTE + CHUTE * Hash.unit(e) - ox, z = gz * CHUTE + CHUTE * Hash.unit(Hash.mix(e + 1)) - oz;
+                if (x < edge || z < edge || x >= n - edge || z >= n - edge || slope(f, n, x, z) < 1.3) continue;
+                // Down to the foot of the wall, then up to its top.
+                double fx = x, fz = z;
+                int step = 0;
+                for (; step < FOLLOW && slope(f, n, fx, fz) > 0.62; step++) {
+                    int k = (int) fz * n + (int) fx;
+                    double a = f[k + 1] - f[k - 1], b = f[k + n] - f[k - n], l = Math.sqrt(a * a + b * b);
+                    fx -= a / l;
+                    fz -= b / l;
+                }
+                if (step == FOLLOW) continue;
+                double foot = f[(int) fz * n + (int) fx];
+                int count = 0;
+                double tx = fx, tz = fz, wide = 2 + 1.7 * Hash.unit(Hash.mix(e + 3)), deep = 2.2 + 2.6 * Hash.unit(Hash.mix(e + 4));
+                // (Out of the level ground first: the way up begins at the wall.)
+                // (And never far from where it was found, or the next tile would not know of it.)
+                for (int q = 0; q < FOLLOW + 4; q++) {
+                    int k = (int) tz * n + (int) tx;
+                    double a = f[k + 1] - f[k - 1], b = f[k + n] - f[k - n], l = Math.sqrt(a * a + b * b);
+                    if (l < 1e-3 || q > 3 && slope(f, n, tx, tz) < 0.8) break;
+                    px[count] = tx;
+                    pz[count++] = tz;
+                    // (Not straight as a ruler.)
+                    double turn = 0.5 * kinds.sample((ox + tx) / 5.0 + 9.4, (oz + tz) / 5.0 - 3.3);
+                    double nx = tx + (a - turn * b) / l, nz = tz + (b + turn * a) / l;
+                    if (Math.abs(nx - x) > FOLLOW || Math.abs(nz - z) > FOLLOW) break;
+                    tx = nx;
+                    tz = nz;
+                }
+                double fall = f[(int) tz * n + (int) tx] - foot;
+                if (fall < 24) continue;
+                // Low rubble all along the foot, and here and there a cone out of it: one big one to two or three small, and
+                // for a long way none. Its tip lies inside the chute. (Alike and out in the open they were molehills.)
+                double sort = Hash.unit(Hash.mix(e + 2)), many = kinds.sample((ox + x) * CELL / 150 + 15.2, (oz + z) * CELL / 150 - 27.9);
+                heap(h, cone, n, ox, oz, fx, fz, foot, 3 + 4 * sort, 2.6);
+                if (many < -0.12) continue;
+                int tip = Math.min(count - 1, 3);
+                double high = sort < 0.36 ? MathUtil.clamp((0.22 + 0.3 * sort) * fall, 9, CONE) : MathUtil.clamp((0.06 + 0.1 * sort) * fall, 6, 14);
+                heap(h, cone, n, ox, oz, px[tip], pz[tip], foot, high, 1);
+                for (int q = 0; q < count; q++) {
+                    // Narrow over the cone, wider and shallower towards the rim, where it dies out.
+                    double part = q / (double) count, w = wide * (0.75 + 0.6 * part), d = deep * (1 - part * part);
+                    for (int j = (int) (pz[q] - w); j <= pz[q] + w + 1; j++) {
+                        for (int i = (int) (px[q] - w); i <= px[q] + w + 1; i++) {
+                            double ax = i - px[q], az = j - pz[q], r = (ax * ax + az * az) / (w * w);
+                            if (r < 1) cut[j * n + i] = Math.max(cut[j * n + i], (float) (d * (1 - r)));
+                        }
+                    }
+                }
+            }
+        }
+        for (int j = 3; j < n - 3; j++) {
+            for (int i = 3; i < n - 3; i++) {
+                int k = j * n + i;
+                if (cut[k] > 0) h[k] -= (float) (cut[k] * MathUtil.clamp(slope(f, n, i, j), 0, 3.5));
+            }
+        }
+    }
+
+    /** Lays a cone of scree with its top at (fx, fz) into {@code cone}: only below that top, so it leans against the wall and runs out on the ground. */
+    private void heap(float[] h, float[] cone, int n, int ox, int oz, double fx, double fz, double foot, double high, double flat) {
+        double wide = 1.87 * flat * high / CELL;
+        int reach = (int) Math.ceil(wide);
+        for (int j = Math.max(0, (int) fz - reach); j <= Math.min(n - 1, (int) fz + reach); j++) {
+            for (int i = Math.max(0, (int) fx - reach); i <= Math.min(n - 1, (int) fx + reach); i++) {
+                double ax = i - fx, az = j - fz, r = Math.sqrt(ax * ax + az * az) / wide;
+                r *= 1.12 + 0.3 * kinds.sample((ox + i) / 9.0 - 20.3, (oz + j) / 9.0 + 6.1);
+                if (r >= 1) continue;
+                int k = j * n + i;
+                double up = high * Math.pow(1 - r * r / (r + 0.12) * 1.12, 1.25), top = Math.min(h[k] + up, foot + up);
+                if (top > h[k] + 0.3) cone[k] = Math.max(cone[k], (float) top);
+            }
+        }
+    }
+
+    /** Steepness of f at a cell. */
+    private static double slope(float[] f, int n, double x, double z) {
+        int k = (int) z * n + (int) x;
+        double a = (f[k + 1] - f[k - 1]) / (2.0 * CELL), b = (f[k + n] - f[k - n]) / (2.0 * CELL);
+        return Math.sqrt(a * a + b * b);
+    }
+
+    /**
      * Joints cut a wall into blocks: one stands forward as a buttress, the next draws back, and some of the
      * gaps between them are chimneys. (The ground is taken from a little further up or down the wall.)
      */
     private void joints(float[] h, float[] s, int n, int ox, int oz) {
         float[] from = h.clone();
         int a = 2;
-        for (int j = MARGIN - 6; j < n - MARGIN + 7; j++) {
-            for (int i = MARGIN - 6; i < n - MARGIN + 7; i++) {
+        for (int j = MARGIN - 9; j < n - MARGIN + 10; j++) {
+            for (int i = MARGIN - 9; i < n - MARGIN + 10; i++) {
                 int k = j * n + i;
                 double gx = (s[k + a] - s[k - a]) / (2.0 * a * CELL), gz = (s[k + a * n] - s[k - a * n]) / (2.0 * a * CELL);
                 double g = Math.sqrt(gx * gx + gz * gz), on = MathUtil.smoothstep(1.1, 1.8, g);
@@ -196,8 +306,8 @@ final class Erosion {
         }
         // What would be left standing as a needle, thinner than a dozen blocks, has broken off.
         System.arraycopy(h, 0, from, 0, n * n);
-        for (int j = MARGIN - 3; j < n - MARGIN + 4; j++) {
-            for (int i = MARGIN - 3; i < n - MARGIN + 4; i++) {
+        for (int j = MARGIN - 6; j < n - MARGIN + 7; j++) {
+            for (int i = MARGIN - 6; i < n - MARGIN + 7; i++) {
                 int k = j * n + i, b = 3 * n;
                 float round = Math.max(Math.max(Math.max(from[k - 3], from[k + 3]), Math.max(from[k - b], from[k + b])),
                         Math.max(Math.max(from[k - 2 * n - 2], from[k - 2 * n + 2]), Math.max(from[k + 2 * n - 2], from[k + 2 * n + 2])));

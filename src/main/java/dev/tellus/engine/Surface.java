@@ -164,9 +164,9 @@ public final class Surface {
         long own = Hash.cell(0x20C5L, Strata.layer(at), 0);
         if (hard < 0.35) {
             // Some of the soft ones are dark slate, in the hollows between the ledges. They thin out, too.
-            if (Hash.unit(Hash.mix(own + 3)) > 0.55) return worn(x, z, y, at);
+            if (Hash.unit(Hash.mix(own + 3)) > 0.42) return worn(x, z, y, at);
             double dark = 4 * (blob(own + 2, x / 120.0, z / 120.0) + 0.35 * blob(own + 3, x / 27.0, z / 27.0) - 0.55) - 1 + Strata.inside(at);
-            return dark < 0 ? worn(x, z, y, at) : dark < 0.45 + 0.5 * (blob(0x20D7L, (x + y) / 6.0, (z - y) / 6.0) - 0.5) ? TUFF : SLATE;
+            return dark < 0 ? worn(x, z, y, at) : dark < 0.8 + 0.6 * (blob(0x20D7L, (x + y) / 6.0, (z - y) / 6.0) - 0.5) ? TUFF : SLATE;
         }
         // (Every layer changes at a place of its own. All at one place they ended in an upright line down the wall.)
         double u = Hash.unit(own), region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.12 * (Hash.unit(Hash.mix(own)) - 0.5);
@@ -312,7 +312,7 @@ public final class Surface {
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
         int b = biome[k], soaked = wet || slope > 1.6 && own != ROCKS && own != CRAG && own != ASH ? -1 : own == ASH ? ash(b, slope, v, soft, x, z, top) : own == CRATER ? lavaLake(x, z) : own == BAR ? slope > 1.2 ? riverside(b, style, high, STRIP) : bar(b, style, high, power) // (no sand stays on the steep bank of a torrent)
                 : own == CUT ? cutSoil(b, high, soft) : own == ROCKS ? fallRock(b, x, z, top, rnd) : own == CRAG && !sandy(b) ? ledge(b, x, z, top, slope, v, r) : own == SCAR ? scarSoil(b, soft)
-                : own == SCREE ? scree(b, slope, top - sea, v, soft) : own == EDGE ? riverside(b, style, high, MARGIN) : own == HIGH_EDGE || own == VERGE ? riverside(b, style, high, STRIP) : own == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
+                : own == SCREE ? scree(b, x, z, slope, top - sea, soft) : own == EDGE ? riverside(b, style, high, MARGIN) : own == HIGH_EDGE || own == VERGE ? riverside(b, style, high, STRIP) : own == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = own == DRY_BED || own == DRY_SIDE || own == DRY_BIG;
         int dry = -1;
         if (dryBed && !wet) {
@@ -417,7 +417,7 @@ public final class Surface {
                 r.strataDepth = 6 + (int) Math.min(60, 4 * slope);
                 fillerDepth = 0;
             }
-            filler = own == CRATER ? MAGMA : own == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == SAND || soaked == RED_SAND ? soaked : own == ROCKS || own == CRAG ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
+            filler = own == CRATER ? MAGMA : own == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == ANDESITE || soaked == SAND || soaked == RED_SAND ? soaked : own == ROCKS || own == CRAG ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
         } else if (nearKind == LAKE && (own == LAND || own == EARTH) && top <= nextWet && shore(b, style, high, MARGIN) >= 0) {
             // The wet edge of a lake, level with its water (a strip on top of a bank looked like a
             // kerb). Rivers have theirs from {@link Hydrology}; a brook has grass down to the water.
@@ -624,7 +624,8 @@ public final class Surface {
     /** A ledge in the cliff beside a waterfall: grass and moss of the country on most of them, bare rock on the others. */
     private static int ledge(int b, int x, int z, int top, double slope, double v, Result r) {
         double green = blob(0xFA12L, x / 7.0, z / 7.0) + 0.3 * (v - 0.5);
-        return green < 0.38 ? rock(x, z, top, Strata.fold(x, z)) : green > 0.68 && !Biomes.snowy(b) ? MOSS : ground(b, Math.min(slope, 0.6), v, x, z, top, r);
+        // (Soil keeps to true ledges. On every block of a steep wall it was brown specks.)
+        return green < 0.38 || slope > 1.1 && !Biomes.snowy(b) ? rock(x, z, top, Strata.fold(x, z)) : green > 0.68 && !Biomes.snowy(b) ? MOSS : ground(b, Math.min(slope, 0.6), v, x, z, top, r);
     }
 
     /**
@@ -715,15 +716,16 @@ public final class Surface {
 
     /**
      * Rubble that came down a mountain. High up and on steep ground it is bare and coarse; further down
-     * it gets finer and the grass takes it back, from the flat end of the fan upwards.
+     * it gets finer and the grass takes it back, from the flat end of the fan upwards. The stones lie in patches: small ones
+     * above, blocks that rolled further at the foot.
      */
-    private static int scree(int b, double slope, int up, double v, double soft) {
+    private static int scree(int b, int x, int z, double slope, int up, double soft) {
         if (b == Biomes.DESERT || b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS || Biomes.snowy(b)) return -1;
-        double bare = 0.5 * MathUtil.smoothstep(60, 170, up) + 0.75 * MathUtil.smoothstep(0.3, 1.1, slope);
-        double cover = bare + 0.9 * (soft - 0.5);
+        double bare = 0.42 * MathUtil.smoothstep(60, 170, up) + 0.75 * MathUtil.smoothstep(0.3, 1.1, slope);
+        double cover = bare + 1.1 * (soft - 0.5), patch = islands(0x5C4EL, x, z, 13);
         if (cover < 0.35) return -1;
         if (cover < 0.5 && b != Biomes.STONY_PEAKS && up < 100) return COARSE;
-        return v > 0.78 - 0.25 * bare ? COBBLE : GRAVEL;
+        return patch < 0.6 ? GRAVEL : slope > 0.6 ? ANDESITE : COBBLE;
     }
 
     /** Bare top of a volcano: lava lies in layers where it is steep, ash and cinders between. */
@@ -767,6 +769,8 @@ public final class Surface {
             steep = slope + 0.9 * (v - 0.5);
         }
         // (Snow holds on no steeper ground in its lower belt than higher up: on a wall it was a white patch with a sharp edge.)
+        // (On a steep side soil keeps to broad fields: decided block by block it was brown specks all over the rock.)
+        if (slope > 0.8 && !snow && b != Biomes.STONY_PEAKS) steep += 2.2 * (0.5 - islands(0x5EF9L, x, z, 40)) * MathUtil.smoothstep(0.8, 1.1, slope);
         double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW || snow ? 1.05 : 1.45;
         if (steep > limit) {
             r.strata = ROCK;
@@ -775,9 +779,9 @@ public final class Surface {
             // Loose stones on the gentler of the bare slopes.
             return b == Biomes.STONY_PEAKS && steep < 0.8 && v > 0.62 ? GRAVEL : rock(x, z, top, r.fold);
         }
-        if (snow) return b == Biomes.FROZEN_PEAKS && v < 0.3 ? PACKED_ICE : SNOW;
+        if (snow) return b == Biomes.FROZEN_PEAKS && slope < 0.6 && islands(0x1CE5L, x, z, 34) > 0.74 ? PACKED_ICE : SNOW; // (one field in a hollow, no spots on the steep)
         // Soil thins out before the bare rock. (High up it is rubble: couloirs are grey, not brown.)
-        if (steep > limit - 0.18 && v < 0.5) return b == Biomes.STONY_PEAKS || b == Biomes.ALPINE_MEADOW || top >= EngineSettings.SEA_LEVEL + 100 ? GRAVEL : COARSE;
+        if (steep > limit - 0.18 && v < 0.5) return b == Biomes.STONY_PEAKS || Biomes.snowy(b) || b == Biomes.ALPINE_MEADOW || top >= EngineSettings.SEA_LEVEL + 100 ? GRAVEL : COARSE;
         return switch (b) {
             case Biomes.STONY_PEAKS -> v < 0.4 ? GRAVEL : GRASS;
             case Biomes.ICE_SPIKES -> SNOW;

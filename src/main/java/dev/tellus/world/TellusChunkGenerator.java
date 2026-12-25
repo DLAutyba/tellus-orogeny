@@ -216,7 +216,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final Map<PlacedFeature, Holder<PlacedFeature>> MADE = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Set<ResourceKey<PlacedFeature>> LEFT_OUT = Set.of(MiscOverworldPlacements.DISK_SAND,
             MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL, MiscOverworldPlacements.SPRING_WATER,
-            MiscOverworldPlacements.SPRING_LAVA, MiscOverworldPlacements.SPRING_LAVA_FROZEN);
+            MiscOverworldPlacements.SPRING_LAVA, MiscOverworldPlacements.SPRING_LAVA_FROZEN, MiscOverworldPlacements.LAKE_LAVA_SURFACE,
+            // (A pool of lava hung on a green slope, and pockets of soil were brown blots in bare cliffs.)
+            net.minecraft.data.worldgen.placement.OrePlacements.ORE_DIRT);
 
     /**
      * What a biome grows, without the game's round patches of sand, gravel and clay: they are made
