@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to Orogeny.
 
-> Status: early development (0.8.6.13). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.6.14). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -53,6 +53,7 @@ NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choo
 
 | Version | What changed |
 |---|---|
+| 0.8.6.14 | Rock layers thin out as wedges instead of ending in a line; no slabs in the air, far fewer needles |
 | 0.8.6.13 | Three characters of mountains (walls, rounded, ridges), a tall world up to y 2031 |
 | 0.8.6.12 | Foothills in front of the ranges, broader mountains with the same peaks |
 | 0.8.6.11 | One water colour above and below falls; ragged edge of badlands; glades around cherry groves; broad fields of snow and rock on bare heights |

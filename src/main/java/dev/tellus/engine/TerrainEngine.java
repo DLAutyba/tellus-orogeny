@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 52;
+    public static final int ALGORITHM_VERSION = 53;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -987,7 +987,7 @@ public final class TerrainEngine {
         double crag = how == ROUGH || mountain < 50 ? 0 : MathUtil.smoothstep(0.1, 0.26, v[Macro.KIND]) * MathUtil.smoothstep(50, 120, mountain) * (1 - fire);
         // (None on high plains: where the ground hardly climbs they were lone lumps.)
         if (crag > 0) crag *= (1 - MathUtil.smoothstep(0.1, 0.5, tableland)) * MathUtil.smoothstep(0.09, 0.2, macro.slope(Macro.MOUNTAIN, x, z, out.macro));
-        if (crag > 0) out.hills += crag * crags(x, z, h - base);
+        if (crag > 0) out.hills += crag * crags(x, z, 0.3 * (h - base) + 0.7 * mountain * body(mountain));
         // Smaller spurs and gullies on the sides of the mountains, running straight down them.
         if (fire > 0) {
             steep = MathUtil.lerp(fire, steep, coneSteep(out.volcano));
@@ -1035,7 +1035,7 @@ public final class TerrainEngine {
      */
     private double crags(int x, int z, double rise) {
         double r = rise + 70 * mountains.fbm(x - 4000, z + 9000, 1.0 / 2600, 1) + 34 * mountains.fbm(x + 6000, z - 1000, 1.0 / 420, 2)
-                + 9 * detail.sample(x / 61.0 + 8.8, z / 61.0 - 3.1) + 3.5 * detail.sample(x / 23.0 - 6.7, z / 23.0 + 2.4);
+                + 5 * detail.sample(x / 61.0 + 8.8, z / 61.0 - 3.1) + 2 * detail.sample(x / 23.0 - 6.7, z / 23.0 + 2.4);
         double q = r / STOREY + 0.4, f = q - Math.floor(q);
         // (The first storey is the foot: no walls right on the plain.)
         if (q < 1) return 0;

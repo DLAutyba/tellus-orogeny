@@ -159,15 +159,21 @@ public final class Surface {
      * the region; the harder layers are the lighter ones, so that ledges stand out in colour, too.
      */
     static int rock(int x, int z, int y, double fold) {
-        double at = y + 0.5 + fold, hard = Strata.hard(at);
+        // (The faces of the layers are a little uneven.)
+        double at = y + 0.5 + fold + 1.6 * (blob(0x20C8L, x / 5.0, z / 5.0) - 0.5), hard = Strata.hard(at);
+        if (hard < 0.35) return STONE;
         long own = Hash.cell(0x20C5L, Strata.layer(at), 0);
-        double u = Hash.unit(own), region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.06 * (blob(0x20C7L, x / 23.0, z / 23.0) - 0.5);
-        // (No layer is the same all through a massif: here and there it turns into plain stone.)
-        if (blob(own, x / 110.0, z / 110.0) + 0.3 * blob(own + 1, x / 31.0, z / 31.0) < 0.42) return STONE;
-        if (region < 0.38) return hard > 0.7 ? ANDESITE : hard > 0.35 ? STONE : u < 0.6 ? TUFF : STONE;
-        if (region < 0.49) return hard > 0.75 ? GRANITE : hard > 0.5 ? ANDESITE : STONE;
-        if (region < 0.64) return hard > 0.75 ? u < 0.55 ? CALCITE : DIORITE : hard > 0.5 ? DIORITE : hard > 0.25 ? ANDESITE : STONE;
-        return hard > 0.88 ? DIORITE : hard > 0.55 ? ANDESITE : u < 0.35 ? TUFF : STONE;
+        // (Every layer changes at a place of its own. All at one place they ended in an upright line down the wall.)
+        double u = Hash.unit(own), region = blob(0x20C6L, x / 900.0, z / 900.0) + 0.12 * (Hash.unit(Hash.mix(own)) - 0.5);
+        // No layer goes all through a massif: it thins out to both sides and ends as a wedge in plain stone.
+        double much = 5 * (blob(own, x / 110.0, z / 110.0) + 0.3 * blob(own + 1, x / 31.0, z / 31.0) - 0.5);
+        much = Math.min(much, 25 * Math.min(Math.abs(region - 0.38), Math.min(Math.abs(region - 0.49), Math.abs(region - 0.64))));
+        if (1 - Strata.inside(at) > much) return STONE;
+        // (Mostly greys close to each other. Red and white ones are few, or the wall is a striped cloth.)
+        if (region < 0.38) return hard > 0.7 ? ANDESITE : u < 0.4 ? TUFF : STONE;
+        if (region < 0.49) return hard > 0.75 ? u < 0.3 ? GRANITE : ANDESITE : STONE;
+        if (region < 0.64) return hard > 0.75 ? u < 0.2 ? CALCITE : u < 0.6 ? DIORITE : ANDESITE : hard > 0.5 && u < 0.5 ? ANDESITE : STONE;
+        return hard > 0.88 && u < 0.5 ? DIORITE : hard > 0.55 ? ANDESITE : STONE;
     }
 
     /** The cliff by a waterfall: the same layers, the soft ones darker with wet, and moss in their hollows. */
@@ -739,7 +745,8 @@ public final class Surface {
             v = 0.8 * islands(0x5EF7L, x, z, 42) + 0.2 * v;
             steep = slope + 0.9 * (v - 0.5);
         }
-        double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW ? 1.05 : 1.45;
+        // (Snow holds on no steeper ground in its lower belt than higher up: on a wall it was a white patch with a sharp edge.)
+        double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW || snow ? 1.05 : 1.45;
         if (steep > limit) {
             r.strata = ROCK;
             r.fold = Strata.fold(x, z);

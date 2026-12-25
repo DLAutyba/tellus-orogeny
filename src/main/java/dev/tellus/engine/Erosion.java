@@ -145,6 +145,15 @@ final class Erosion {
                 if (crack < 1) h[k] -= (float) (CRACK * on * (1 - crack) * MathUtil.smoothstep(-0.25, 0.35, kinds.sample(x / 170 - 5.2, z / 170 + 8.8)));
             }
         }
+        // A ledge is held by the rock behind it: on the very top of a wall there is none, and slabs hung in the air.
+        for (int j = MARGIN - 1; j < n - MARGIN + 2; j++) {
+            for (int i = MARGIN - 1; i < n - MARGIN + 2; i++) {
+                int k = j * n + i;
+                if (wall[k] <= 0) continue;
+                float behind = Math.max(Math.max(h[k - 1], h[k + 1]), Math.max(h[k - n], h[k + n]));
+                wall[k] = Math.max(0, Math.min(wall[k], 0.9f * (behind - h[k])));
+            }
+        }
         return wall;
     }
 

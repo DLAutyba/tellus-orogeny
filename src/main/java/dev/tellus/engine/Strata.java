@@ -12,6 +12,8 @@ public final class Strata {
     private static final short[] LAYER = new short[PERIOD];
     /** How hard that layer is, 0..1. */
     private static final float[] HARD = new float[PERIOD];
+    /** How deep inside its layer that is: near 0 at its upper and lower face, 1 in the middle. */
+    private static final float[] INSIDE = new float[PERIOD];
     /** How far the rock stands out of a wall there, -1 for the softest to 1 for the hardest; even between layers. */
     private static final float[] OUT = new float[PERIOD];
 
@@ -27,6 +29,7 @@ public final class Strata {
             for (int k = 0; k < thick; k++, y++) {
                 LAYER[y] = (short) layer;
                 HARD[y] = (float) hard;
+                INSIDE[y] = (float) (1 - Math.abs(2 * (k + 0.5) / thick - 1));
             }
         }
         for (int y = 0; y < PERIOD; y++) {
@@ -51,6 +54,11 @@ public final class Strata {
     /** Soft rock 0 to hard rock 1. */
     static double hard(double at) {
         return HARD[Math.floorMod((int) Math.floor(at), PERIOD)];
+    }
+
+    /** Near 0 at the faces of a layer, 1 in its middle. */
+    static double inside(double at) {
+        return INSIDE[Math.floorMod((int) Math.floor(at), PERIOD)];
     }
 
     /** How far a layer stands out, -1..1. */
