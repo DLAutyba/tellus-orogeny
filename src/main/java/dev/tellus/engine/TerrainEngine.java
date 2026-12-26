@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 55;
+    public static final int ALGORITHM_VERSION = 57;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -101,6 +101,8 @@ public final class TerrainEngine {
         public double continent;
         /** Up to which continentalness the low ground by the sea is a beach; {@link Surface#NO_BEACH} where it has none. */
         public double beach;
+        /** How high the sand of the beach reaches. */
+        public double beachTop;
         public double uplift;
         public double plateau;
         public double rift;
@@ -405,7 +407,7 @@ public final class TerrainEngine {
                 out.deepCell = cell;
             }
             if (!out.deepFilled) {
-                out.height = Math.max(out.baseHeight, bottom + 8);
+                out.height = Math.max(out.baseHeight + (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, out.baseHeight, out.continent), bottom + 8);
                 out.worn = worn;
                 out.waterTop = sea - 1;
                 return;
@@ -453,6 +455,8 @@ public final class TerrainEngine {
             out.dune = sand > 0.8;
         }
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
+        // (Hardly on the flanks of a volcano: they are steep enough without ledges.)
+        if (!w.lake) ground += (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, ground, out.continent);
         out.height = Math.max(ground, bottom + 8);
         Hydrology.moisten(x, z, w, out.height - out.worn);
         out.moist = w.moist;
@@ -498,6 +502,9 @@ public final class TerrainEngine {
         double wide = 30 * MathUtil.smoothstep(0.02, 0.6, sand);
         if (c.hillSize > Surface.ROCKY_COAST && bay < 0.3) wide = Math.max(wide, 9);
         wide *= 1 + 0.5 * detail.sample(x / 37.0 + 5.1, z / 37.0 - 8.8) + 0.3 * detail.sample(x / 12.0 - 2.7, z / 12.0 + 6.4);
+        // (Behind it sand and grass reach into each other, and up the slope as well, or its edge would follow a step of the ground.)
+        c.beachTop = EngineSettings.SEA_LEVEL + 3 - MathUtil.clamp(0.75 + 1.3 * detail.sample(x / 9.5 - 21.7, z / 9.5 + 33.2), 0, 1.5);
+        if (wide > 6) wide += 3.5 * detail.sample(x / 6.5 + 17.3, z / 6.5 - 3.9);
         // (The water's edge lies a little out from continentalness 0: see shoreFloor.)
         return wide < 2.5 ? Surface.NO_BEACH : wide * macro.slope(Macro.CONTINENT, x, z, c.macro) - 0.0125;
     }
@@ -557,6 +564,12 @@ public final class TerrainEngine {
     public void sampleBase(int x, int z, Column out) {
         macro.sample(x, z, out.macro);
         shape(x, z, out, FULL);
+    }
+
+    /** The same without the hills themselves ({@link Column#hills} stays unknown): for the nodes of the rivers, which know nothing of them. */
+    void sampleNode(int x, int z, Column out) {
+        macro.sample(x, z, out.macro);
+        shape(x, z, out, NODE);
     }
 
     /** The height alone, without hills and fine detail: what hydrology asks for at very many places. */
@@ -920,7 +933,7 @@ public final class TerrainEngine {
     }
 
     /** How much of the land {@link #shape} works out. */
-    private static final int FULL = 0, BARE = 1, ROUGH = 2, MAP = 3;
+    private static final int FULL = 0, BARE = 1, ROUGH = 2, MAP = 3, NODE = 4;
 
     /** The land at a column whose big shapes are already in out.macro. */
     private void shape(int x, int z, Column out, int how) {
@@ -928,7 +941,7 @@ public final class TerrainEngine {
         double c = v[Macro.CONTINENT], uplift = v[Macro.UPLIFT], rift = v[Macro.RIFT], foreland = v[Macro.FORELAND], high = v[Macro.HIGH];
         double valley = v[Macro.VALLEY], old = v[Macro.OLD], tableland = v[Macro.TABLELAND], steepCoast = v[Macro.STEEP_COAST];
         double mx = x + v[Macro.WARP_X], mz = z + v[Macro.WARP_Z], mountain = v[Macro.MOUNTAIN];
-        if (Math.abs(c) < 0.05 && how != ROUGH) c += MathUtil.smoothstep(0.05, 0.025, Math.abs(c)) * Math.min(0.002, macro.slope(Macro.CONTINENT, x, z, out.macro)) * shoreLine(x, z);
+        if (Math.abs(c) < 0.05 && how != ROUGH) c += MathUtil.smoothstep(0.05, 0.025, Math.abs(c)) * Math.min(0.002, macro.slope(Macro.CONTINENT, x, z, out.macro)) * shoreLine(x, z, uplift);
         double base = c < 0 && c > -0.25 ? shoreFloor(x, z, c) : MathUtil.curve(c, CONT_X, CONT_Y);
         double land = MathUtil.smoothstep(-0.04, 0.2, c);
         base += UPLAND * high * (1 - 0.7 * valley);
@@ -948,13 +961,13 @@ public final class TerrainEngine {
         // The rivers see the big valleys and find their way through them. The smaller ones and the
         // spurs between them stand back from the water like hills, see below.
         double steep = steepness(v, land, noRift), cut = 0;
-        boolean carved = steep > Valleys.LEAST && (how == FULL || how == BARE);
+        boolean carved = steep > Valleys.LEAST && (how == FULL || how == BARE || how == NODE);
         if (carved) {
             summit(x, z, steep, out);
             cut = valleys.cut(0, Valleys.BIG, x, z, steep, out.crest, v[Macro.ICE], out.valleys);
         }
 
-        volcanoes.at(x, z, how == FULL, out.volcano);
+        volcanoes.at(x, z, how == FULL || how == NODE, out.volcano);
         double fire = out.volcano.part;
         if (fire > 0) {
             mountain *= 1 - UNDER * fire;
@@ -1004,7 +1017,7 @@ public final class TerrainEngine {
         double fine = how == BARE || how == ROUGH ? 0 : (2.5 - 0.9 * up) * detail.fbm(x, z, 1.0 / 90, 3) * (0.3 + 0.7 * land);
         fine *= 0.3 + 0.7 * MathUtil.smoothstep(0, 5, Math.abs(h - EngineSettings.SEA_LEVEL + 0.5));
         // Hummocks and folds on the sides of the mountains, the steeper the more: smooth ones came down in even steps, like a staircase.
-        if (mountain > 6 && (how == FULL || how == MAP)) {
+        if (mountain > 6 && (how == FULL || how == MAP || how == NODE)) {
             double lean = Math.min(0.9, macro.slope(Macro.MOUNTAIN, x, z, out.macro) + 0.8 * steep) * (1 - fire) * (1 - tableland) * MathUtil.smoothstep(6, 20, mountain);
             // (Mostly broad ones: strong ones of ten blocks lay side by side like drops on a pane.)
             if (lean > 0.03) fine += lean * (5.5 * detail.sample(x / 43.0 + 71.7, z / 43.0 - 33.4) + 2.4 * detail.sample(x / 21.0 - 19.2, z / 21.0 + 55.8) + 0.6 * detail.sample(x / 9.5 + 3.6, z / 9.5 - 14.1));
@@ -1029,7 +1042,7 @@ public final class TerrainEngine {
         size *= MathUtil.smoothstep(0.004, MathUtil.lerp(steepCoast, 0.24, 0.06), c) * (1 - 0.7 * plateau);
         // None on the floors of rifts, which may lie under the sea.
         size *= noRift;
-        if (size > 0.5 && how != ROUGH) {
+        if (size > 0.5 && how != ROUGH && how != NODE) {
             // Low hills are also smaller and closer together, or they would read as flat ground.
             // (Moved a few blocks here and there: on their smooth sides the steps ran side by side like a staircase. Level ground stays level that way.)
             double sx = 4.4 * detail.sample(x / 23.0 + 5.3, z / 23.0 - 9.7) + 1.7 * detail.sample(x / 9.0 - 2.4, z / 9.0 + 7.1), sz = 4.4 * detail.sample(x / 23.0 - 13.8, z / 23.0 + 1.9) + 1.7 * detail.sample(x / 9.0 + 8.8, z / 9.0 - 4.6);
@@ -1038,7 +1051,7 @@ public final class TerrainEngine {
             out.hills = 0;
         }
         // Walls of rock. (Like hills they stand back from rivers and lakes.)
-        double crag = how == ROUGH || mountain < 50 ? 0 : MathUtil.smoothstep(0.1, 0.26, v[Macro.KIND]) * MathUtil.smoothstep(50, 120, mountain) * (1 - fire);
+        double crag = how == ROUGH || how == NODE || mountain < 50 ? 0 : MathUtil.smoothstep(0.1, 0.26, v[Macro.KIND]) * MathUtil.smoothstep(50, 120, mountain) * (1 - fire);
         // (None on high plains: where the ground hardly climbs they were lone lumps.)
         // (Nor on the very crest, where they stood as a tower with a flat lid.)
         if (crag > 0) crag *= (1 - MathUtil.smoothstep(0.1, 0.5, tableland)) * (1 - 0.85 * MathUtil.smoothstep(0.7, 0.92, v[Macro.CREST])) * MathUtil.smoothstep(0.09, 0.2, macro.slope(Macro.MOUNTAIN, x, z, out.macro));
@@ -1152,8 +1165,10 @@ public final class TerrainEngine {
     }
 
     /** How many blocks the shoreline is moved out here: small bays and points of land. (The coast noise has nothing smaller than three hundred blocks, and the shore ran straight.) */
-    private double shoreLine(int x, int z) {
-        return 21 * shore.sample(x / 127.0 + 31.4, z / 127.0 - 8.2) + 9 * shore.sample(x / 51.0 - 5.5, z / 51.0 + 44.7) + 3 * shore.sample(x / 19.0 + 9.1, z / 19.0 + 2.6);
+    private double shoreLine(int x, int z, double uplift) {
+        // (Not below mountains: rivers are worked out without this line, and there it would leave steps beside them. On about half the other coasts bays of some two hundred blocks between points of land; the others stay calm.)
+        double bays = MathUtil.smoothstep(-0.05, 0.3, shore.sample(x / 1100.0 + 71.6, z / 1100.0 + 18.3)) * (1 - MathUtil.smoothstep(0.02, 0.15, uplift));
+        return 26 * bays * shore.sample(x / 215.0 - 63.8, z / 215.0 + 27.1) + 21 * shore.sample(x / 127.0 + 31.4, z / 127.0 - 8.2) + 9 * shore.sample(x / 51.0 - 5.5, z / 51.0 + 44.7) + 3 * shore.sample(x / 19.0 + 9.1, z / 19.0 + 2.6);
     }
 
     /**
@@ -1186,6 +1201,21 @@ public final class TerrainEngine {
         extra *= MathUtil.smoothstep(0.01, 0.06, u);
         // Never up into the air: the shallowest floor stays under the water.
         return Math.min(y0 + extra, Math.max(y0, sea - 1.4));
+    }
+
+    /**
+     * Hollows, ribs and ledges on the floor of the sea, none by the shore itself. (Where the side of a hill goes on below the
+     * water it came down in even steps along the whole coast, like a staircase.)
+     */
+    private double seaBed(int x, int z, double y, double c) {
+        double deep = EngineSettings.SEA_LEVEL - 1 - y;
+        if (deep <= 0.8 || c >= 0.02) return 0;
+        double much = MathUtil.smoothstep(0.8, 8, deep) * MathUtil.smoothstep(0.02, -0.06, c);
+        double ribs = 8 * shore.fbm(x + 830, z - 1270, 1.0 / 105, 3) + 1.8 * detail.sample(x / 19.0 + 3.7, z / 19.0 - 12.9);
+        // Ledges some seven blocks high, level on top and steep in front.
+        double ledge = (y + ribs) / 7 + 1.2 * shore.sample(x / 230.0 - 14.2, z / 230.0 + 5.8), k = Math.floor(ledge);
+        // (Never up to the surface: no islets.)
+        return Math.min(0.6 * (deep - 0.8), much * (ribs + 7 * 0.6 * (k + MathUtil.smoothstep(0.25, 1, ledge - k) - ledge + 0.1)));
     }
 
     /** How quickly the coast here drops into deep water: 0 gently, 1 at once. */

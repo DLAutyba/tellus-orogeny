@@ -47,13 +47,18 @@ public final class ShoreRoom extends PlacementFilter {
         return f.unwrapKey().filter(CANE::contains).isPresent();
     }
 
-    /** The same trees, but none by the water. */
+    /** The same trees, but none by the water, and grown the Tellus way: in four ages and sixteen shapes. */
     static Holder<PlacedFeature> tree(PlacedFeature p) {
         List<PlacementModifier> steps = new ArrayList<>(p.placement());
         int at = steps.size();
         while (at > 0 && steps.get(at - 1) instanceof BiomeFilter) at--;
         steps.add(at, new ShoreRoom());
-        return Holder.direct(new PlacedFeature(p.feature(), List.copyOf(steps)));
+        return Holder.direct(new PlacedFeature(dev.tellus.feature.AgedTreeFeature.swap(p.feature()), List.copyOf(steps)));
+    }
+
+    /** Trees of a swamp: they may stand in the water. */
+    static Holder<PlacedFeature> swampTree(PlacedFeature p) {
+        return Holder.direct(new PlacedFeature(dev.tellus.feature.AgedTreeFeature.swap(p.feature()), p.placement()));
     }
 
     /** The same cane, but in fewer places. */

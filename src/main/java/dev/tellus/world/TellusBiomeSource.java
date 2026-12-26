@@ -32,7 +32,9 @@ public final class TellusBiomeSource extends BiomeSource {
     /** By {@link Biomes} number. */
     private final Holder<Biome>[] biomes;
     private volatile TerrainEngine engine;
-    private final ThreadLocal<Cache> cache = ThreadLocal.withInitial(Cache::new);
+    private final java.util.concurrent.atomic.AtomicLongArray fields = new java.util.concurrent.atomic.AtomicLongArray(128 * 128);
+    /** (One for all worlds, see the scratch of {@link TellusChunkGenerator}.) */
+    private static final ThreadLocal<Cache> cache = ThreadLocal.withInitial(Cache::new);
 
     @SuppressWarnings("unchecked")
     public TellusBiomeSource(HolderGetter<Biome> registry) {
@@ -43,6 +45,7 @@ public final class TellusBiomeSource extends BiomeSource {
     }
 
     void bind(TerrainEngine engine) {
+        if (this.engine != engine) for (int i = 0; i < fields.length(); i++) fields.set(i, 0);
         this.engine = engine;
     }
 
@@ -76,6 +79,23 @@ public final class TellusBiomeSource extends BiomeSource {
             c.values[slot] = (byte) e.biome(x, z, c.column);
         }
         return biomes[c.values[slot]];
+    }
+
+    /**
+     * The biome of the field of 8 by 8 blocks around a column, for things that must look further than the chunks
+     * at hand (a wood seen from the meadow). Every field is worked out about once and kept for all threads.
+     */
+    public Holder<Biome> around(int x, int z) {
+        TerrainEngine e = engine;
+        int cx = x >> 3, cz = z >> 3, slot = (cx & 127) | (cz & 127) << 7;
+        long key = (cx & 0xFFFFFFFL) << 36 | (cz & 0xFFFFFFFL) << 8, v = fields.get(slot);
+        if (e == null) return biomes[Biomes.PLAINS];
+        if ((v & ~0xFFL) != key || (v & 0xFF) == 0) {
+            Cache c = cache.get();
+            e.sampleFar((cx << 3) + 4, (cz << 3) + 4, c.column);
+            fields.set(slot, v = key | e.biome((cx << 3) + 4, (cz << 3) + 4, c.column) + 1);
+        }
+        return biomes[(int) (v & 0xFF) - 1];
     }
 
     private static final class Cache {

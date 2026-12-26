@@ -77,6 +77,7 @@ final class Climate {
             tiles.set(i, null);
             lands.set(i, null);
         }
+        for (int i = 0; i < spots.length(); i++) spots.set(i, null);
     }
 
     Climate(long seed, TerrainEngine engine) {
@@ -249,6 +250,36 @@ final class Climate {
         if (rain <= RAIN[0]) return 0;
         for (int i = 1; i < RAIN.length; i++) if (rain <= RAIN[i]) return MathUtil.lerp((rain - RAIN[i - 1]) / (RAIN[i] - RAIN[i - 1]), HUMID[i - 1], HUMID[i]);
         return 1;
+    }
+
+    private record Spot(int i, int j, double height) {}
+
+    private final java.util.concurrent.atomic.AtomicReferenceArray<Spot> spots = new java.util.concurrent.atomic.AtomicReferenceArray<>(4096);
+    private static final double SPOT = 24;
+
+    /** How many blocks the land rises and falls within some twenty-four blocks of a place, without the wear of the mountains. */
+    double unevenness(double x, double z) {
+        double fx = x / SPOT, fz = z / SPOT;
+        int i = (int) Math.floor(fx), j = (int) Math.floor(fz);
+        fx -= i;
+        fz -= j;
+        return MathUtil.lerp(fz, MathUtil.lerp(fx, uneven(i, j), uneven(i + 1, j)), MathUtil.lerp(fx, uneven(i, j + 1), uneven(i + 1, j + 1)));
+    }
+
+    private double uneven(int i, int j) {
+        double h = spot(i, j), a = spot(i - 1, j), b = spot(i + 1, j), c = spot(i, j - 1), d = spot(i, j + 1);
+        return Math.max(h, Math.max(Math.max(a, b), Math.max(c, d))) - Math.min(h, Math.min(Math.min(a, b), Math.min(c, d)));
+    }
+
+    private double spot(int i, int j) {
+        int slot = (i * 0x9E3779B1 ^ j * 0x85EBCA6B) >>> 20;
+        Spot s = spots.get(slot);
+        if (s == null || s.i != i || s.j != j) {
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            engine.sampleFar((int) (i * SPOT), (int) (j * SPOT), c);
+            spots.set(slot, s = new Spot(i, j, c.height));
+        }
+        return s.height;
     }
 
     private static int tileOf(double x) {

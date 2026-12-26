@@ -50,7 +50,7 @@ public final class Surface {
 
     /** Low land right by the sea: sand, and the beach biome. */
     public static boolean isBeach(TerrainEngine.Column c) {
-        return c.height < EngineSettings.SEA_LEVEL + 3 && c.continent < c.beach && !c.delta;
+        return c.height < c.beachTop && c.continent < c.beach && !c.delta;
     }
 
     /** One decided column. */
@@ -264,6 +264,8 @@ public final class Surface {
         }
         // No puddle and no islet of a single block by a river, nor notches and spikes of one in its banks.
         byte own = kind[k];
+        // (Salt only where it is hot and dry: a white crust by a lake in the jungle was wrong.)
+        if (own == SALT && !Biomes.salty(biome[k])) own = LAND;
         int rock = wet && pour == Integer.MIN_VALUE ? shoulder(h, water, k, stride) : Integer.MIN_VALUE;
         if (rock > waterTop) {
             top = rock;
@@ -391,7 +393,7 @@ public final class Surface {
             boolean clay = 0.55 * blob(0x5A17DL, x / 15.0, z / 15.0) + 0.45 * patches(0x5A17EL, x, z) < 0.36;
             topBlock = drift ? (b == Biomes.BADLANDS || b == Biomes.WOODED_BADLANDS ? RED_SAND : SAND) : clay ? CLAY : CALCITE;
             filler = topBlock == CALCITE ? CLAY : topBlock;
-        } else if (own == SHORE && (slope > 1 || soft > 0.3) && beachStones(b)) {
+        } else if (own == SHORE && (slope > 1 || soft > 0.3 && blob(0x5EDFL, x / 58.0, z / 58.0) + 0.16 * (middle - 0.5) > 0.47) && beachStones(b)) {
             // Along a mountain lake: pebbles washed out by the waves, rock where it is steep, here
             // and there grass down to the water.
             topBlock = slope > 1 ? rock(x, z, top, Strata.fold(x, z)) : style < 0.35 && b != Biomes.DESERT ? COARSE : GRAVEL;
@@ -418,7 +420,11 @@ public final class Surface {
                 fillerDepth = 0;
             }
             filler = own == CRATER ? MAGMA : own == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == ANDESITE || soaked == SAND || soaked == RED_SAND ? soaked : own == ROCKS || own == CRAG ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
-        } else if (nearKind == LAKE && (own == LAND || own == EARTH) && top <= nextWet && shore(b, style, high, MARGIN) >= 0) {
+        } else if (nearKind == LAKE && (own == LAND || own == EARTH) && top <= nextWet
+                // (In stretches; along more than half of a lake the green goes down to the water. A strip all around it was a ring.)
+                && blob(0x5EDFL, x / 58.0, z / 58.0) + 0.16 * (middle - 0.5) > 0.53 && shore(b, style, high, MARGIN) >= 0
+                // (Pebbles lie in wider strips: see SHORE. One block of them was a pale rim.)
+                && shore(b, style, high, MARGIN) != GRAVEL && shore(b, style, high, MARGIN) != COBBLE) {
             // The wet edge of a lake, level with its water (a strip on top of a bank looked like a
             // kerb). Rivers have theirs from {@link Hydrology}; a brook has grass down to the water.
             topBlock = shore(b, style, high, MARGIN);
@@ -691,6 +697,8 @@ public final class Surface {
             case Biomes.FOREST, Biomes.FLOWER_FOREST, Biomes.BIRCH_FOREST, Biomes.OLD_BIRCH, Biomes.CHERRY, Biomes.TAIGA,
                  Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.MONTANE_FOREST ->
                     stretch > 0.6 && u > 0.7 ? MOSS : -1;
+            // (Where a brook comes out of the sand it is green around it.)
+            case Biomes.DESERT, Biomes.SEMI_DESERT, Biomes.BADLANDS, Biomes.WOODED_BADLANDS -> u < 0.6 ? GRASS : u > 0.72 ? COARSE : -1;
             default -> -1;
         };
     }
@@ -805,6 +813,7 @@ public final class Surface {
                 yield bare < 0.24 ? GRAVEL : bare > 0.74 ? v < 0.5 ? COARSE : PODZOL : v < 0.27 ? MOSS : GRASS;
             }
             case Biomes.SWAMP -> v < 0.27 ? MUD : GRASS;
+            case Biomes.WET_MEADOW -> v < 0.16 ? MUD : GRASS;
             case Biomes.MANGROVE -> MUD;
             default -> GRASS;
         };

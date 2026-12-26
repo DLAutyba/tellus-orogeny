@@ -1,5 +1,12 @@
 package dev.tellus.client;
 
+import static dev.tellus.client.Palette.FAINT;
+import static dev.tellus.client.Palette.FIELD;
+import static dev.tellus.client.Palette.LINE;
+import static dev.tellus.client.Palette.OVER;
+import static dev.tellus.client.Palette.PANEL;
+import static dev.tellus.client.Palette.TEXT;
+
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.tellus.Tellus;
 import dev.tellus.engine.EngineSettings;
@@ -99,10 +106,7 @@ public final class TellusSettingsScreen extends Screen {
     private static final int[][] ON_TAB = {{}, {0, 1, 2}, {3, 4, 5}, {6, 7}, {}};
     private int tab;
 
-    /** Colours of the screen: rock, and the rust of a red layer for what is chosen. */
-    private static final int PANEL = 0xC0141619, LINE = 0xFF3B4046, FIELD = 0xFF24282D, OVER = 0xFF30363C, RUST = 0xFFB5653B, TEXT = 0xFFE8E4DC, FAINT = 0xFFA39E94;
-    /** The layers under the title, from above, and the land on the cards of the presets: heights of its profile, 5 is the sea. */
-    private static final int[] LAYERS = {0xFF8A8F94, 0xFF5E6368, 0xFFB5653B, 0xFF75797D, 0xFFC9C2B2, 0xFF4C5054};
+    /** The land on the cards of the presets: heights of its profile, 5 is the sea. */
     private static final int[][] PROFILE = {
             {3, 4, 6, 7, 8, 13, 10, 15, 11, 8, 7, 8, 6, 4, 3},
             {4, 6, 7, 10, 16, 21, 17, 26, 20, 14, 17, 9, 7, 6, 3},
@@ -179,6 +183,10 @@ public final class TellusSettingsScreen extends Screen {
             y += rowHeight();
         }
         if (tab == 4) addRenderableWidget(new PregenSlider(x, y, w)).setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.pregen.tooltip")));
+
+        // The colour of the screens: a row of minerals in the corner.
+        Palette.Accent[] minerals = Palette.Accent.values();
+        for (int i = 0; i < minerals.length; i++) addRenderableWidget(new Mineral(width - 14 - 12 * (minerals.length - i), 3, minerals[i]));
 
         int by = height - 26, bw = 100;
         addRenderableWidget(new Flat(width / 2 - bw * 3 / 2 - 6, by, bw, CommonComponents.GUI_DONE, true, this::apply));
@@ -335,7 +343,7 @@ public final class TellusSettingsScreen extends Screen {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(g, mouseX, mouseY, partialTick);
         g.drawCenteredString(font, title, width / 2, 6, TEXT);
-        layers(g, 18);
+        Palette.layers(g, 0, width, 18);
         panel(g);
         int size = mapSize(), x = 20, y = 28;
         g.fill(x - 1, y - 1, x + size + 1, y + size + 1, 0xFF000000);
@@ -359,15 +367,6 @@ public final class TellusSettingsScreen extends Screen {
         if (shown != wanted) g.drawString(font, Component.translatable("tellus_orogeny.settings.map.loading"), x + 4, y + 4, 0xFFFFFF);
         String km = area < 10_000 ? String.format(java.util.Locale.ROOT, "%.1f", area / 1000) : Long.toString(Math.round(area / 1000));
         g.drawString(font, Component.translatable("tellus_orogeny.settings.map", worldSeed, km, km), x, y + size + 5, 0xA0A0A0);
-    }
-
-    /** A strip of rock layers across the screen, a little folded. */
-    private void layers(GuiGraphics g, int y) {
-        for (int x = 0; x < width; x += 2) {
-            double fold = 1.4 * Math.sin(x / 47.0) + 0.9 * Math.sin(x / 19.0 + 2);
-            int at = y + (int) Math.round(fold);
-            for (int i = 0; i < LAYERS.length; i++) g.fill(x, at + i, x + 2, at + i + 1, LAYERS[i]);
-        }
     }
 
     /** What stands behind the widgets on the right, with the explanations under the sliders. */
@@ -416,7 +415,7 @@ public final class TellusSettingsScreen extends Screen {
         if (e != null) CompletableFuture.allOf(drawing == null ? CompletableFuture.completedFuture(null) : drawing).whenComplete((r, t) -> e.release());
     }
 
-    /** A flat button: lighter under the mouse, the main one of rust. */
+    /** A flat button: lighter under the mouse, the main one of the chosen colour. */
     private class Flat extends AbstractButton {
         private final Runnable action;
         private final boolean main;
@@ -435,7 +434,7 @@ public final class TellusSettingsScreen extends Screen {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             g.fill(getX(), getY(), getX() + width, getY() + height, isHoveredOrFocused() ? TEXT : LINE);
-            g.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, main ? RUST : isHoveredOrFocused() ? OVER : FIELD);
+            g.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, main ? Palette.accent() : isHoveredOrFocused() ? OVER : FIELD);
             g.drawCenteredString(font, getMessage(), getX() + width / 2, getY() + 6, TEXT);
         }
 
@@ -459,8 +458,28 @@ public final class TellusSettingsScreen extends Screen {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             if (open || isHoveredOrFocused()) g.fill(getX(), getY(), getX() + width, getY() + height, open ? OVER : FIELD);
-            g.fill(getX(), getY() + height - (open ? 2 : 1), getX() + width, getY() + height, open ? RUST : LINE);
+            g.fill(getX(), getY() + height - (open ? 2 : 1), getX() + width, getY() + height, open ? Palette.accent() : LINE);
             renderScrollingString(g, font, getMessage(), getX() + 2, getY(), getX() + width - 2, getY() + height - 1, open ? TEXT : FAINT);
+        }
+    }
+
+    /** A small square of one colour; a click makes it the colour of the screens. */
+    private final class Mineral extends Flat {
+        private final Palette.Accent mineral;
+
+        Mineral(int x, int y, Palette.Accent mineral) {
+            super(x, y, 11, Component.translatable("tellus_orogeny.settings.accent." + mineral.name().toLowerCase(java.util.Locale.ROOT)), false, () -> Palette.choose(mineral));
+            this.mineral = mineral;
+            height = 11;
+            setTooltip(Tooltip.create(getMessage()));
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            boolean mine = Palette.chosen() == mineral;
+            g.fill(getX(), getY(), getX() + width, getY() + height, mine || isHoveredOrFocused() ? TEXT : LINE);
+            int in = mine ? 2 : 1;
+            g.fill(getX() + in, getY() + in, getX() + width - in, getY() + height - in, mineral.colour);
         }
     }
 
@@ -483,7 +502,7 @@ public final class TellusSettingsScreen extends Screen {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             int x = getX(), y = getY(), low = y + height - 1;
-            g.fill(x, y, x + width, y + height, preset == index ? RUST : isHoveredOrFocused() ? TEXT : LINE);
+            g.fill(x, y, x + width, y + height, preset == index ? Palette.accent() : isHoveredOrFocused() ? TEXT : LINE);
             g.fill(x + 1, y + 1, x + width - 1, low, isHoveredOrFocused() ? OVER : FIELD);
             int[] p = PROFILE[index];
             double unit = (height - 14) / 27.0;
@@ -501,7 +520,7 @@ public final class TellusSettingsScreen extends Screen {
         }
     }
 
-    /** A flat slider: the part up to the handle is of rust. */
+    /** A flat slider: the part up to the handle has the chosen colour. */
     private abstract class Slider extends AbstractSliderButton {
         Slider(int x, int y, int w, double value) {
             super(x, y, w, 18, Component.empty(), value);
@@ -512,7 +531,7 @@ public final class TellusSettingsScreen extends Screen {
             int x = getX(), y = getY(), at = x + 1 + (int) Math.round(value * (width - 5));
             g.fill(x, y, x + width, y + height, isHoveredOrFocused() ? FAINT : LINE);
             g.fill(x + 1, y + 1, x + width - 1, y + height - 1, FIELD);
-            g.fill(x + 1, y + height - 4, at, y + height - 1, RUST);
+            g.fill(x + 1, y + height - 4, at, y + height - 1, Palette.accent());
             g.fill(at, y + height - 6, at + 3, y + height - 1, TEXT);
             g.drawString(font, getMessage(), x + 6, y + 3, TEXT);
         }

@@ -21,7 +21,7 @@ public final class Biomes {
             COLD_OCEAN = 42, DEEP_COLD_OCEAN = 43, FROZEN_OCEAN = 44, DEEP_FROZEN_OCEAN = 45, LUKEWARM_OCEAN = 46,
             DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48,
             JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53, CLEAR_RIVER = 54,
-            MEADOW_STEPPE = 55, FOOTHILL_RIVER = 56;
+            MEADOW_STEPPE = 55, FOOTHILL_RIVER = 56, WET_MEADOW = 57;
 
     private static final String[] NAMES = {
             "plains", "sunflower_plains", "forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
@@ -33,7 +33,7 @@ public final class Biomes {
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
             "deep_lukewarm_ocean", "warm_ocean", "tellus_orogeny:jungle_river", "tellus_orogeny:dark_river", "tellus_orogeny:mountain_river",
             "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river", "tellus_orogeny:clear_river",
-            "tellus_orogeny:meadow_steppe", "tellus_orogeny:foothill_river"};
+            "tellus_orogeny:meadow_steppe", "tellus_orogeny:foothill_river", "tellus_orogeny:wet_meadow"};
 
     public static int count() {
         return NAMES.length;
@@ -112,11 +112,16 @@ public final class Biomes {
         // The game knows one biome for four by four blocks and colours the water by it: the strip along a river with water of its own
         // belongs to the river, or its edges would be blue.
         // (And so does still water: an old bend beside the river it was cut from.)
-        if ((c.beside < 2.9 || !c.offshore && c.waterTop > Math.floor(c.height)) && !c.dryBed && !c.salt && land != SWAMP && land != MANGROVE && !snowy(land)) {
+        if ((c.beside < 2.9 || !c.offshore && c.waterTop > Math.floor(c.height)) && !c.dryBed && !(c.salt && salty(land)) && land != SWAMP && land != MANGROVE && !snowy(land)) {
             c.country = land;
             return water(c, t0, t);
         }
         return mingled(climate, c, x, z, t, y, land);
+    }
+
+    /** Where a lake without a way out leaves a crust of salt. */
+    static boolean salty(int b) {
+        return b == DESERT || b == BADLANDS || b == WOODED_BADLANDS;
     }
 
     /**
@@ -125,7 +130,7 @@ public final class Biomes {
      * kind mixes less, or there would be nothing left of it. (Snow has its own ragged edge: see {@link Climate#snow}.)
      */
     private static int mingled(Climate climate, TerrainEngine.Column c, double x, double z, double t, double y, int own) {
-        if (own == SWAMP || own == MANGROVE || c.volcano.hot()) return own;
+        if (own == SWAMP && c.flood || own == MANGROVE || c.volcano.hot()) return own;
         double steep = Math.max(MathUtil.smoothstep(0.15, 0.5, c.rugged), MathUtil.smoothstep(EngineSettings.SEA_LEVEL + 50, EngineSettings.SEA_LEVEL + 120, y));
         double reach = MathUtil.lerp(steep, 26, 34);
         double dx = aside(0x3A1L, x, z), dz = aside(0x3A5L, x, z), up = aside(0x3A9L, x, z) * MathUtil.lerp(steep, 0.5, 6);
@@ -134,7 +139,7 @@ public final class Biomes {
         double greenThere = c.green;
         // (Between grass and sand there is always semi-desert, in their patches too.)
         if (other == DESERT && own != DESERT && own != SEMI_DESERT && !red(own) || own == DESERT && other != DESERT && other != SEMI_DESERT && !red(other)) other = SEMI_DESERT;
-        if (other != own && snowy(other) == snowy(own) && other != SWAMP && other != MANGROVE) {
+        if (other != own && snowy(other) == snowy(own) && other != MANGROVE) {
             // How much of the country around is of the rarer kind?
             int mine = 0, its = 0;
             for (int q = 0; q < 8; q++) {
@@ -197,8 +202,13 @@ public final class Biomes {
         if (t > 16 && c.alone > 4 && h < 0.6) h -= 0.14 * MathUtil.smoothstep(4, 18, c.alone); // (bare rock holds no water)
         if (t < TREELINE) return cold(c, t0, t, h, y, variety);
         if (c.flood && t > 8) return t > 19 ? MANGROVE : SWAMP; // (land under water by a river: see Hydrology#boggy)
+        // (And the banks that a river in wet low country floods from time to time.)
+        if (t > 8 && h > 0.62 && c.roots > 0.3 && c.hillSize < 26 && y + 2.5 * wobble < sea + 9) return t > 19 ? MANGROVE : SWAMP;
+        int bog = bog(climate, c, x, z, wobble, t, y);
+        if (bog == 2) return t > 19 && y + 2 * wobble < sea + 6 ? MANGROVE : SWAMP;
+        if (bog == 1) return WET_MEADOW;
         // A border at one height alone is a contour line: straight and smooth on an even slope.
-        boolean lowland = y + 2.5 * wobble < sea + 9 && c.hillSize < 26, valley = y + 14 * wobble < sea + 120;
+        boolean valley = y + 14 * wobble < sea + 120;
         if (t < CONIFERS) {
             if (t0 > 8.5) {
                 // The conifer belt on mountains, opening up towards the treeline.
@@ -215,7 +225,6 @@ public final class Biomes {
             return TAIGA;
         }
         if (t < 15.5) {
-            if (lowland && h > 0.6 && t > 8) return SWAMP;
             // (On the cold side of a desert too the steppe never begins right at the sand.)
             if (t > 13 && h < 0.2) return h < 0.11 && t > 13.8 ? DESERT : SEMI_DESERT;
             // (The colour of the grass goes over from yellow to green by way of meadow steppe: between two kinds alone it was a line.)
@@ -237,7 +246,6 @@ public final class Biomes {
             return variety > 0.6 ? FLOWER_FOREST : variety < -0.42 ? BIRCH_FOREST : FOREST;
         }
         if (t < 21) {
-            if (lowland && h > 0.62) return t > 19 ? MANGROVE : SWAMP;
             if (h < 0.27) return t > 19.8 && orange(c, x, z, t, wobble, variety) ? BADLANDS : h < 0.18 ? DESERT : SEMI_DESERT;
             if (h < 0.4) return t < 17.2 - 2 * c.roots ? h < 0.305 ? STEPPE : h < 0.35 ? MEADOW_STEPPE : PLAINS : h < 0.385 ? SAVANNA : MEADOW_STEPPE;
             if (h < 0.425) return MEADOW_STEPPE;
@@ -246,7 +254,6 @@ public final class Biomes {
             if (h < 0.72) return variety < -0.6 && h < 0.65 ? PLAINS : FOREST;
             return t > 18 ? SPARSE_JUNGLE : valley ? DARK_FOREST : FOREST;
         }
-        if (lowland && h > 0.6 && y + 2 * wobble < sea + 6) return MANGROVE;
         if (h < 0.4) {
             // Deserts: sand on the low ground, bare layered rock on tables and in dry mountains.
             if (orange(c, x, z, t, wobble, variety)) return h > 0.2 && y > 190 ? WOODED_BADLANDS : BADLANDS;
@@ -255,6 +262,26 @@ public final class Biomes {
         if (h < 0.55) return c.plateau > 0.5 ? SAVANNA_PLATEAU : c.rugged > 0.45 ? WINDSWEPT_SAVANNA : SAVANNA;
         if (h < 0.7) return variety < -0.5 && h < 0.63 ? SAVANNA : SPARSE_JUNGLE;
         return variety > 0.5 ? BAMBOO : JUNGLE;
+    }
+
+    /**
+     * Bogs: 2 a swamp, 1 the wet meadow around it, 0 none. They come from the rain and lie where it cannot run off, on
+     * level ground at any height, not only by the sea: the more rain, the more of the country they take. (By the rain alone,
+     * without the moisture of the water nearby, or every swamp would lie at a shore.)
+     */
+    private static int bog(Climate climate, TerrainEngine.Column c, double x, double z, double wobble, double t, double y) {
+        double rain = c.rain + 0.02 * wobble;
+        if (rain < 0.5 || t < 8 || t > 25) return 0;
+        double level = (1 - MathUtil.smoothstep(12, 30, c.hillSize)) * (1 - MathUtil.smoothstep(0.08, 0.25, c.rugged)) * (1 - MathUtil.smoothstep(90, 140, y - EngineSettings.SEA_LEVEL));
+        double much = level * MathUtil.smoothstep(0.5, 0.78, rain) * MathUtil.smoothstep(8, 9.5, t) * (1 - MathUtil.smoothstep(23, 25, t));
+        if (much < 0.05) return 0;
+        double at = Surface.islands(0xB0661L, x, z, 260);
+        if (at < MathUtil.lerp(much, 0.86, 0.46) - 0.12) return 0;
+        // (Water runs off a slope.)
+        much *= 1 - MathUtil.smoothstep(4, 9, climate.unevenness(x, z));
+        if (much < 0.05) return 0;
+        double from = MathUtil.lerp(much, 0.86, 0.46);
+        return at > from ? 2 : at > from - 0.12 ? 1 : 0;
     }
 
     /**

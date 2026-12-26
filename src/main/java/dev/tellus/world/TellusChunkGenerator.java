@@ -135,7 +135,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private final Map<Long, TerrainEngine> engines = new ConcurrentHashMap<>();
     /** See {@link RiverCurrent}. */
     final RiverCurrent.Fields currents = new RiverCurrent.Fields();
-    private final ThreadLocal<TerrainEngine.Column> scratch = ThreadLocal.withInitial(TerrainEngine.Column::new);
+    /** (One for all generators: the game's threads live on after a world is closed, and each kept a piece of every world.) */
+    private static final ThreadLocal<TerrainEngine.Column> scratch = ThreadLocal.withInitial(TerrainEngine.Column::new);
+    /** The engine that was asked for last: this is asked for every plant. */
+    private volatile Bound bound;
+
+    private record Bound(RandomState random, TerrainEngine engine) {}
 
     public TellusChunkGenerator(BiomeSource biomeSource, EngineSettings settings, int algorithmVersion, int pregenRadius) {
         super(biomeSource, TellusChunkGenerator::features);
@@ -182,6 +187,11 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     }
 
     public TerrainEngine engine(RandomState random) {
+        Bound last = bound;
+        if (last != null && last.random == random) {
+            if (biomeSource instanceof TellusBiomeSource own) own.bind(last.engine);
+            return last.engine;
+        }
         // Every world seed gives a different RandomState; derive a stable engine seed from it.
         long seed = random.getOrCreateRandomFactory(ResourceLocation.parse(EngineSeed.NAME)).at(0, 0, 0).nextLong();
         TerrainEngine engine = engines.computeIfAbsent(seed, s -> {
@@ -189,6 +199,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             return new TerrainEngine(s, settings);
         });
         if (biomeSource instanceof TellusBiomeSource own) own.bind(engine);
+        bound = new Bound(random, engine);
         return engine;
     }
 
@@ -197,6 +208,11 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         for (TerrainEngine engine : engines.values()) {
             if (everything) engine.release();
             if (everything || engine.tidy(4)) currents.clear();
+        }
+        // (What is made from the biomes of a world points back at them, so it never went away by itself: every world opened in one game stayed in memory.)
+        if (everything) {
+            FEATURES.clear();
+            MADE.clear();
         }
     }
 
@@ -228,7 +244,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
      */
     private static BiomeGenerationSettings features(Holder<Biome> biome) {
         BiomeGenerationSettings own = biome.value().getGenerationSettings();
-        boolean ocean = biome.is(BiomeTags.IS_OCEAN), swamp = biome.is(net.minecraft.world.level.biome.Biomes.SWAMP) || biome.is(net.minecraft.world.level.biome.Biomes.MANGROVE_SWAMP);
+        boolean ocean = biome.is(BiomeTags.IS_OCEAN), swamp = biome.is(net.minecraft.world.level.biome.Biomes.SWAMP) || biome.is(ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, dev.tellus.Tellus.id("wet_meadow"))) || biome.is(net.minecraft.world.level.biome.Biomes.MANGROVE_SWAMP);
         return FEATURES.computeIfAbsent(own, all -> {
             BiomeGenerationSettings.PlainBuilder b = new BiomeGenerationSettings.PlainBuilder();
             for (GenerationStep.Carving step : all.getCarvingStages()) all.getCarvers(step).forEach(c -> b.addCarver(step, c));
@@ -237,7 +253,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     if (ocean || f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) {
                         b.addFeature(step, OreReach.isOre(f.value()) ? MADE.computeIfAbsent(f.value(), OreReach::on)
                                 : ShoreRoom.isCane(f) ? MADE.computeIfAbsent(f.value(), ShoreRoom::cane)
-                                : !swamp && ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), ShoreRoom::tree) : f);
+                                : ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), swamp ? ShoreRoom::swampTree : ShoreRoom::tree) : f);
                     }
                 }
             }

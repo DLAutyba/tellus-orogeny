@@ -127,7 +127,7 @@ class RiverLevelTest {
     void fallsStandInTheirRock() {
         TerrainEngine e = new TerrainEngine(SEEDS[2], EngineSettings.defaults());
         java.util.Set<Long> chunks = new java.util.HashSet<>();
-        e.hydrology().forEachRiver(-3500, -3500, 3500, 3500, p -> {
+        e.hydrology().forEachRiver(-4200, -4200, 4200, 4200, p -> {
             if (p.dry || p.stepAt == null && !p.falls()) return;
             for (int k = 0; k <= p.segs; k++) chunks.add((long) Math.floorDiv((int) p.x[k], 16) << 32 | Math.floorDiv((int) p.z[k], 16) & 0xffffffffL);
         });

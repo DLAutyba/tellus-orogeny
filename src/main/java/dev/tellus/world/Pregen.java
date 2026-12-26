@@ -45,6 +45,8 @@ public final class Pregen {
     }
 
     public static void onServerTick(ServerTickEvent.Post event) {
+        // (Left over from a world that crashed: not in the next one.)
+        if (task != null && task.level.getServer() != event.getServer()) task = null;
         if (task != null && task.tick(event.getServer())) task = null;
     }
 

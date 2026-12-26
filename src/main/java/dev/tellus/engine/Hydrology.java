@@ -138,6 +138,8 @@ final class Hydrology {
 
     private static final class Tile {
         final float[] h = new float[TILE * TILE];
+        /** For each 8 x 8 nodes whose climate nobody has asked for yet: see {@link #learn}. */
+        final AtomicReferenceArray<double[]> raw = new AtomicReferenceArray<>(16);
         /** Where the node lies, measured from its lattice point. */
         final float[] dx = new float[TILE * TILE], dz = new float[TILE * TILE];
         final float[] rain = new float[TILE * TILE];
@@ -408,43 +410,84 @@ final class Hydrology {
     /** Places 8 x 8 nodes of a new tile and looks at the land and the climate there. */
     private void survey(Tile t, int a0, int b0) {
         TerrainEngine.Column c = new TerrainEngine.Column();
+        double[] raw = new double[64 * RAW];
         for (int a = a0; a < a0 + 8; a++) {
             for (int b = b0; b < b0 + 8; b++) {
                 int i = t.ti * TILE + a, j = t.tj * TILE + b;
                 int k = a * TILE + b;
                 settle(t, k, i, j, c);
                 double x = i * (double) G + t.dx[k], z = j * (double) G + t.dz[k];
-                engine.sampleBase((int) Math.round(x), (int) Math.round(z), c);
+                engine.sampleNode((int) Math.round(x), (int) Math.round(z), c);
                 t.h[k] = (float) (c.height - c.detail);
+                double[] v = c.macro.v;
+                int m = RAW * ((a - a0) * 8 + b - b0);
+                raw[m] = c.rugged;
+                raw[m + 1] = c.plateau;
+                raw[m + 2] = v[Macro.ICE];
+                raw[m + 3] = v[Macro.HIGH];
+                raw[m + 4] = v[Macro.FORELAND];
+                raw[m + 5] = v[Macro.RIFT];
+                raw[m + 6] = v[Macro.UPLIFT];
+                raw[m + 7] = v[Macro.OLD];
+                double up = MathUtil.clamp(c.rugged, 0, 1);
+                // Valley wall steepness: gentle in lowlands, steep in mountains, canyons in plateaus.
+                t.steep[k] = (float) (0.22 + 0.95 * up + 1.6 * c.plateau);
+                t.plateau[k] = (float) MathUtil.clamp(c.plateau, 0, 1);
+            }
+        }
+        t.raw.set((a0 >> 3) * 4 + (b0 >> 3), raw);
+    }
+
+    /** What {@link #learn} needs of the land at a node: how rugged it is, how much of a plateau, and six of the big fields. */
+    private static final int RAW = 8;
+
+    /** The tile of a node, with the climate there. */
+    private Tile wise(long n) {
+        Tile t = tile(n);
+        int k = idx(n), q = (k / TILE >> 3) * 4 + (k % TILE >> 3);
+        double[] raw = t.raw.get(q);
+        if (raw != null) learn(t, q, raw);
+        return t;
+    }
+
+    /**
+     * Rain, warmth, ice and rock at 8 x 8 nodes of a tile, when somebody asks for them. (Looking for the way a basin runs out
+     * leads over a lot of land of which only the height matters, and the climate took almost half the time that a new country
+     * needs. Several threads may do the same here at once: each writes the same numbers.)
+     */
+    private void learn(Tile t, int q, double[] raw) {
+        TerrainEngine.Column c = new TerrainEngine.Column();
+        int a0 = (q >> 2) * 8, b0 = (q & 3) * 8;
+        for (int a = a0; a < a0 + 8; a++) {
+            for (int b = b0; b < b0 + 8; b++) {
+                int k = a * TILE + b, m = RAW * ((a - a0) * 8 + b - b0);
+                double x = (t.ti * TILE + a) * (double) G + t.dx[k], z = (t.tj * TILE + b) * (double) G + t.dz[k], up = MathUtil.clamp(raw[m], 0, 1);
                 // Rain: from the same humidity that decides the biomes, more on mountains.
                 engine.climate().sample(x, z, c);
                 double wet = c.humidity;
-                t.rain[k] = (float) MathUtil.clamp(0.12 + 1.25 * wet * wet + 0.5 * c.rugged, 0.08, 1.6);
+                t.rain[k] = (float) MathUtil.clamp(0.12 + 1.25 * wet * wet + 0.5 * raw[m], 0.08, 1.6);
                 // In cool country little of the rain dries up: brooks run there all year where in a hot
                 // land with as much rain only dry beds are left. (In a cool steppe here and there one.)
                 double heat = Climate.at(c.temperature, t.h[k]);
                 double gully = MathUtil.smoothstep(0.24, 0.42, courseNoise.sample(x / 1100 + 19.7, z / 1100 - 63.1)) * MathUtil.smoothstep(3, 6, heat);
                 t.heat[k] = (float) heat;
                 t.moist[k] = (float) (t.rain[k] + 0.45 * (1 - MathUtil.smoothstep(9, 17, heat)) * (1 - 0.8 * gully));
-                double up = MathUtil.clamp(c.rugged, 0, 1);
-                // Valley wall steepness: gentle in lowlands, steep in mountains, canyons in plateaus.
-                t.steep[k] = (float) (0.22 + 0.95 * up + 1.6 * c.plateau);
-                t.plateau[k] = (float) MathUtil.clamp(c.plateau, 0, 1);
                 // Rivers may cut a little deeper in mountains and much deeper through plateaus
                 // (rare canyons); elsewhere a deeper obstacle makes a lake.
                 // (Not where ice lay: it left hollows and bars that no river had the time to cut
                 // through. Most lakes of the Earth are such.)
-                double ice = Math.max(c.macro.v[Macro.ICE], 0.8 * MathUtil.smoothstep(7, -1, heat));
+                double ice = Math.max(raw[m + 2], 0.8 * MathUtil.smoothstep(7, -1, heat));
                 t.ice[k] = (float) ice;
-                t.maxCut[k] = (float) ((12 + 6 * up + 22 * c.plateau) * (1 - 0.55 * ice));
+                t.maxCut[k] = (float) ((12 + 6 * up + 22 * raw[m + 1]) * (1 - 0.55 * ice));
                 if (t.h[k] < EngineSettings.SEA_LEVEL - 4) continue;
                 // (Where ice lay the rivers are young. In dry country few plants hold back the cutting.)
-                t.lift[k] = (float) (0.2 * c.macro.v[Macro.HIGH] - 0.35 * c.macro.v[Macro.FORELAND] - 0.25 * MathUtil.clamp(c.macro.v[Macro.RIFT], 0, 1)
+                t.lift[k] = (float) (0.2 * raw[m + 3] - 0.35 * raw[m + 4] - 0.25 * MathUtil.clamp(raw[m + 5], 0, 1)
                         - 0.22 * ice + 0.12 * (1 - MathUtil.smoothstep(0.2, 0.9, t.rain[k])));
-                t.hard[k] = (float) MathUtil.clamp(Strata.hard(t.h[k] - 4 + Strata.fold(x, z)) + 0.35 * ice + 0.4 * MathUtil.clamp(c.macro.v[Macro.UPLIFT], 0, 1)
-                        - 0.35 * c.macro.v[Macro.OLD], 0, 1);
+                t.hard[k] = (float) MathUtil.clamp(Strata.hard(t.h[k] - 4 + Strata.fold(x, z)) + 0.35 * ice + 0.4 * MathUtil.clamp(raw[m + 6], 0, 1)
+                        - 0.35 * raw[m + 7], 0, 1);
             }
         }
+        t.raw.set(q, null);
     }
 
     private static int idx(long n) {
@@ -456,12 +499,12 @@ final class Hydrology {
     }
 
     double rain(long n) {
-        return tile(n).rain[idx(n)];
+        return wise(n).rain[idx(n)];
     }
 
     /** What of the rain at a node runs off over the land: hard rock and young ground shed it, soft and old soil lets it seep away. */
     private double runoff(long n) {
-        Tile t = tile(n);
+        Tile t = wise(n);
         int k = idx(n);
         return t.rain[k] * (0.78 + 0.4 * t.hard[k]) * (1 + melt(t.heat[k], t.steep[k]));
     }
@@ -476,12 +519,12 @@ final class Hydrology {
 
     /** Rain that counts for how long water lasts: more in cool country, see {@link Tile#moist}. */
     double moist(long n) {
-        return tile(n).moist[idx(n)];
+        return wise(n).moist[idx(n)];
     }
 
     /** Hot country so dry that no lake lasts there (about where the desert biomes are). */
     private boolean desert(long n) {
-        Tile t = tile(n);
+        Tile t = wise(n);
         int k = idx(n);
         return t.heat[k] > 14 && t.rain[k] < MathUtil.lerp(MathUtil.smoothstep(18, 22, t.heat[k]), 0.17, 0.26);
     }
@@ -677,7 +720,7 @@ final class Hydrology {
      * Only in warm dry grassland; in a real desert the lake is gone for good (see {@link #pan}).
      */
     private Basin closed(long pit, double rim, List<Long> inside) {
-        double bottom = h(pit), arid = (1 - MathUtil.smoothstep(0.26, 0.42, rain(pit))) * MathUtil.smoothstep(11, 15, tile(pit).heat[idx(pit)]);
+        double bottom = h(pit), arid = (1 - MathUtil.smoothstep(0.26, 0.42, rain(pit))) * MathUtil.smoothstep(11, 15, wise(pit).heat[idx(pit)]);
         // Only wide basins gather enough water to have a lake at all.
         if (arid <= 0 || inside.size() < 30 || rim - bottom < 8 || desert(pit)) return null;
         long hash = Hash.mix(pit ^ seed ^ 0xD5EAL);
@@ -712,7 +755,7 @@ final class Hydrology {
         // Shallow basins are breached. Deeper ones become a lake or fill with sediment into a
         // flat valley floor. Now and then a wide shallow basin on the plains keeps a lake too.
         double depth = b.level - h(pit), maxCut = maxCut(pit);
-        double roll = Hash.unit(Hash.mix(pit ^ seed)), ice = tile(pit).ice[idx(pit)];
+        double roll = Hash.unit(Hash.mix(pit ^ seed)), ice = wise(pit).ice[idx(pit)];
         boolean wet;
         if (b.outlet == NONE) {
             wet = depth >= 2;
@@ -775,7 +818,7 @@ final class Hydrology {
     }
 
     private double maxCut(long n) {
-        return tile(n).maxCut[idx(n)];
+        return wise(n).maxCut[idx(n)];
     }
 
     /** What stands in a pit's basin: water, sediment, or a river that cuts through its rim. */
@@ -1168,7 +1211,7 @@ final class Hydrology {
         }
         double fall = land - (ocean(at) ? EngineSettings.SEA_LEVEL - 1 : ground(at));
         // (High level country is cut deep as well, not only slopes; low plains by the sea never.)
-        return 0.5 * MathUtil.smoothstep(2, 14, high) + 0.35 * MathUtil.smoothstep(14, 30, high) + 0.6 * MathUtil.smoothstep(1, 12, fall) + tile(n).lift[idx(n)];
+        return 0.5 * MathUtil.smoothstep(2, 14, high) + 0.35 * MathUtil.smoothstep(14, 30, high) + 0.6 * MathUtil.smoothstep(1, 12, fall) + wise(n).lift[idx(n)];
     }
 
     /**
@@ -1209,7 +1252,7 @@ final class Hydrology {
      * young land, and seldom alike on both sides. Another river of about the same size keeps its own land. Cached.
      */
     private double floor(long n, boolean left) {
-        Tile t = tile(n);
+        Tile t = wise(n);
         int k = idx(n);
         float v = left ? t.floorL[k] : t.floorR[k];
         if (!Float.isNaN(v)) return v;
@@ -1258,7 +1301,7 @@ final class Hydrology {
 
     /** From 0 in a desert to 1 in meadows and forests: how well the banks here are held by grass. Up to 2 where the country is a swamp (see {@link #boggy}). */
     private double green(long n) {
-        Tile t = tile(n);
+        Tile t = wise(n);
         int k = idx(n);
         // (As the swamps of {@link Biomes}: warm, hardly above the sea, and wet, also by what the river itself gives: see {@link #moisten}.)
         double bog = MathUtil.smoothstep(7.5, 8.3, t.heat[k]) * MathUtil.smoothstep(0.6, 0.45, t.steep[k]);
@@ -2446,7 +2489,7 @@ final class Hydrology {
         // Where ice lay the side valleys hang above the main one.
         boolean trib = !isMainUpstream(n, down, a);
         double chance = 0.14 + 0.6 * MathUtil.clamp((drop - 6) / 40, 0, 1) + 0.3 * plat + 0.1 * MathUtil.clamp((w - 8) / 40, 0, 1)
-                + (trib ? 0.3 : 0.12) * tile(n).ice[idx(n)];
+                + (trib ? 0.3 : 0.12) * wise(n).ice[idx(n)];
         if (w < 3) chance *= 0.6; // brooks mostly tumble down over stones
         if (r1 >= 1.5 * chance || Boolean.getBoolean("tellus.noFalls")) return NO_FALL;
 
@@ -2833,9 +2876,9 @@ final class Hydrology {
         // Where the river has room for its long bends, small loops on top of them are flatter.
         double free = 1 - 0.35 * MathUtil.smoothstep(4, 8, wN) * (room(n, true) + room(n, false));
         // (And no two reaches wind alike.)
-        double least = MathUtil.lerp(MathUtil.smoothstep(4, 6, wN), 0.55, 0.1);
-        omegaA *= free * MathUtil.lerp(mood((ax + cx) * 0.5, (az + cz) * 0.5), least, 1.3) * (0.7 + 0.5 * Hash.unit(Hash.mix(hash + 31)));
-        omegaB *= free * MathUtil.lerp(mood((cx + bx) * 0.5, (cz + bz) * 0.5), least, 1.3) * (0.7 + 0.5 * Hash.unit(Hash.mix(hash + 32)));
+        double least = MathUtil.lerp(MathUtil.smoothstep(4, 6, wN), 0.75, 0.5);
+        omegaA *= free * MathUtil.lerp(mood((ax + cx) * 0.5, (az + cz) * 0.5), least, 1.4) * (0.85 + 0.4 * Hash.unit(Hash.mix(hash + 31)));
+        omegaB *= free * MathUtil.lerp(mood((cx + bx) * 0.5, (cz + bz) * 0.5), least, 1.4) * (0.85 + 0.4 * Hash.unit(Hash.mix(hash + 32)));
         if (omegaA < 0.15) omegaA = 0;
         if (omegaB < 0.15) omegaB = 0;
         int mA = waves(omegaA, (wA + wN) * 0.5, lenA, Hash.mix(hash + 1));
@@ -3111,7 +3154,7 @@ final class Hydrology {
 
     /** How steep the sides of valleys are around node n, 0..1: hard rock, young land and dry country keep them so. */
     private double sides(long n) {
-        return 0.42 + 0.5 * (tile(n).hard[idx(n)] - 0.5) + 0.25 * (0.5 - wetness(n));
+        return 0.42 + 0.5 * (wise(n).hard[idx(n)] - 0.5) + 0.25 * (0.5 - wetness(n));
     }
 
     /**
@@ -3267,7 +3310,7 @@ final class Hydrology {
         double pond;
         boolean tarn = false;
         // Most brooks just seep out of the ground; only some have a pool.
-        double few = MathUtil.lerp(MathUtil.smoothstep(6, RIVER_MIN_ACC, a), 0.4, 1), ice = tile(n).ice[idx(n)];
+        double few = MathUtil.lerp(MathUtil.smoothstep(6, RIVER_MIN_ACC, a), 0.4, 1), ice = wise(n).ice[idx(n)];
         if (p.dry) pond = 0;
         else if (ice > 0.3 && steep(n) < 0.7 && r < (0.35 + 0.3 * ice) * few) {
             tarn = true;
@@ -3622,7 +3665,7 @@ final class Hydrology {
         double slope = link.drop / Math.max(1, link.len);
         // (Between mountains too a river bends on the floor of its valley, only less: a level reach
         // is never a straight canal.)
-        double calm = MathUtil.lerp(MathUtil.smoothstep(0.26, 0.55, steep), 1, 0.5) * (1 - MathUtil.smoothstep(0.025, 0.07, slope));
+        double calm = MathUtil.lerp(MathUtil.smoothstep(0.26, 0.55, steep), 1, 0.7) * (1 - MathUtil.smoothstep(0.035, 0.085, slope));
         if (calm <= 0) return 0;
         int m = waves(1, w, len, hash);
         double wave = len / m, river = MathUtil.smoothstep(4, 6, w), tightest = MathUtil.lerp(river, 1.2, 2.6) * w + 2;
@@ -3631,7 +3674,7 @@ final class Hydrology {
         if (wave < MathUtil.lerp(river, 9, 13) * w) return 0; // (longer ones: see sway)
         double omega = Math.min(1.9, wave / (2 * Math.PI * tightest)) * calm * (0.8 + 0.2 * Hash.unit(hash));
         // Brooks: some wind through their meadow in tight loops, others hardly bend.
-        if (w < 4.3) omega = Math.min(1.3, omega) * (0.55 + 0.45 * Hash.unit(Hash.mix(hash + 16)));
+        if (w < 4.3) omega = Math.min(1.3, omega) * (0.75 + 0.35 * Hash.unit(Hash.mix(hash + 16)));
         return omega < 0.15 ? 0 : omega;
     }
 
@@ -4006,7 +4049,7 @@ final class Hydrology {
             double side = bendAt(x, z, w), length = bendLength(w), e = length / 40;
             double room = side > 0 ? s < 0.5 ? MathUtil.lerp(f, lA, lN) : MathUtil.lerp(f, lN, lB) : s < 0.5 ? MathUtil.lerp(f, rA, rN) : MathUtil.lerp(f, rN, rB);
             // (Long easy reaches in one part of the country, wide loops in another.)
-            double off = room * side * bendSize(length, w) * MathUtil.lerp(mood(x, z), 0.85, 1);
+            double off = room * side * bendSize(length, w) * MathUtil.lerp(mood(x, z), 0.95, 1);
             if (k == 0 && main != NONE) p.bendA = -off * MathUtil.sq(2 * Math.PI / length);
             if (k == p.segs && down != NONE) p.bendB = -off * MathUtil.sq(2 * Math.PI / length);
             if (p.bar != null) p.bar[k] = -Math.signum(side) * MathUtil.smoothstep(0.35, 0.8, room * Math.abs(side));
@@ -4014,6 +4057,11 @@ final class Hydrology {
             double back = 0.4 * room * room * side * rise * length / (2 * Math.PI);
             p.x[k] += -vz * off - vx * back;
             p.z[k] += vx * off - vz * back;
+        }
+        // (Where there was no room for its long bends a wide river still ran as if along a ruler.)
+        if (!p.dry && !p.coastal) {
+            if (main != NONE) bow(p, p.pa, true, wN, Hash.mix(n ^ seed ^ 0x51BE77L));
+            bow(p, p.pb, false, wN, Hash.mix(n ^ seed ^ 0x51BE78L));
         }
         loosen(p, t, wA, wN, wB);
     }
@@ -4026,16 +4074,18 @@ final class Hydrology {
     private void bow(Piece p, Profile q, boolean above, double w, long hash) {
         int from = above ? 0 : p.segs / 2, to = from + p.segs / 2;
         double x = p.x[from], z = p.z[from], vx = p.x[to] - x, vz = p.z[to] - z, len = Math.hypot(vx, vz);
-        if (len < 40) return;
+        if (len < 32) return;
         vx /= len;
         vz /= len;
         for (int k = from + 1; k < to; k++) if (Math.abs((p.x[k] - x) * vz - (p.z[k] - z) * vx) > 3) return;
         for (int i = 0; i < q.at.length; i++) if (above ? q.at[i] + (q.poolLen[i] + 6) / q.len > 0.5 : p.trib || q.at[i] < 0.5) return;
         TerrainEngine.Column c = new TerrainEngine.Column();
         double mx = p.x[(from + to) / 2], mz = p.z[(from + to) / 2], land = groundAt(mx, mz, c);
-        double out = (Hash.unit(hash) < 0.5 ? -1 : 1) * Math.min(0.1 * len, 3 + 0.4 * w) * (0.6 + 0.4 * Hash.unit(Hash.mix(hash + 1)));
-        for (int tries = 0; tries < 2; tries++, out = -out) {
-            if (Math.abs(groundAt(mx - vz * out, mz + vx * out, c) - land) > 1.8) continue;
+        double out = (Hash.unit(hash) < 0.5 ? -1 : 1) * Math.min(0.13 * len, 4.5 + 0.55 * w) * (0.65 + 0.4 * Hash.unit(Hash.mix(hash + 1)));
+        // (It may cut into land a little higher, but never runs above lower land.)
+        for (int tries = 0; tries < 4; tries++, out = tries == 2 ? -0.6 * out : -out) {
+            double there = groundAt(mx - vz * out, mz + vx * out, c) - land;
+            if (there > 5 || there < -2.2) continue;
             for (int k = from + 1; k < to; k++) {
                 double off = out * MathUtil.sq(StrictMath.sin(Math.PI * (k - from) / (to - from)));
                 p.x[k] -= vz * off;
@@ -4817,7 +4867,7 @@ final class Hydrology {
 
     /** Some lakes in cool country are meltwater that drowned a land of low hills: islands, creeks and ponds. */
     private boolean drowned(Lake l) {
-        return tile(l.pit).heat[idx(l.pit)] < 9 && Hash.unit(Hash.mix(l.pit ^ seed ^ 0xD40B1L)) < 0.4;
+        return wise(l.pit).heat[idx(l.pit)] < 9 && Hash.unit(Hash.mix(l.pit ^ seed ^ 0xD40B1L)) < 0.4;
     }
 
     /**
@@ -4846,7 +4896,8 @@ final class Hydrology {
             }
             double half = near[i * 3 + 2], gap = near[i * 3] - half;
             if (gap > 8 || half < 0.72 || pieces.get(i).dry || ground >= Math.floor(near[i * 3 + 1] + 1e-4) + 2) continue;
-            if (gap < 1.6 + Math.min(3, 0.2 * half) + 2.6 * bedNoise.sample(x / 13 + 51.1, z / 13 - 20.4)) return true;
+            // (Widest where the brook begins: it comes out of wet ground, not out of a slot in dry sand.)
+            if (gap < 1.6 + Math.min(3, 0.2 * half) + 3.4 * (1 - MathUtil.smoothstep(1.3, 2.1, half)) + 2.6 * bedNoise.sample(x / 13 + 51.1, z / 13 - 20.4)) return true;
         }
         return false;
     }
@@ -5031,7 +5082,7 @@ final class Hydrology {
         out.offshore = !lake && !Double.isNaN(channel) && channel < EngineSettings.SEA_LEVEL && (preRiver < EngineSettings.SEA_LEVEL - 7
                 || out.seaward > -60 && out.seaward > -26 + 46 * (1 - out.across * out.across) + 20 * grains(x, z, 26));
         out.damp = !lake && Double.isNaN(surface) && !dryBed && !out.shore && !out.salt && (out.soaked || soaked(x, z, ground, pieces, near, count));
-        out.bank = lake || !Double.isNaN(surface) || delta ? 0 : bankOf(x, z, ground, dryBed, pieces, near, nearK, count);
+        out.bank = lake || !Double.isNaN(surface) || delta ? 0 : bankOf(x, z, ground, dryBed, out.damp, pieces, near, nearK, count);
         if (out.bank == 0 && !lake && !delta && !dryBed && Double.isNaN(surface) && inValley(ground, out)) out.bank = Surface.EARTH;
         out.rush = !lake && !delta && byFall(x, z, h, pieces, near, nearK, count, out);
     }
@@ -5837,13 +5888,13 @@ final class Hydrology {
      * What the ground by a river is made of, as a kind of {@link Surface}: the bar on the inside of
      * a bend, or the edge of the water. In a dry bed: its side, or the middle of a wide one.
      */
-    private byte bankOf(double x, double z, double ground, boolean dryBed, List<Piece> pieces, double[] near, int[] nearK, int count) {
+    private byte bankOf(double x, double z, double ground, boolean dryBed, boolean damp, List<Piece> pieces, double[] near, int[] nearK, int count) {
         boolean soil = false;
         for (int i = 0; i < count; i++) {
             Piece p = pieces.get(i);
             double d = near[i * 3], half = near[i * 3 + 2], gap = d - half;
             // The hollow above a spring is soil and grass, not strips of rock.
-            if (!dryBed && gap < 40 && p.seep != null && p.seep[nearK[i]] > 0.05) return Surface.SOFT;
+            if (!dryBed && gap < 40 && p.seep != null && p.seep[nearK[i]] > 0.05) return damp ? 0 : Surface.SOFT;
             if (p.dry != dryBed || gap > 14 || half < 0.72) continue;
             double rough = bedNoise.sample(x / 11 + 27.4, z / 11 - 61.9);
             if (dryBed) {
@@ -6539,6 +6590,27 @@ final class Hydrology {
         double edgeMin = Math.max(0, dm - (p.reach - p.rim));
         double foot = Math.max(0, dm - half - floodMax + (p.seep == null ? spur * p.spurs + fray : Math.min(0, spur) * p.spurs + Math.min(0, fray)));
         return p.bBank[b] + p.bRise[b] + upFrom(foot) * climbMin + 0.03 * edgeMin * edgeMin;
+    }
+
+    /**
+     * What a river is known by: its last node before it joins a greater one or ends. The same all along it. Followed
+     * down for at most so many nodes.
+     */
+    long riverOf(long n, int most) {
+        long m;
+        for (int k = 0; k < most && (m = next(n)) != NONE && (!runs(n) || mainUpstream(m) == n || mainUpstream(m) == NONE); k++) n = m;
+        return n;
+    }
+
+    /** What a lake is known by: the deepest place of its hollow. */
+    long lakeAt(double x, double z) {
+        return sinkOf(nearestNode(x, z));
+    }
+
+    /** Whether the lake at a place has no way out. */
+    boolean lakeEnds(double x, double z) {
+        long pit = lakeAt(x, z);
+        return pit != NONE && pit != SINK_OCEAN && lake(pit).outlet == NONE;
     }
 
     /** Nearest lattice node to a block position. */

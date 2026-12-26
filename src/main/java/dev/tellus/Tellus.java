@@ -4,9 +4,11 @@ import com.mojang.logging.LogUtils;
 import com.mojang.serialization.MapCodec;
 import dev.tellus.feature.CliffVinesFeature;
 import dev.tellus.feature.DryShrubsFeature;
+import dev.tellus.feature.AgedTreeFeature;
 import dev.tellus.feature.EdgeTreesFeature;
 import dev.tellus.feature.OwnTreesFeature;
 import dev.tellus.feature.RiversideFeature;
+import dev.tellus.world.PlacePage;
 import dev.tellus.world.Pregen;
 import dev.tellus.world.RiverCurrent;
 import dev.tellus.world.SpawnFinder;
@@ -41,6 +43,10 @@ public final class Tellus {
             FEATURES.register("riverside", RiversideFeature::new);
     public static final DeferredHolder<Feature<?>, EdgeTreesFeature> EDGE_TREES =
             FEATURES.register("edge_trees", EdgeTreesFeature::new);
+    public static final DeferredHolder<Feature<?>, AgedTreeFeature> AGED_TREE =
+            FEATURES.register("aged_tree", AgedTreeFeature::new);
+    public static final DeferredHolder<Feature<?>, dev.tellus.feature.BogPoolsFeature> BOG_POOLS =
+            FEATURES.register("bog_pools", dev.tellus.feature.BogPoolsFeature::new);
     public static final DeferredHolder<Feature<?>, OwnTreesFeature> OWN_TREES =
             FEATURES.register("own_trees", OwnTreesFeature::new);
     public static final DeferredHolder<Feature<?>, DryShrubsFeature> DRY_SHRUBS =
@@ -56,17 +62,27 @@ public final class Tellus {
     public static final DeferredHolder<MapCodec<? extends BiomeSource>, MapCodec<TellusBiomeSource>> ENGINE_BIOMES =
             BIOME_SOURCES.register("engine", () -> TellusBiomeSource.CODEC);
 
-    public Tellus(IEventBus modBus) {
+    public Tellus(IEventBus modBus, net.neoforged.fml.ModContainer mod) {
         FEATURES.register(modBus);
         CHUNK_GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);
-        modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(RiverCurrent::addRule));
+        modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(() -> {
+            RiverCurrent.addRule();
+            PlacePage.addRule();
+        }));
+        if (FMLEnvironment.dist.isClient()) mod.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, dev.tellus.client.Palette.SPEC);
         // (Optional: a player without the mod can join, and the other way round.)
-        modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1").optional().playToClient(RiverCurrent.Push.TYPE, RiverCurrent.Push.CODEC,
+        modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1").optional().playToClient(PlacePage.Page.TYPE, PlacePage.Page.CODEC, (page, context) -> {
+                    if (FMLEnvironment.dist.isClient()) dev.tellus.client.PageScreen.open(page);
+                }).playToClient(RiverCurrent.Push.TYPE, RiverCurrent.Push.CODEC,
                 (push, context) -> {
                     if (FMLEnvironment.dist.isClient()) dev.tellus.client.ClientCurrent.told(push);
                 }));
         NeoForge.EVENT_BUS.addListener(RiverCurrent::onEntityTick);
+        NeoForge.EVENT_BUS.addListener(PlacePage::onCommands);
+        NeoForge.EVENT_BUS.addListener(PlacePage::onPlayerTick);
+        NeoForge.EVENT_BUS.addListener(PlacePage::onLeave);
+        NeoForge.EVENT_BUS.addListener(PlacePage::onStopped);
         NeoForge.EVENT_BUS.addListener(SpawnFinder::onCreateSpawn);
         NeoForge.EVENT_BUS.addListener(Pregen::onServerStarted);
         NeoForge.EVENT_BUS.addListener(Pregen::onServerTick);

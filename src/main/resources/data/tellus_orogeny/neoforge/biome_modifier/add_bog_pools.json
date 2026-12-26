@@ -1,0 +1,11 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": [
+    "minecraft:swamp",
+    "tellus_orogeny:wet_meadow"
+  ],
+  "features": [
+    "tellus_orogeny:bog_pools"
+  ],
+  "step": "lakes"
+}
