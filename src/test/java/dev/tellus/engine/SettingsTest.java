@@ -51,6 +51,17 @@ class SettingsTest {
         }
     }
 
+    /** (A biome without one threw the game out of the settings screen: wet meadows, 0.8.8.1 to 0.8.8.3.) */
+    @Test
+    void everyBiomeHasAColourOnTheMap() {
+        for (int b = 0; b < Biomes.count(); b++) {
+            dev.tellus.engine.tools.MapColors.biome(b);
+            dev.tellus.engine.tools.MapColors.ground(b);
+            dev.tellus.engine.tools.MapColors.leaves(b);
+            dev.tellus.engine.tools.MapColors.trees(b);
+        }
+    }
+
     @Test
     void pregenerationCoversItsSquareOnceNearestFirst() {
         int r = 40;

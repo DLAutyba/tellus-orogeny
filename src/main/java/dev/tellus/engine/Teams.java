@@ -21,8 +21,9 @@ import java.util.function.Supplier;
  * for. Rivers ask the climate and the big shapes, erosion the big shapes, and those ask nobody.
  */
 final class Teams<T> {
-    /** Threads that help besides those that need the tile. */
-    private static final int HELPERS = Math.min(3, Runtime.getRuntime().availableProcessors() - 1);
+    private static final int CORES = Runtime.getRuntime().availableProcessors();
+    /** Threads that help besides those that need the tile: three on four cores, five from eight on. */
+    private static final int HELPERS = Math.min(5, Math.min(CORES - 1, CORES / 2 + 1));
     private static final ThreadPoolExecutor POOL = pool();
 
     /** Makes a tile and puts it where the finished ones are kept. */

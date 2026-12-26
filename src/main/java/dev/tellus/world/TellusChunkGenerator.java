@@ -142,6 +142,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
 
     private record Bound(RandomState random, TerrainEngine engine) {}
 
+    private final ChunkEdges edges = new ChunkEdges();
+
     public TellusChunkGenerator(BiomeSource biomeSource, EngineSettings settings, int algorithmVersion, int pregenRadius) {
         super(biomeSource, TellusChunkGenerator::features);
         this.settings = settings;
@@ -207,7 +209,10 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     void tidy(boolean everything) {
         for (TerrainEngine engine : engines.values()) {
             if (everything) engine.release();
-            if (everything || engine.tidy(4)) currents.clear();
+            if (everything || engine.tidy(4)) {
+                currents.clear();
+                edges.clear();
+            }
         }
         // (What is made from the biomes of a world points back at them, so it never went away by itself: every world opened in one game stayed in memory.)
         if (everything) {
@@ -314,8 +319,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         List<int[]> spouts = null; // springs: column and y, see TerrainEngine.Column#spout
         for (int dz = -1; dz <= 16; dz++) {
             for (int dx = -1; dx <= 16; dx++) {
-                engine.sample(bx + dx, bz + dz, col);
                 int k = (dz + 1) * 18 + dx + 1;
+                if ((dx < 0 || dz < 0 || dx > 15 || dz > 15) && edges.take(engine, bx + dx, bz + dz, k, h, water, slide, kind, beach)) continue;
+                engine.sample(bx + dx, bz + dz, col);
                 h[k] = col.height;
                 water[k] = col.caveTop != 0 && col.caveWater > col.caveFloor ? col.caveWater : col.waterTop;
                 slide[k] = Surface.running(col);
@@ -334,6 +340,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 }
             }
         }
+        edges.keep(engine, pos.x, pos.z, h, water, slide, kind, beach);
         dropLoose(h, wall);
         Crumbs.clear(h, water, kind, 19, 18);
         engine.sample(bx + 8, bz + 8, col);

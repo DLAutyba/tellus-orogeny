@@ -57,9 +57,12 @@ public final class Palette {
 
     /** A strip of rock layers across the screen, a little folded. */
     static void layers(net.minecraft.client.gui.GuiGraphics g, int from, int to, int y) {
-        for (int x = from; x < to; x += 2) {
-            int at = y + (int) Math.round(1.4 * Math.sin(x / 47.0) + 0.9 * Math.sin(x / 19.0 + 2));
-            for (int i = 0; i < 6; i++) g.fill(x, at + i, Math.min(to, x + 2), at + i + 1, layer(i));
-        }
+        // (Drawn at once, see PageScreen.)
+        g.drawManaged(() -> {
+            for (int x = from; x < to; x += 2) {
+                int at = y + (int) Math.round(1.4 * Math.sin(x / 47.0) + 0.9 * Math.sin(x / 19.0 + 2));
+                for (int i = 0; i < 6; i++) g.fill(x, at + i, Math.min(to, x + 2), at + i + 1, layer(i));
+            }
+        });
     }
 }

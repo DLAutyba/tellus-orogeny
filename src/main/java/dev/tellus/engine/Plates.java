@@ -67,6 +67,10 @@ final class Plates {
         final double[] cz = new double[N];
         final double[] dist = new double[N];
         final long[] hash = new long[N];
+        /** Of the same plates: which way they drift, and land or sea. (Each plate has several neighbours.) */
+        final double[] vx = new double[N];
+        final double[] vz = new double[N];
+        final double[] type = new double[N];
     }
 
     /** How many nearest plates take part in the blend. */
@@ -134,10 +138,13 @@ final class Plates {
         double wSum = 0, cSum = 0;
         for (int i = 0; i < count; i++) {
             double excess = out.dist[i] - d1;
+            double type = out.type[i] = type(out.hash[i]);
+            out.vx[i] = Double.NaN;
             // Exactly zero well before a plate can drop out of the nearest-N list.
+            if (excess >= 0.35) continue;
             double w = StrictMath.exp(-excess / CONT_BLEND) * (1 - MathUtil.smoothstep(0.2, 0.35, excess));
             wSum += w;
-            cSum += w * type(out.hash[i]);
+            cSum += w * type;
         }
         out.continent = cSum / wSum;
 
@@ -170,8 +177,10 @@ final class Plates {
                 double d0 = Math.abs(sgn);
 
                 long hi = out.hash[i], hj = out.hash[j];
-                double conv = ((velX(hi) - velX(hj)) * nx + (velZ(hi) - velZ(hj)) * nz) * 0.5;
-                double ti = type(hi), tj = type(hj);
+                drift(out, i);
+                drift(out, j);
+                double conv = ((out.vx[i] - out.vx[j]) * nx + (out.vz[i] - out.vz[j]) * nz) * 0.5;
+                double ti = out.type[i], tj = out.type[j];
 
                 if (i == 0 && d0 < edge) {
                     edge = d0;
@@ -278,12 +287,13 @@ final class Plates {
         return Hash.unit(Hash.mix(h + 2)) < s.landFraction() ? 1.0 : -1.0;
     }
 
-    private static double velX(long h) {
-        return StrictMath.cos(angle(h)) * speed(h);
-    }
-
-    private static double velZ(long h) {
-        return StrictMath.sin(angle(h)) * speed(h);
+    /** Which way plate i of the sample drifts, unless that is known already. */
+    private static void drift(Sample out, int i) {
+        if (!Double.isNaN(out.vx[i])) return;
+        long h = out.hash[i];
+        double angle = angle(h), speed = speed(h);
+        out.vx[i] = StrictMath.cos(angle) * speed;
+        out.vz[i] = StrictMath.sin(angle) * speed;
     }
 
     private static double angle(long h) {

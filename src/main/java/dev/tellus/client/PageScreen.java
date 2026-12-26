@@ -53,7 +53,8 @@ public final class PageScreen extends Screen {
         g.fill(x, y, x + w, y + h, 0xE8141619);
         g.drawCenteredString(font, title, width / 2, y + 7, Palette.TEXT);
         Palette.layers(g, x, x + w, y + 20);
-        cut(g, x + 10, y + 32, inner, cut);
+        // (Hundreds of narrow strips: all at once, or each of them is a journey to the graphics card.)
+        g.drawManaged(() -> cut(g, x + 10, y + 32, inner, cut));
         int at = y + 32 + cut + 4;
         g.drawString(font, Component.translatable("tellus_orogeny.page.west"), x + 10, at, Palette.FAINT, false);
         Component far = Component.translatable("tellus_orogeny.page.wide", ground.length * page.step());

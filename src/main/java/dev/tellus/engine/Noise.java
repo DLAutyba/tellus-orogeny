@@ -7,11 +7,12 @@ package dev.tellus.engine;
 public final class Noise {
     private static final double F2 = 0.5 * (Math.sqrt(3.0) - 1.0);
     private static final double G2 = (3.0 - Math.sqrt(3.0)) / 6.0;
-    private static final int[][] GRAD = {
-            {1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {1, 0}, {-1, 0}, {0, 1}, {0, -1},
-            {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+    /** The twelve directions, x and z apart: side by side in memory they are read much faster. */
+    private static final double[] GRAD_X = {1, -1, 1, -1, 1, -1, 0, 0, 1, -1, 1, -1}, GRAD_Z = {1, 1, -1, -1, 0, 0, 1, -1, 1, 1, -1, -1};
 
     private final short[] perm = new short[512];
+    /** The direction that belongs to each entry of perm. */
+    private final byte[] turn = new byte[512];
     private final double offX;
     private final double offZ;
 
@@ -26,7 +27,10 @@ public final class Noise {
             p[i] = p[j];
             p[j] = t;
         }
-        for (int i = 0; i < 512; i++) perm[i] = p[i & 255];
+        for (int i = 0; i < 512; i++) {
+            perm[i] = p[i & 255];
+            turn[i] = (byte) (perm[i] % 12);
+        }
         // Random offset hides the lattice origin and makes octaves independent.
         offX = Hash.unit(Hash.mix(seed ^ 0x51ED27L)) * 4096.0;
         offZ = Hash.unit(Hash.mix(seed ^ 0xA2F1C3L)) * 4096.0;
@@ -50,17 +54,17 @@ public final class Noise {
         double z2 = z0 - 1.0 + 2.0 * G2;
         int ii = i & 255;
         int jj = j & 255;
-        double n = corner(perm[ii + perm[jj]] % 12, x0, z0)
-                + corner(perm[ii + i1 + perm[jj + j1]] % 12, x1, z1)
-                + corner(perm[ii + 1 + perm[jj + 1]] % 12, x2, z2);
+        double n = 0.0 + corner(turn[ii + perm[jj]], x0, z0)
+                + corner(turn[ii + i1 + perm[jj + j1]], x1, z1)
+                + corner(turn[ii + 1 + perm[jj + 1]], x2, z2);
         return 70.0 * n;
     }
 
     private static double corner(int g, double x, double z) {
         double t = 0.5 - x * x - z * z;
-        if (t < 0) return 0.0;
+        t = Math.max(0.0, t);
         t *= t;
-        return t * t * (GRAD[g][0] * x + GRAD[g][1] * z);
+        return t * t * (GRAD_X[g] * x + GRAD_Z[g] * z);
     }
 
     /** Fractal sum, normalized to roughly [-1, 1]. */

@@ -60,6 +60,8 @@ public final class PlacePage {
         private long maybe;
         private int x = Integer.MIN_VALUE, z;
         private volatile boolean asked;
+        /** A page is being written for them: until it is there no other is begun. */
+        private boolean writing;
     }
 
     private static final Map<UUID, Walk> WALKS = new ConcurrentHashMap<>();
@@ -81,12 +83,16 @@ public final class PlacePage {
     }
 
     private static void show(ServerPlayer player) {
+        Walk walk = WALKS.computeIfAbsent(player.getUUID(), id -> new Walk());
+        if (walk.writing) return;
+        walk.writing = true;
         ServerLevel level = player.serverLevel();
         TerrainEngine engine = engine(level);
         long seed = level.getSeed();
         int x = player.getBlockX(), z = player.getBlockZ();
         MinecraftServer server = level.getServer();
         CompletableFuture.supplyAsync(() -> PlaceStory.tell(engine, seed, x, z), Util.backgroundExecutor()).whenComplete((s, wrong) -> server.execute(() -> {
+            walk.writing = false;
             if (wrong != null) {
                 Tellus.LOGGER.warn("No page for {} {}", x, z, wrong);
                 return;

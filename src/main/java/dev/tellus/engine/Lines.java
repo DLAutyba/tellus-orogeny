@@ -2,6 +2,7 @@ package dev.tellus.engine;
 
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The lines on which a noise is zero, and the true distance to them in blocks. Crests of ranges and
@@ -31,8 +32,12 @@ final class Lines {
     private final Field field;
     private final AtomicReferenceArray<Block> blocks = new AtomicReferenceArray<>(SLOTS);
 
+    /** Held while a block is made, one for several slots. (Nothing else is ever asked for meanwhile.) */
+    private final ReentrantLock[] making = new ReentrantLock[64];
+
     Lines(Field field) {
         this.field = field;
+        for (int i = 0; i < making.length; i++) making[i] = new ReentrantLock();
     }
 
     void release() {
@@ -106,9 +111,15 @@ final class Lines {
             int j0 = (int) Math.floor((z0 - REACH) / SIZE), j1 = (int) Math.floor((z0 + size + REACH) / SIZE);
             end = new int[(i1 - i0 + 1) * (j1 - j0 + 1)];
             corner = new double[2 * end.length];
-            for (int i = i0; i <= i1; i++) {
+            // Several threads begin here together for the same country: each takes the blocks that nobody else is at, and
+            // only at the end waits for the others.
+            Block[] found = new Block[end.length];
+            for (int pass = 0; pass < 2; pass++) {
+                for (int q = 0; q < found.length; q++) if (found[q] == null) found[q] = block(i0 + q / (j1 - j0 + 1), j0 + q % (j1 - j0 + 1), pass > 0);
+            }
+            for (int i = i0, at = 0; i <= i1; i++) {
                 for (int j = j0; j <= j1; j++) {
-                    double[] more = block(i, j).pieces;
+                    double[] more = found[at++].pieces;
                     if (more.length == 0) continue;
                     if (count + more.length > pieces.length) pieces = Arrays.copyOf(pieces, 2 * (count + more.length));
                     System.arraycopy(more, 0, pieces, count, more.length);
@@ -121,11 +132,27 @@ final class Lines {
         }
     }
 
-    /** Walks over the grid; in every cell where the noise changes its sign lies a piece of a line. */
-    private Block block(int bi, int bj) {
+    /** A block, made if nobody has yet. While another thread is at it: null, or with {@code wait} what that one makes. */
+    private Block block(int bi, int bj, boolean wait) {
         int mask = (1 << WINDOW) - 1, slot = (bi & mask) << WINDOW | bj & mask;
         Block known = blocks.get(slot);
         if (known != null && known.i == bi && known.j == bj) return known;
+        ReentrantLock lock = making[(bi & 7) << 3 | bj & 7];
+        if (wait) lock.lock();
+        else if (!lock.tryLock()) return null;
+        try {
+            known = blocks.get(slot);
+            if (known != null && known.i == bi && known.j == bj) return known;
+            Block block = make(bi, bj);
+            blocks.set(slot, block);
+            return block;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Walks over the grid; in every cell where the noise changes its sign lies a piece of a line. */
+    private Block make(int bi, int bj) {
         int i0 = bi * CELLS, j0 = bj * CELLS, count = 0;
         double[] now = new double[CELLS + 1], next = new double[CELLS + 1], cut = new double[8], pieces = new double[64];
         row(i0, j0, now);
@@ -150,9 +177,7 @@ final class Lines {
             now = next;
             next = swap;
         }
-        Block block = new Block(bi, bj, Arrays.copyOf(pieces, count));
-        blocks.set(slot, block);
-        return block;
+        return new Block(bi, bj, Arrays.copyOf(pieces, count));
     }
 
     private void row(int i, int j0, double[] out) {

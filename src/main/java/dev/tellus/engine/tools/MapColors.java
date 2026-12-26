@@ -40,7 +40,7 @@ public final class MapColors {
             {0x3C5AC8, 0, 0}, {0xA8BEE8, 0, 0}, {0xE2D6A2, 0, 0}, {0xF2F0E4, 0, 0}, {0x8E8E8A, 0, 0},
             {0x3560B0, 0, 0}, {0x1C3C82, 0, 0}, {0x33588F, 0, 0}, {0x1C3768, 0, 0}, {0x9FB6D8, 0, 0}, {0x5F7BAE, 0, 0},
             {0x2F78B8, 0, 0}, {0x1C4E90, 0, 0}, {0x36A0C0, 0, 0},
-            {0x4D8A62, 0, 0}, {0x52746F, 0, 0}, {0x42A8BC, 0, 0}, {0x5A9A96, 0, 0}, {0x38689A, 0, 0}, {0x4680B9, 0, 0}, {0x9DBC5B, 0x6E8A37, 0}, {0x4494BB, 0, 0}};
+            {0x4D8A62, 0, 0}, {0x52746F, 0, 0}, {0x42A8BC, 0, 0}, {0x5A9A96, 0, 0}, {0x38689A, 0, 0}, {0x4680B9, 0, 0}, {0x9DBC5B, 0x6E8A37, 0}, {0x4494BB, 0, 0}, {0x5CA844, 0x4F9C34, 4}};
 
     /** Colour of the ground cover (grass, snow, sand) of a biome. */
     public static int ground(int biome) {
