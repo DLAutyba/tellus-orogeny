@@ -56,6 +56,10 @@ public final class TellusSettingsScreen extends Screen {
             new Param("titan_height", 0, 350, 10, false),
             new Param("hill_height", 0, 140, 5, false),
             new Param("plateau_height", 0, 180, 5, false),
+            new Param("river_width", 0.5, 2, 0.05, true),
+            new Param("river_brooks", 0.3, 2.5, 0.1, true),
+            new Param("river_falls", 0, 2.5, 0.1, true),
+            new Param("river_fall_height", 0.5, 2.5, 0.1, true),
     };
     private static final String[] PRESETS = {"standard", "tall", "highlands", "archipelago", "supercontinent", "plains"};
     private static final EngineSettings[] PRESET_VALUES = {
@@ -126,8 +130,8 @@ public final class TellusSettingsScreen extends Screen {
     private TerrainEngine engine;
 
     /** The pages of the panel and which numbers of {@link #PARAMS} are on them. */
-    private static final String[] TABS = {"presets", "plates", "mountains", "lowlands", "start"};
-    private static final int[][] ON_TAB = {{}, {0, 1, 2}, {3, 4, 5}, {6, 7}, {}};
+    private static final String[] TABS = {"presets", "plates", "mountains", "lowlands", "rivers", "start"};
+    private static final int[][] ON_TAB = {{}, {0, 1, 2}, {3, 4, 5}, {6, 7}, {8, 9, 10, 11}, {}};
     private int tab;
 
     /** The land on the cards of the presets: heights of its profile, 5 is the sea. */
@@ -152,13 +156,14 @@ public final class TellusSettingsScreen extends Screen {
 
     private void load(EngineSettings s) {
         double[] v = {s.plateSize(), s.landFraction(), s.coastNoise(), s.beltWidth(), s.mountainHeight(), s.titanHeight(),
-                s.hillHeight(), s.plateauHeight()};
+                s.hillHeight(), s.plateauHeight(), s.rivers().width(), s.rivers().brooks(), s.rivers().falls(), s.rivers().fallHeight()};
         System.arraycopy(v, 0, values, 0, v.length);
         room = s.room();
     }
 
     private EngineSettings settings() {
-        return new EngineSettings(values[0], values[1], values[3], values[4], values[5], values[6], values[7], values[2], room);
+        return new EngineSettings(values[0], values[1], values[3], values[4], values[5], values[6], values[7], values[2], room,
+                new EngineSettings.Rivers(values[8], values[9], values[10], values[11]));
     }
 
     /** The high end of a slider: in a tall world there is room for higher mountains. */
@@ -208,7 +213,7 @@ public final class TellusSettingsScreen extends Screen {
             addRenderableWidget(new ParamSlider(x, y, w, i));
             y += rowHeight();
         }
-        if (tab == 4) addRenderableWidget(new PregenSlider(x, y, w)).setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.pregen.tooltip")));
+        if (tab == 5) addRenderableWidget(new PregenSlider(x, y, w)).setTooltip(Tooltip.create(Component.translatable("tellus_orogeny.settings.pregen.tooltip")));
 
         // The colour of the screens: a row of minerals in the corner.
         Palette.Accent[] minerals = Palette.Accent.values();
@@ -251,7 +256,7 @@ public final class TellusSettingsScreen extends Screen {
 
     /** A slider and what it does, below it. */
     private int rowHeight() {
-        return Mth.clamp((panelBottom() - 56) / 3, 34, 54);
+        return Mth.clamp((panelBottom() - 56) / Math.max(3, ON_TAB[tab].length), 32, 54);
     }
 
     private int mapSize() {
@@ -461,7 +466,7 @@ public final class TellusSettingsScreen extends Screen {
             about(g, PARAMS[i].key + ".about", y + 21, rowHeight() - 23);
             y += rowHeight();
         }
-        if (tab == 4) about(g, "pregen.about", y + 21, 60);
+        if (tab == 5) about(g, "pregen.about", y + 21, 60);
         if (tab == 0) about(g, preset == CUSTOM ? "presets.custom" : "preset." + PRESETS[preset] + ".about", y + 3 * (cardHeight() + 4), panelBottom() - y - 3 * (cardHeight() + 4));
     }
 

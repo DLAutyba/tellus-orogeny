@@ -38,7 +38,7 @@ final class Reaches {
                 if (d == NONE) continue;
                 hub.courses.coursePoint(m, p);
                 hub.courses.coursePoint(d, q);
-                double w = Streams.width(am);
+                double w = hub.streams.wide(am);
                 out.add(new double[]{p[0], p[1], q[0], q[1], hub.levels.surf(m), hub.drainage.ocean(d) ? EngineSettings.SEA_LEVEL - 1 : hub.levels.surf(d),
                         hub.levels.valleyFoot(m, true), hub.nodes.steep(m), VALLEY_CLIMB + 3 * w, hub.levels.valleyFoot(m, false)});
             }
@@ -374,17 +374,20 @@ final class Reaches {
         p.blocks();
         p.steps();
         if (!dry && into == null && !p.falls()) p.arch = hub.springs.arch(p, hash);
-        if (isMain && !dry && main != NONE && into == null && wN > 5 && st < 0.4 && !p.falls()) hub.mouths.leaveArm(p, n, wN, hash);
+        if (isMain && !dry && main != NONE && into == null && wN > 5 && st < 0.4 && !p.falls()) {
+            hub.mouths.leaveArm(p, n, wN, hash);
+            hub.mouths.branch(p, n, wN, hash);
+        }
         return p;
     }
 
     /** The valley of a piece: its strength along the river, and its floor along the course without the bends. */
     private void valley(RiverPiece p, Courses.Course course, double[] t, long n, long main, long down) {
-        double vN = hub.levels.vale(n, Streams.width(hub.levels.acc(n))), vA = main == NONE ? vN : 0.5 * (vN + hub.levels.vale(main, Streams.width(hub.levels.acc(main)))), vB = down == NONE ? vN : 0.5 * (vN + hub.levels.vale(down, Streams.width(hub.levels.acc(down))));
+        double vN = hub.levels.vale(n, hub.streams.wide(hub.levels.acc(n))), vA = main == NONE ? vN : 0.5 * (vN + hub.levels.vale(main, hub.streams.wide(hub.levels.acc(main)))), vB = down == NONE ? vN : 0.5 * (vN + hub.levels.vale(down, hub.streams.wide(hub.levels.acc(down))));
         for (int k = 0; k <= p.segs; k++) p.vale[k] = p.dry ? 0.5 : along(t[k], vA, vN, vB);
         double lN = hub.levels.floor(n, true), rN = hub.levels.floor(n, false);
         if (!p.dry && !p.falls()) {
-            double cN = slot(n, vN), cA = main == NONE ? cN : 0.5 * (cN + slot(main, hub.levels.vale(main, Streams.width(hub.levels.acc(main))))), cB = down == NONE ? cN : 0.5 * (cN + slot(down, hub.levels.vale(down, Streams.width(hub.levels.acc(down)))));
+            double cN = slot(n, vN), cA = main == NONE ? cN : 0.5 * (cN + slot(main, hub.levels.vale(main, hub.streams.wide(hub.levels.acc(main))))), cB = down == NONE ? cN : 0.5 * (cN + slot(down, hub.levels.vale(down, hub.streams.wide(hub.levels.acc(down)))));
             for (int k = 0; k <= p.segs; k++) p.slot[k] = along(t[k], cA, cN, cB);
         }
         if (p.dry || p.falls() || lN + rN < 6) return;
@@ -498,7 +501,7 @@ final class Reaches {
             way += Math.hypot(hub.nodes.nodeX(down) - hub.nodes.nodeX(to), hub.nodes.nodeZ(down) - hub.nodes.nodeZ(to));
             to = down;
         }
-        double slope = Math.max(0, hub.levels.surf(from) - (hub.drainage.ocean(to) ? EngineSettings.SEA_LEVEL - 1 : hub.levels.surf(to))) / Math.max(G, way), w = Streams.width(hub.levels.acc(n));
+        double slope = Math.max(0, hub.levels.surf(from) - (hub.drainage.ocean(to) ? EngineSettings.SEA_LEVEL - 1 : hub.levels.surf(to))) / Math.max(G, way), w = hub.streams.wide(hub.levels.acc(n));
         // On a long level stretch what counts is how far the river comes down further on; and even on a plain by the sea a big one moves.
         double far = 0;
         long at = to;
@@ -645,7 +648,8 @@ final class Reaches {
             b[i] = p.pb.surface(i / 32.0, 0, false, 0);
         }
         TerrainEngine.Column c = new TerrainEngine.Column();
-        double lastX = 0, lastZ = 0, most = 0;
+        double lastX = 0, lastZ = 0, most = 0, all = 0;
+        double[] ways = new double[65];
         // (Point 32 is the node itself: the end of the link above it and the beginning of the one below.)
         int first = p.spring ? 32 : 16, last = whole ? 64 : 48;
         for (int i = first; i <= last; i++) {
@@ -655,6 +659,7 @@ final class Reaches {
             double x = p.x[k] + t * vx, z = p.z[k] + t * vz, side = (0.5 * MathUtil.lerp(t, p.w[k], p.w[k + 1]) + 3) / l, way = i == first ? 0 : Math.hypot(x - lastX, z - lastZ);
             lastX = x;
             lastZ = z;
+            all += ways[i] = way;
             if (i == last || i == first && !p.spring) continue;
             double bank = Math.min(hub.falls.groundAt(x - vz * side, z + vx * side, c), hub.falls.groundAt(x + vz * side, z - vx * side, c)), was = i <= 32 && !p.spring ? a[i] : b[Math.max(0, i - 32)];
             double want = Math.max(end, Math.min(was, bank - 0.7));
@@ -664,6 +669,16 @@ final class Reaches {
             most = Math.max(most, was - level);
             if (i <= 32) a[i] = level;
             if (i >= 32) b[i - 32] = level;
+        }
+        // (It begins early enough to be down at the end: on a spur of land it kept its height to the last, stood above
+        // the ground on both sides and fell in one sheet.)
+        double top = first >= 32 ? b[first - 32] : a[first], rate = Math.max(0.55, 1.3 * (top - end) / Math.max(1, all));
+        for (int i = last - 1; i > first; i--) {
+            double cap = (i + 1 <= 32 ? a[i + 1] : b[i - 31]) + rate * ways[i + 1], was = i <= 32 ? a[i] : b[i - 32];
+            if (was <= cap) continue;
+            most = Math.max(most, was - cap);
+            if (i <= 32) a[i] = cap;
+            if (i >= 32) b[i - 32] = cap;
         }
         if (most < 0.5) return;
         p.pb = new FallProfile(p.pb.node, p.pb.len, b);

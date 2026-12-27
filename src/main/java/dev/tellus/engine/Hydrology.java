@@ -23,6 +23,8 @@ import java.util.List;
 final class Hydrology {
 
     final TerrainEngine engine;
+    /** What was chosen for the rivers of this world. */
+    final EngineSettings.Rivers rivers;
     final long seed;
     final Noise deltaNoise;
     /** Shapes river beds: where the deepest line runs, pools and riffles, bumps, bars. */
@@ -45,6 +47,7 @@ final class Hydrology {
 
     Hydrology(long seed, TerrainEngine engine) {
         this.engine = engine;
+        this.rivers = engine.settings().rivers();
         this.seed = Hash.derive(seed, 40);
         this.deltaNoise = new Noise(Hash.derive(seed, 42));
         this.bedNoise = new Noise(Hash.derive(seed, 43));
@@ -199,7 +202,10 @@ final class Hydrology {
         out.ground = ground;
         out.surface = surface;
         out.riverWidth = riverW;
-        if (lake || Double.isNaN(channel) || surface != channel) out.slide = 8;
+        if (lake || Double.isNaN(channel) || surface != channel) {
+            out.slide = 8;
+            out.hollow = 0;
+        }
         out.lake = lake;
         out.delta = delta;
         out.flood = flood;

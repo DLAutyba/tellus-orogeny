@@ -92,6 +92,18 @@ public final class Strata {
         return y > ground && (hollow(b - 1, ground, face, fold) || hollow(b - 2, ground, face, fold) || hollow(b - 3, ground, face, fold));
     }
 
+    /** Whether a block of a rock face beside a waterfall has broken out: shallow pockets a few blocks wide, so that it is no smooth board. */
+    public static boolean pocket(int x, int y, int z) {
+        double fx = x / 3.3, fy = y / 2.4, fz = z / 3.3;
+        int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy), iz = (int) Math.floor(fz);
+        double u = MathUtil.smoothstep(0, 1, fx - ix), v = MathUtil.smoothstep(0, 1, fy - iy), w = MathUtil.smoothstep(0, 1, fz - iz), sum = 0;
+        for (int q = 0; q < 8; q++) {
+            int a = q & 1, b = q >> 1 & 1, c = q >> 2;
+            sum += (a == 0 ? 1 - u : u) * (b == 0 ? 1 - v : v) * (c == 0 ? 1 - w : w) * Hash.unit(Hash.cell(0x90C7E7L + 7919L * (iy + b), ix + a, iz + c));
+        }
+        return sum > 0.57;
+    }
+
     /** Whether block y of such a column, somewhere below its top, is gone: a hollow under a ledge. */
     public static boolean hollow(int y, double ground, double face, double fold) {
         return ground + face * out(y + 0.5 + fold) - (y + 0.5) < -0.25;

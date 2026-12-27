@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 65;
+    public static final int ALGORITHM_VERSION = 68;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -26,6 +26,8 @@ public final class TerrainEngine {
         /** Where a river goes through the hill below this column: the top of its bed, the top block of its water (the bed where it is dry), the last block of air, 0 where there is none; how full that water is, and what the bed is made of. */
         public int caveFloor, caveWater, caveTop;
         public byte caveSlide, caveSoil;
+        /** The hollow behind a waterfall, under the river's bed: its floor and the last block of its air. None where the two are 0. */
+        public int hollowFloor, hollowTop;
         /** How many blocks from there to the nearest daylight. */
         public byte caveIn;
         /** Ground height before rivers and lakes shaped it. */
@@ -400,7 +402,7 @@ public final class TerrainEngine {
         out.bank = 0;
         out.rush = false;
         out.slide = 8;
-        out.spout = out.caveTop = 0;
+        out.spout = out.caveTop = out.hollowFloor = out.hollowTop = 0;
         int sea = EngineSettings.SEA_LEVEL;
         out.beach = Surface.NO_BEACH;
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
@@ -493,6 +495,11 @@ public final class TerrainEngine {
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
         out.waterTop = top;
         if (w.slide < 8 && top == (int) Math.floor(w.surface)) out.slide = (byte) w.slide;
+        if (w.hollow != 0 && top > out.height) {
+            out.hollowFloor = Channels.hollowFloor(w.hollow);
+            out.hollowTop = Math.min(Channels.hollowTop(w.hollow), (int) Math.floor(out.height) - 2);
+            if (out.hollowTop < out.hollowFloor + 2) out.hollowFloor = out.hollowTop = 0;
+        }
         hydrology.springs.fount(x, z, out.rivers, out);
         if (out.continent < 0.06 && out.continent > -0.1 && out.height < sea + 3 && out.height >= sea - 2 && !out.lake) out.beach = beach(x, z, out);
     }

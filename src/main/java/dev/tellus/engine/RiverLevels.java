@@ -102,7 +102,7 @@ final class RiverLevels {
                 if (d == NONE) continue;
                 double ax = hub.nodes.nodeX(m), az = hub.nodes.nodeZ(m), vx = hub.nodes.nodeX(d) - ax, vz = hub.nodes.nodeZ(d) - az;
                 double t = MathUtil.clamp(((x - ax) * vx + (z - az) * vz) / Math.max(1, vx * vx + vz * vz), 0, 1);
-                double ox = x - ax - t * vx, oz = z - az - t * vz, dist = Math.hypot(ox, oz), w = Streams.width(am);
+                double ox = x - ax - t * vx, oz = z - az - t * vz, dist = Math.hypot(ox, oz), w = hub.streams.wide(am);
                 double from = surf(m), to = hub.drainage.ocean(d) ? EngineSettings.SEA_LEVEL - 1 : surf(d);
                 double level = MathUtil.lerp(t, from, to);
                 if (level >= best) continue;
@@ -117,14 +117,14 @@ final class RiverLevels {
 
     /** How far the level ground of the valley of the river at node n, with its terraces, reaches from the river's course on one side. */
     double valleyFoot(long n, boolean left) {
-        double w = Streams.width(acc(n)), wide = floor(n, left);
+        double w = hub.streams.wide(acc(n)), wide = floor(n, left);
         return Math.max(w * 0.5 + Mouths.floodplain(w, hub.nodes.steep(n), wetness(n)), wide <= 0 ? 0 : wide + terraces(vale(n, w), wide) + 10);
     }
 
     /** Level at node n with discharge a, its highest possible level and the level downstream. */
     private double levelAt(long n, double a, double top, double below) {
         if (below == Double.NEGATIVE_INFINITY || hub.drainage.wetLakeAt(n) != null) return top;
-        double w = Streams.width(a), cut = incision(n, w);
+        double w = hub.streams.wide(a), cut = incision(n, w);
         if (below >= top - cut) return below;
         // Up a stretch of rapids: sometimes most of the way that the valley's depth allows, sometimes
         // less, so valleys differ in depth.
@@ -194,7 +194,7 @@ final class RiverLevels {
         }
         for (int i = path.size() - 1; i >= 0; i--) {
             long m = path.get(i);
-            v = (float) Math.max(vale(m, Streams.width(acc(m))), v - 0.012);
+            v = (float) Math.max(vale(m, hub.streams.wide(acc(m))), v - 0.012);
             hub.nodes.tile(m).cut[idx(m)] = v; // the same value whoever computes it
         }
         return v;
@@ -219,7 +219,7 @@ final class RiverLevels {
         int k = idx(n);
         float v = left ? t.floorL[k] : t.floorR[k];
         if (!Float.isNaN(v)) return v;
-        double l = 0, r = 0, a = acc(n), w = Streams.width(a), x = hub.nodes.nodeX(n), z = hub.nodes.nodeZ(n);
+        double l = 0, r = 0, a = acc(n), w = hub.streams.wide(a), x = hub.nodes.nodeX(n), z = hub.nodes.nodeZ(n);
         double wide = hub.streams.stream(n) != WATER ? 0 : MathUtil.smoothstep(0.25, 0.95, vale(n, w)) * (1 - MathUtil.smoothstep(0.34, 0.62, t.steep[k]));
         long d = hub.drainage.next(n), m = hub.courses.mainUpstream(n);
         if (wide > 0 && d != NONE && m != NONE) {
@@ -271,7 +271,7 @@ final class RiverLevels {
         if (bog > 0) bog *= MathUtil.smoothstep(8, 6.5, surf(n) - EngineSettings.SEA_LEVEL);
         if (bog > 0) {
             double wet = Math.sqrt(Math.max(0, t.rain[k] - 0.12 - 0.5 * Math.max(0, t.steep[k] - 0.22)) / 1.25);
-            wet += MathUtil.lerp(MathUtil.smoothstep(1.5, 12, 0.5 * Streams.width(acc(n))), 0.11, 0.3) * (1 - MathUtil.smoothstep(0.4, 0.6, wet));
+            wet += MathUtil.lerp(MathUtil.smoothstep(1.5, 12, 0.5 * hub.streams.wide(acc(n))), 0.11, 0.3) * (1 - MathUtil.smoothstep(0.4, 0.6, wet));
             bog *= MathUtil.smoothstep(0.62, 0.66, wet);
         }
         return MathUtil.smoothstep(0.16, 0.56, hub.nodes.moist(n)) + bog;
@@ -347,7 +347,7 @@ final class RiverLevels {
                 // (The height the lake's water really has, or its outlet would start a block above it.)
                 s = Math.min(Math.floor(wet.water) - 0.01, upSurf);
             } else {
-                s = Math.min(Math.max(hub.drainage.ground(cur) - bankCut(Streams.width(sum)), hub.drainage.lakeBelow(cur)), upSurf);
+                s = Math.min(Math.max(hub.drainage.ground(cur) - bankCut(hub.streams.wide(sum)), hub.drainage.lakeBelow(cur)), upSurf);
             }
             float fs = (float) Math.max(EngineSettings.SEA_LEVEL - 1, s);
             float fa = (float) sum;

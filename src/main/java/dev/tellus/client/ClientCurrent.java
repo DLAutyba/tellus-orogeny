@@ -26,9 +26,10 @@ public final class ClientCurrent {
         if (push.x() == 0 && push.z() == 0) return;
         Minecraft game = Minecraft.getInstance();
         LocalPlayer player = game.player;
-        if (player == null || game.isPaused() || player.isSpectator() || player.getAbilities().flying) return;
+        if (player == null || game.isPaused() || player.isSpectator() || player.getVehicle() == null && player.getAbilities().flying) return;
         Entity moves = player.getVehicle() == null ? player : player.getVehicle() instanceof Boat b && b.getControllingPassenger() == player ? b : null;
         if (moves == null || !moves.isInWater()) return;
         moves.setDeltaMovement(moves.getDeltaMovement().add(push.x(), 0, push.z()));
+        if (moves instanceof Boat b) BoatSlope.follow(b);
     }
 }

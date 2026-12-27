@@ -72,7 +72,7 @@ final class Falls {
         long hash = Hash.mix(n ^ seed ^ 0x5EEDFA11L);
         double r1 = Hash.unit(hash), r2 = Hash.unit(Hash.mix(hash + 1)), r3 = Hash.unit(Hash.mix(hash + 2));
         double r4 = Hash.unit(Hash.mix(hash + 3)), r5 = Hash.unit(Hash.mix(hash + 4));
-        double a = hub.levels.acc(n), w = Streams.width(a);
+        double a = hub.levels.acc(n), w = hub.streams.wide(a);
         double plat = hub.nodes.tile(n).plateau[idx(n)];
         // Most steep links stay rapids; the bigger the drop, the likelier a fall. Plateau edges
         // (resistant caprock) and big rivers fall more often.
@@ -81,6 +81,7 @@ final class Falls {
         double chance = 0.14 + 0.6 * MathUtil.clamp((drop - 6) / 40, 0, 1) + 0.3 * plat + 0.1 * MathUtil.clamp((w - 8) / 40, 0, 1)
                 + (trib ? 0.3 : 0.12) * hub.nodes.wise(n).ice[idx(n)];
         if (w < 3) chance *= 0.6; // brooks mostly tumble down over stones
+        chance *= hub.rivers.falls();
         if (r1 >= 1.5 * chance || Boolean.getBoolean("tellus.noFalls")) return NO_FALL;
 
         // The ground along the link, lowest of the middle line and both banks. Water above a fall
@@ -98,7 +99,7 @@ final class Falls {
             double ml = Math.sqrt(mx * mx + mz * mz);
             double sin = ml == 0 ? 1 : Math.abs(dx * mz - dz * mx) / (len * ml);
             lEff = len * Math.max(0.35, sin);
-            double wM = Streams.width(hub.levels.acc(down));
+            double wM = hub.streams.wide(hub.levels.acc(down));
             steepM = hub.nodes.steep(down);
             nearM = wM * 0.5 + MathUtil.clamp(wM * 0.6, 2, 70) / (1 + 2 * steepM) + 4;
         }
@@ -131,7 +132,14 @@ final class Falls {
         if (at == null && tiers > 1) at = placeFalls(1, drop, sN, len, trib, steepM, r2, r5, allowed, samples);
         if (at == null) return NO_FALL;
         double[] height = new double[at.length];
-        java.util.Arrays.fill(height, lastFallHeight(at.length, drop, sN, len, trib, steepM, r5, allowed, samples));
+        double each = lastFallHeight(at.length, drop, sN, len, trib, steepM, r5, allowed, samples), times = hub.rivers.fallHeight();
+        java.util.Arrays.fill(height, each);
+        if (times != 1) {
+            double[] other = height.clone();
+            java.util.Arrays.fill(other, Math.min(times * each, 0.97 * drop / at.length));
+            // (Only as far as the ground holds the water then.)
+            if (other[0] >= 4 && holds(sN, drop - other[0] * at.length, at, other, allowed, samples)) height = other;
+        }
         return shaped(n, sN, drop, len, w, MathUtil.clamp(Math.max(plat, step / height[0] - 0.2), 0, 1), at, height, allowed, hash);
     }
 
@@ -147,7 +155,7 @@ final class Falls {
         for (double v : height) all += v;
         boolean wide = w >= 14, sheer = cliff > 0.7;
         if (had == 1 && !wide) {
-            if (!sheer) m = (int) MathUtil.clamp(Math.ceil(all / (10 + 5 * r7)), 1, 4); // (up to nine of them were a ladder)
+            if (!sheer) m = (int) MathUtil.clamp(Math.ceil(all / ((10 + 5 * r7) * hub.rivers.fallHeight())), 1, 4); // (up to nine of them were a ladder)
             else if (all >= 14 && r6 < 0.5) m = 2 + (int) (r7 * Math.min(3, all / 9));
         }
         if (had > 1) {
@@ -183,6 +191,16 @@ final class Falls {
                     : (height[i] < 9 ? 1 : height[i] < 22 ? 2 : 3) * (3.5 + 2 * r7 + 0.2 * w));
             if (run[i] < 3) run[i] = 0.01;
         }
+        // (Low ones come down one smooth slope instead, where there is room for it. High ones on a narrow river were a heap of cubes that
+        // way: those are sheets of water, most of them broken by a ledge or two.)
+        if (kind == FallProfile.PLUNGE && tall < 24 && Hash.unit(Hash.mix(hash + 700)) > 0.15) {
+            kind = FallProfile.SLOPE;
+            for (int i = 0; i < run.length; i++) {
+                double room = i == 0 ? at[0] * len - 3 : (at[i] - at[i - 1]) * len - 4, slope = Math.min(room, Math.min(15, 2 + 1.1 * height[i] + 2 * r7));
+                double r = Hash.unit(Hash.mix(hash + 710 + i)), ledge = height[i] < 7 || r < 0.2 ? 0 : height[i] < 16 ? 1.4 + 2.6 * r : 3.6 + 3.8 * r;
+                run[i] = height[i] <= (w < 8 ? 8.5 : 14) && slope >= Math.max(3, height[i]) ? slope : ledge < 2 || ledge > room ? 0.01 : ledge;
+            }
+        }
         // The lip of a wide river lies back a little in its middle.
         double horseshoe = at.length == 1 ? (0.06 + 0.14 * r6) * w * MathUtil.smoothstep(7, 12, w) : 0;
         return new FallProfile(n, top, drop, len, at, height, w, horseshoe, kind, run, hash);
@@ -199,10 +217,10 @@ final class Falls {
         double ax = cq[0], az = cq[1];
         hub.courses.coursePoint(down, cq);
         double dx = cq[0] - ax, dz = cq[1] - az, l = Math.max(1, Math.sqrt(dx * dx + dz * dz));
-        double side = Streams.width(hub.levels.acc(n)) * 0.5 + 4, ux = dx / l * side, uz = dz / l * side;
+        double side = hub.streams.wide(hub.levels.acc(n)) * 0.5 + 4, ux = dx / l * side, uz = dz / l * side;
         // In calm country the river comes down in one go, once it has begun; in the mountains, and
         // where it falls far, it follows its slope.
-        double w = Streams.width(hub.levels.acc(n)), drop = sN - sD;
+        double w = hub.streams.wide(hub.levels.acc(n)), drop = sN - sD;
         boolean calm = hub.nodes.steep(n) < 0.55 && drop < 0.12 * len;
         // (In calm country a block in nine or so: each of its steps has room for a slide, see Piece.slide.)
         double rate = Math.max(calm ? MathUtil.clamp(0.13 - 0.001 * w, 0.09, 0.125) : MathUtil.clamp(0.32 - 0.005 * w, 0.16, 0.3), (calm ? 1.5 : 1.25) * drop / len);
@@ -217,7 +235,7 @@ final class Falls {
         // A tributary comes down the side of its river's valley and then crosses the floodplain; at
         // the level of the land around it would hang over the valley.
         boolean joins = hub.courses.mainUpstream(down) != n;
-        double wD = Streams.width(hub.levels.acc(down)), foot = wD * 0.5 + Mouths.floodplain(wD, Math.min(0.75, hub.nodes.steep(down)), hub.levels.wetness(down));
+        double wD = hub.streams.wide(hub.levels.acc(down)), foot = wD * 0.5 + Mouths.floodplain(wD, Math.min(0.75, hub.nodes.steep(down)), hub.levels.wetness(down));
         long after = hub.drainage.next(down);
         if (joins && after != NONE) {
             hub.courses.coursePoint(after, cq);
@@ -425,7 +443,7 @@ final class Falls {
                 for (double hgt : p.height) total += hgt;
                 double tau = p.at[0];
                 double x = MathUtil.lerp(tau, hub.nodes.nodeX(n), hub.nodes.nodeX(d)), z = MathUtil.lerp(tau, hub.nodes.nodeZ(n), hub.nodes.nodeZ(d));
-                if (x >= x0 && x <= x1 && z >= z0 && z <= z1) v.visit(x, z, total, p.falls(), Streams.width(a));
+                if (x >= x0 && x <= x1 && z >= z0 && z <= z1) v.visit(x, z, total, p.falls(), hub.streams.wide(a));
             }
         }
     }

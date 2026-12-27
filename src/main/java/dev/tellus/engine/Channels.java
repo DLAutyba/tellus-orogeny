@@ -22,6 +22,7 @@ final class Channels {
         // Water in a channel: each piece's own (from its nearest segment). Where the channels of
         // two rivers overlap at a confluence, the bigger river's water: the tributary ends at its
         // bank in one clean line, no patchwork of two levels. (Equal rivers: the lower water.)
+        out.hollow = 0;
         double channel = Double.NaN, channelW = 0, riverW = 0;
         double riverDist = out.riverDist, rag = out.rag, wetDist = out.wetDist, lakeOff = out.lakeOff;
         double bed = Double.POSITIVE_INFINITY, dryTop = Double.POSITIVE_INFINITY;
@@ -97,11 +98,11 @@ final class Channels {
             int segs = p.segs;
             double pool = p.pool ? hub.shores.poolShore(x, z) : 1;
             double pieceDist = Double.MAX_VALUE, pieceWater = Double.NaN, pieceW = 0, pieceBed = Double.POSITIVE_INFINITY, pieceDeep = Double.POSITIVE_INFINITY, pieceSea = -1e9, pieceAcross = 0;
-            int pieceSlide = 8;
+            int pieceSlide = 8, pieceHollow = 0;
             double crag = falls ? hub.falls.crag(x, z) : 0;
             if (p.boggy) out.loose = 1 - MathUtil.smoothstep(0.2, 0.6, 2.9 * Surface.islands(0x960FEL, x, z, 85) - 0.7); // (see moisten)
             if (falls) out.cleft = MathUtil.clamp(0.5 + 1.2 * bedNoise.sample(x / 22 + 8.2, z / 22 - 44.6), 0, 1);
-            double nearRise = 1, nearCalm = 0, nearSmall = 0, nearLedge = 0;
+            double nearRise = 1, nearCalm = 0, nearSmall = 0, nearLedge = 0, nearAbove = -1e9;
             // Far parts of a long piece cannot shape this column: blocks of segments whose lowest
             // possible wall is no lower than a wall already found are skipped (the result is
             // exactly the same, only cheaper). The nearest block goes first to find that wall.
@@ -176,6 +177,7 @@ final class Channels {
                         pieceSea = p.coastal ? (tg - p.coastTg) * p.length : -1e9;
                         pieceAcross = d / half;
                         pieceSlide = out.bedSlide;
+            pieceHollow = out.bedHollow;
                     }
                     riverW = Math.max(riverW, bw);
                 } else {
@@ -187,6 +189,7 @@ final class Channels {
                         nearSmall = out.small;
                         // (And never under the water right above it, or that would stand open over the grass.)
                         nearLedge = Math.max(water, Math.floor(p.surface(Math.max(0, tgBack - 1.2 / Math.max(1, p.length)), 0, true) + 1e-4)) + 0.2;
+                        if (p.falls()) nearAbove = Math.floor(p.surface(Math.max(0, tgBack - 3 / Math.max(1, p.way[p.segs])), 0, true) + 1e-4) + 0.2;
                     }
                     if (wall < wallMin) {
                         if (water != wallLevel) {
@@ -228,9 +231,21 @@ final class Channels {
                     out.nearRiver[5 * nearIndex + 4] = level;
                     if (nearD < p.reach - 120) valleyOff = Math.min(valleyOff, out.beyond);
                 } else {
-                    if (p.arm == null) continue;
-                    wall = hub.mouths.besideArm(p.arm, x, z);
-                    water = p.arm[7];
+                    if (p.arm == null && p.branch == null) continue;
+                    wall = p.arm != null ? hub.mouths.besideArm(p.arm, x, z) : hub.mouths.besideBranch(p, x, z);
+                    water = p.arm != null ? p.arm[7] : p.branch[4];
+                    // (A side arm is river like the rest of it, with its current; an old arm is still water.)
+                    if (p.arm == null && wall < water && Double.isNaN(pieceWater)) {
+                        pieceDist = 0;
+                        pieceWater = water + 0.5;
+                        pieceW = 2 * p.branch[3];
+                        pieceSea = -1e9;
+                        pieceAcross = 0.5;
+                        pieceDeep = Math.min(pieceDeep, wall - water);
+                        riverW = Math.max(riverW, pieceW);
+                        shape = Math.min(shape, wall);
+                        continue;
+                    }
                     // (See the last line of besideArm: how far this column is from the water of the old arm.)
                     arm = Math.min(arm, (wall - water - 0.15) / 0.12);
                 }
@@ -259,6 +274,8 @@ final class Channels {
                 double wide = p.reach < REACH ? 4 : 10, past = Math.max(0, e - wide);
                 double water = Math.floor(nearS + 1e-4);
                 double crest = MathUtil.lerp(nearCalm, MathUtil.lerp(nearSmall, nearS + 0.45, Math.min(nearS + 0.45, nearLedge)), water + MathUtil.clamp(nearRise, 0.6, 1));
+                // (Right beside a slope of water the bank holds the water a few blocks further up too.)
+                if (nearD < nearHalf + 1.5) crest = Math.max(crest, nearAbove);
                 double low = Math.max(0, e - wide - 0.5);
                 levees[pieceIndex] = Math.max(crest - 0.1 * e - 0.004 * e * e - 0.15 * past * past,
                         MathUtil.lerp(nearCalm, crest - 1, water + 0.05) - 0.2 * low - 0.15 * low * low);
@@ -272,6 +289,7 @@ final class Channels {
                     channel = pieceWater;
                     channelW = Math.max(channelW, pieceW);
                     out.slide = pieceSlide;
+        out.hollow = pieceHollow;
                     out.seaward = pieceSea;
                     out.across = pieceAcross;
                 }
@@ -424,12 +442,13 @@ final class Channels {
         if (p.coastal && preRiver < bs) bk = MathUtil.lerp(MathUtil.smoothstep(0, 24 + 0.6 * bw, (tg - p.coastTg) * p.length), bk, Math.max(bk, preRiver));
         // (Always under the water's block: with a fractional level the 0.6 alone could
         // leave the channel's edge level with the water, a dry strip inside it.)
-        bk = Math.min(bk, Math.min(bs - 0.6, Math.floor(bs) - 0.05)) - p.pool(tg, d, off);
+        bk = Math.min(bk, Math.min(bs - 0.6, Math.floor(bs) - 0.05)) - p.pool(tg, d, off) * MathUtil.smoothstep(1, 0.55, r); // (shallow at its sides: deep to the edge, it had pits between the rock and the shallows)
         if (p.eye > 0) bk -= p.eye * Math.max(0, 1 - Courses.half(x, z, p.x[p.segs / 2], p.z[p.segs / 2]) / Math.max(2, 0.4 * p.w[p.segs / 2]));
         if (!falls && (bw >= 14 || (bw >= 6 && Math.abs(bend) > 0.25))) bk = hub.mouths.bars(x, z, bk, bs, bw, bend, sk, u, p.bar == null ? 0 : MathUtil.lerp(t, p.bar[k], p.bar[k + 1]));
         if (falls && !toLake) bk = Math.max(bk, sill(p, tg, d, lip, off, bs, k));
         out.bedWater = bs;
         out.bedSlide = 8;
+        out.bedHollow = falls && !toLake && d < half ? hollow(p, tg, d, lip, off, bs, k, r, 0.5 + 0.5 * grains(x + 71, z - 53, 9)) : 0;
         if (p.stepAt != null) {
             double sx = p.x[k + 1] - p.x[k], sz = p.z[k + 1] - p.z[k], l = Math.max(1e-9, Math.hypot(sx, sz)), pace = Math.max(Math.abs(sx), Math.abs(sz)) / l;
             int y = (int) Math.floor(bs);
@@ -463,6 +482,33 @@ final class Channels {
         int y = (int) Math.floor(here), up = (int) Math.floor(above), down = (int) Math.floor(below);
         if (up - down < 4 || y >= up || y <= down) return here;
         return up - y <= y - down ? above : below;
+    }
+
+    /**
+     * The hollow the falling water has worn into the rock behind it: under the last blocks of the bed before a sheer fall, highest right
+     * behind the water and lower further in. Its floor and the last block of its air, see {@link #hollowFloor}; 0 where there is none.
+     */
+    private static int hollow(RiverPiece p, double tg, double d, double lip, double off, double bs, int k, double r, double rough) {
+        double way = 1 / Math.max(1e-9, Math.hypot(p.x[k + 1] - p.x[k], p.z[k + 1] - p.z[k]) * p.segs), deep = (1.3 + 2.9 * rough) * MathUtil.smoothstep(1.15, 0.5, r) + 0.4;
+        int above = (int) Math.floor(bs + 1e-4);
+        for (int q = 1; q <= deep; q++) {
+            int foot = (int) Math.floor(p.surface(Math.min(1, tg + q * way), d, true, lip, off) + 1e-4), tall = above - foot;
+            if (tall < 5) {
+                above = foot;
+                continue;
+            }
+            int top = Math.min(above - 4, foot + 2 + (int) (0.55 * tall * (1 - (q - 1) / (deep + 0.5))));
+            return top < foot + 2 ? 0 : foot + 2048 << 12 | top + 2048;
+        }
+        return 0;
+    }
+
+    static int hollowFloor(int hollow) {
+        return (hollow >> 12) - 2048;
+    }
+
+    static int hollowTop(int hollow) {
+        return (hollow & 4095) - 2048;
     }
 
     /** So many blocks before a waterfall the river gets shallow. */
@@ -566,6 +612,16 @@ final class Channels {
         }
         // (Lower over an undercut bank, which is steep as it is.)
         if (hollow > 0) wall += hollow * (1 - 0.6 * Math.max(0, across)) * Mouths.rounded(foot, h - detail - water - 1.5);
+        // (Beside a fall the rock leans back from the water: between two upright walls the river came down as a dark even band, seen from afar a crack in the mountain.)
+        double close = falls ? MathUtil.smoothstep(30, 20, d - half) : 0, by = close > 0 ? close * MathUtil.smoothstep(34, 16, Math.abs(p.past(tgBack))) : 0;
+        if (by > 0) {
+            double level = p.surface(tgBack, 0, true), lean = level + 1.6 + (0.8 + 1.5 * crag) * Math.max(0, d - half);
+            if (lean < wall) {
+                wall = MathUtil.lerp(by, wall, lean);
+                // (No water from further up stands on what is lower now.)
+                water = Math.min(water, Math.floor(level + 1e-4));
+            }
+        }
         out.sideWater = water;
         out.small = small;
         out.rise = rise;

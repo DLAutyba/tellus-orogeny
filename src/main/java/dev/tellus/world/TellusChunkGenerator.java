@@ -65,6 +65,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     /** Largest pregeneration radius, in chunks. */
     public static final int MAX_PREGEN_RADIUS = 256;
 
+    private static final Codec<EngineSettings.Rivers> RIVERS_CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.DOUBLE.optionalFieldOf("width", 1.0).forGetter(EngineSettings.Rivers::width),
+            Codec.DOUBLE.optionalFieldOf("brooks", 1.0).forGetter(EngineSettings.Rivers::brooks),
+            Codec.DOUBLE.optionalFieldOf("falls", 1.0).forGetter(EngineSettings.Rivers::falls),
+            Codec.DOUBLE.optionalFieldOf("fall_height", 1.0).forGetter(EngineSettings.Rivers::fallHeight)
+    ).apply(i, EngineSettings.Rivers::new));
     public static final Codec<EngineSettings> SETTINGS_CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.DOUBLE.optionalFieldOf("plate_size", EngineSettings.defaults().plateSize()).forGetter(EngineSettings::plateSize),
             Codec.DOUBLE.optionalFieldOf("land_fraction", EngineSettings.defaults().landFraction()).forGetter(EngineSettings::landFraction),
@@ -74,7 +80,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             Codec.DOUBLE.optionalFieldOf("hill_height", EngineSettings.defaults().hillHeight()).forGetter(EngineSettings::hillHeight),
             Codec.DOUBLE.optionalFieldOf("plateau_height", EngineSettings.defaults().plateauHeight()).forGetter(EngineSettings::plateauHeight),
             Codec.DOUBLE.optionalFieldOf("coast_noise", EngineSettings.defaults().coastNoise()).forGetter(EngineSettings::coastNoise),
-            Codec.STRING.xmap(EngineSettings.Room::of, EngineSettings.Room::id).optionalFieldOf("room", EngineSettings.Room.STANDARD).forGetter(EngineSettings::room)
+            Codec.STRING.xmap(EngineSettings.Room::of, EngineSettings.Room::id).optionalFieldOf("room", EngineSettings.Room.STANDARD).forGetter(EngineSettings::room),
+            RIVERS_CODEC.optionalFieldOf("rivers", EngineSettings.Rivers.USUAL).forGetter(EngineSettings::rivers)
     ).apply(i, EngineSettings::new));
 
     public static final MapCodec<TellusChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -316,6 +323,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         byte[] biome = new byte[18 * 18];
         float[] green = new float[256];
         int[][] caves = null; // where a river goes through a hill: see TerrainEngine.Column#caveFloor
+        boolean[] rush = new boolean[256]; // right by a waterfall
+        List<int[]> hollows = null; // behind waterfalls: see TerrainEngine.Column#hollowFloor
         List<int[]> spouts = null; // springs: column and y, see TerrainEngine.Column#spout
         for (int dz = -1; dz <= 16; dz++) {
             for (int dx = -1; dx <= 16; dx++) {
@@ -329,6 +338,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 beach[k] = Surface.isBeach(col);
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
                     if (col.caveTop != 0) (caves == null ? caves = new int[256][] : caves)[dz * 16 + dx] = new int[]{col.caveFloor, col.caveWater, col.caveTop, col.caveSlide, col.caveSoil, col.caveIn};
+                    rush[dz * 16 + dx] = col.rush;
+                    if (col.hollowTop != 0) (hollows == null ? hollows = new java.util.ArrayList<>() : hollows).add(new int[]{dx, dz, col.hollowFloor, col.hollowTop});
                     if (col.spout != 0) (spouts == null ? spouts = new java.util.ArrayList<>() : spouts).add(new int[]{dx, dz, col.spout});
                     engine.biome(bx + dx, bz + dz, col);
                     biome[k] = (byte) col.country;
@@ -393,6 +404,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                         if (Strata.hollow(y, wall[w + 1], wall[w], wall[w + 2])) setBlock(chunk, lx, y, lz, AIR);
                     }
                 }
+                if (waterTop <= top && rush[lz * 16 + lx]) crumble(chunk, h, water, (lz + 1) * 18 + lx + 1, top, bx + lx, lx, bz + lz, lz);
                 if (caves != null && caves[lz * 16 + lx] != null) {
                     int[] c = caves[lz * 16 + lx];
                     setBlock(chunk, lx, c[0], lz, BLOCKS[c[4]]);
@@ -449,6 +461,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 }
             }
         }
+        if (hollows != null) {
+            for (int[] c : hollows) hollow(chunk, h, water, c);
+        }
         if (spouts != null) {
             for (int[] s : spouts) spring(chunk, columns[s[1] * 16 + s[0]], s[0], s[1], s[2], surface);
         }
@@ -460,6 +475,24 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         int wet = Integer.MIN_VALUE + 2;
         for (int dz = -18; dz <= 18; dz += 18) for (int dx = -1; dx <= 1; dx++) if (water[k + dz + dx] > Math.floor(h[k + dz + dx])) wet = Math.max(wet, water[k + dz + dx]);
         return wet;
+    }
+
+    /** The rock beside a waterfall has pockets where blocks have broken out of it; never behind water. */
+    private static void crumble(ChunkAccess chunk, double[] h, int[] water, int k, int top, int x, int lx, int z, int lz) {
+        int low = Integer.MAX_VALUE;
+        for (int m : AROUND) low = Math.min(low, Math.max(water[k + m], (int) Math.floor(h[k + m])));
+        if (top - low < 4) return;
+        for (int y = Math.max(low, fallsBeside(h, water, k)) + 2; y < top - 1; y++) if (Strata.pocket(x, y, z)) setBlock(chunk, lx, y, lz, AIR);
+    }
+
+    private static final int[] AROUND = {1, -1, 18, -18};
+
+    /** Takes the rock out behind a waterfall. (Not where water beside it would run in.) */
+    private static void hollow(ChunkAccess chunk, double[] h, int[] water, int[] c) {
+        int k = (c[1] + 1) * 18 + c[0] + 1;
+        for (int m : AROUND) if (water[k + m] > c[2] && water[k + m] > Math.floor(h[k + m]) && Math.floor(h[k + m]) <= c[3]) return;
+        setBlock(chunk, c[0], c[2], c[1], (c[0] * 7 + c[1] * 3 & 3) == 0 ? MOSSY : STONE);
+        for (int y = c[2] + 1; y <= c[3]; y++) setBlock(chunk, c[0], y, c[1], AIR);
     }
 
     /** The water of a spring in its rock (y), or on its way from there down to the pond (-y). */

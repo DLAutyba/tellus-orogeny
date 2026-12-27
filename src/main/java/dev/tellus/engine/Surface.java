@@ -193,10 +193,12 @@ public final class Surface {
     private static int worn(int x, int z, int y, double at) {
         double broad = blob(0x20D1L, (x + 0.45 * y) / 47, (z - 0.35 * y) / 47), spot = 0.66 * blob(0x20D2L, (x + 0.5 * y) / 13, (z - 0.4 * y) / 13) + 0.34 * blob(0x20D3L, (x - 0.6 * y) / 3.4, (z + 0.7 * y) / 3.4);
         double fresh = 0.5 + 0.6 * (spot - 0.5) + 0.6 * (broad - 0.5) + 0.34 * (Hash.unit(Hash.cell(0x20D6L, Strata.layer(at), 0)) - 0.5);
-        if (fresh > 0.6) return ANDESITE;
+        // (From afar a mountainside is a few great patches, some pale and some dark. Without them it was one grey.)
+        double tone = blob(0x20D7L, (x + 0.6 * y) / 88, (z - 0.5 * y) / 88) + 0.16 * (spot - 0.5);
+        if (fresh > (tone > 0.6 ? 0.42 : tone < 0.4 ? 0.74 : 0.6)) return ANDESITE;
         double streak = 0.6 * blob(0x20D4L, x / 3.1, z / 3.1) + 0.4 * blob(0x20D5L, (x + z) / 13.0, y / 21.0);
-        if (streak > 0.67) return TUFF;
-        return fresh < 0.22 ? COBBLE : STONE;
+        if (streak > (tone < 0.4 ? 0.42 : tone > 0.6 ? 0.74 : 0.67)) return TUFF;
+        return fresh < 0.17 ? COBBLE : STONE;
     }
 
     /** The cliff by a waterfall: the same layers, the soft ones darker with wet, and moss in their hollows. */
@@ -290,7 +292,7 @@ public final class Surface {
                 else if (wet && water[m] < level) lip = true;
             }
             // (Not at the edge of a step: a brook one block wide broke off there. Only in a nook of the bank: where the water of a river comes down a step, it left blocks of grass and stone standing in it.)
-            if (wet && river && !lip && same <= 1 && nextWet <= waterTop && waterTop - top <= 2 && land >= waterTop && dry > 1) {
+            if (wet && river && !lip && same <= 1 && nextWet <= waterTop && (waterTop - top <= 2 || dry == 3) && land >= waterTop && dry > 1) {
                 slope = Math.min(slope, 0.6); // (the bed beside it is no cliff)
                 top = waterTop;
                 wet = false;
@@ -300,6 +302,14 @@ public final class Surface {
                 waterTop = level;
                 wet = true;
                 if (!river) own = (byte) nearKind;
+            }
+        }
+        // Where the water goes down a step its bed lies under the lower water as well: with one block of water over it, strips of
+        // gravel looked out between the steps of every slope.
+        if (wet && (own == RIVER || own == STREAM || own == BROOK)) {
+            for (int q = 0; q < 4; q++) {
+                int m = q == 0 ? k + 1 : q == 1 ? k - 1 : q == 2 ? k + stride : k - stride;
+                if (water[m] > Math.floor(h[m]) && water[m] < waterTop && water[m] >= waterTop - 3) top = Math.min(top, water[m] - 1);
             }
         }
         // A dry corner one or two blocks below the water next to it is raised to the water line,
@@ -446,7 +456,8 @@ public final class Surface {
         r.plant = NO_PLANT;
         r.slide = wet && !ice && waterTop == water[k] && slide != null ? slide[k] & 15 : 8;
         // (None in a strong current: weeds stood in the falling water of waterfalls.)
-        if (wet && own != LAND && power < 0.58 && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14
+        boolean stream = own == RIVER || own == STREAM;
+        if (wet && own != LAND && !stream && power < 0.58 && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14
                 && topBlock != COBBLE && topBlock != MOSSY && topBlock != STONE) {
             double g = own == LAKE ? 0.65 * blob(0x6EA55L, x / 17.0, z / 17.0) + 0.35 * blob(0x6EA56L, x / 6.0, z / 6.0) : blob(0x6EA55L, x / 10.0, z / 10.0);
             int roll = (int) ((rnd >>> 30) % 100);
@@ -457,12 +468,15 @@ public final class Surface {
                 r.plant = waterTop - top >= 3 && roll < 15 ? TALL_SEAGRASS : SEAGRASS;
             }
         }
+        if (wet && stream && !ice && pour == Integer.MIN_VALUE && r.slide == 8 && top >= sea - 14 && topBlock != COBBLE && topBlock != MOSSY && topBlock != STONE) {
+            r.plant = weeds(b, power, waterTop - top, waterTop - sea, x, z, (int) ((rnd >>> 30) % 100));
+        }
         if (wet && own == MARSH && pour == Integer.MIN_VALUE && b != Biomes.TAIGA && !Biomes.snowy(b)
                 && blob(0x11E1L, x / 9.0, z / 9.0) > 0.5 && (rnd >>> 30) % 100 < 16) {
             r.plant = LILY_PAD;
         }
-        // By the banks of a quiet river in wet, warm country leaves float on the water.
-        if (wet && (own == RIVER || own == STREAM) && wetland(b) && power < 0.45 && r.slide == 8 && pour == Integer.MIN_VALUE && waterTop - top <= 2
+        // By the banks of a quiet river leaves float on the water: many in wet, warm country, a few in other green lowlands.
+        if (wet && stream && (wetland(b) || lush(b) > 0.6 && power < 0.3 && top < sea + 40 && blob(0x11E3L, x / 37.0, z / 37.0) > 0.6) && power < 0.45 && r.slide == 8 && pour == Integer.MIN_VALUE && waterTop - top <= 2
                 && blob(0x11E2L, x / 11.0, z / 11.0) > 0.52 && (rnd >>> 30) % 100 < 16) {
             r.plant = LILY_PAD;
         }
@@ -474,6 +488,29 @@ public final class Surface {
         r.filler = filler;
         r.fillerDepth = fillerDepth;
         r.rnd = rnd;
+    }
+
+    /** How well plants grow in the rivers of a country: 1 in the jungle, next to nothing in ice and snow. */
+    private static double lush(int b) {
+        return wetland(b) ? 1 : Biomes.snowy(b) ? 0.12 : sandy(b) ? 0.35 : switch (b) {
+            case Biomes.TAIGA, Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.MONTANE_FOREST, Biomes.ALPINE_MEADOW -> 0.55;
+            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA, Biomes.STEPPE -> 0.6;
+            case Biomes.STONY_PEAKS, Biomes.TUNDRA -> 0.25;
+            default -> 0.8;
+        };
+    }
+
+    /**
+     * What grows on the bed of a river: whole meadows of weed where it runs quietly through warm green lowland, some tufts in the
+     * hills, a few streaming strands in a strong current, nothing in white water. Most at two to four blocks of depth; in the deep the light does not reach.
+     */
+    private static int weeds(int b, double power, int deep, int up, int x, int z, int roll) {
+        double grows = lush(b) * (1 - 0.65 * MathUtil.smoothstep(50, 170, up)) * (1 - 0.74 * MathUtil.smoothstep(0.4, 0.95, power)) * (deep < 2 ? 0.7 : 1 - 0.75 * MathUtil.smoothstep(5, 9, deep));
+        if (grows < 0.08) return NO_PLANT;
+        double patch = 0.62 * blob(0x6EA57L, x / 11.0, z / 11.0) + 0.38 * blob(0x6EA58L, x / 4.5, z / 4.5);
+        // (In a river as little meadows: one by one they were dark specks in the water.)
+        if (patch < 0.7 - 0.37 * grows || roll >= 86) return NO_PLANT;
+        return deep >= 3 && roll < 12 + 34 * grows ? TALL_SEAGRASS : SEAGRASS;
     }
 
     /** How much of the belt of water plants in a lake stays bare: most in cold high ones, least in swamps. */
@@ -647,8 +684,8 @@ public final class Surface {
         double green = blob(0xFA12L, x / 7.0, z / 7.0) + 0.3 * (v - 0.5);
         // (Soil keeps to true ledges. On every block of a steep wall it was brown specks.)
         // (Between the rock and the green of a ledge lies stony earth.)
-        if (green >= 0.38 && green < 0.46 && slope <= 1.1 && !Biomes.snowy(b)) return blob(0xB40FL, x / 2.6, z / 2.6) > 0.5 ? COARSE : COBBLE;
-        return green < 0.38 || slope > 1.1 && !Biomes.snowy(b) ? rock(x, z, top, Strata.fold(x, z)) : green > 0.68 && !Biomes.snowy(b) ? MOSS : ground(b, Math.min(slope, 0.6), v, x, z, top, r);
+        if (green >= 0.38 && green < 0.46 && slope <= 0.9 && !Biomes.snowy(b)) return blob(0xB40FL, x / 2.6, z / 2.6) > 0.5 ? COARSE : COBBLE;
+        return green < 0.38 || slope > 0.9 && !Biomes.snowy(b) ? rock(x, z, top, Strata.fold(x, z)) : green > 0.68 && !Biomes.snowy(b) ? MOSS : ground(b, Math.min(slope, 0.6), v, x, z, top, r);
     }
 
     /** Soil laid bare on the slope over a river. (No plain dirt: grass would grow over it in a day.) */
@@ -892,7 +929,9 @@ public final class Surface {
         // (Snow holds on no steeper ground in its lower belt than higher up: on a wall it was a white patch with a sharp edge.)
         // (On a steep side soil keeps to broad fields: decided block by block it was brown specks all over the rock.)
         if (slope > 0.8 && !snow && b != Biomes.STONY_PEAKS) steep += 2.2 * (0.5 - islands(0x5EF9L, x, z, 40)) * MathUtil.smoothstep(0.8, 1.1, slope);
-        double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW || snow ? 1.05 : 1.45;
+        double limit = b == Biomes.STONY_PEAKS ? 0.3 : b == Biomes.JAGGED_PEAKS ? 0.95 : b == Biomes.ALPINE_MEADOW || snow ? 1.05
+                // (High up soil slides off sooner: grass with brown sides on every step left no wall of rock in one piece.)
+                : MathUtil.lerp(MathUtil.smoothstep(55, 110, top - EngineSettings.SEA_LEVEL), 1.45, 1.12);
         if (steep > limit) {
             r.strata = ROCK;
             r.fold = Strata.fold(x, z);
@@ -906,7 +945,7 @@ public final class Surface {
         // (At the foot of a wall and on its brink as well, where the ground itself is flat already.)
         boolean beside = r.step > 1.3 && r.step - slope > 0.55;
         double away = limit - (beside ? Math.max(steep, 0.55 * r.step) : steep);
-        int thin = away < (beside ? 0.6 : 0.4) ? thinSoil(b, Math.max(0, away), beside, x, z, top) : -1;
+        int thin = away < (beside ? 0.6 : 0.4) ? thinSoil(b, Math.max(0, away), beside && slope < 0.9, x, z, top) : -1;
         if (thin >= 0) return thin;
         return switch (b) {
             case Biomes.STONY_PEAKS -> v < 0.4 ? GRAVEL : GRASS;

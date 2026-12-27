@@ -22,7 +22,13 @@ public record EngineSettings(
         double hillHeight,
         double plateauHeight,
         double coastNoise,
-        Room room) {
+        Room room,
+        Rivers rivers) {
+
+    /** Rivers against the usual ones, 1 each: how broad they are, how many brooks begin, how often there are waterfalls and how high those are. */
+    public record Rivers(double width, double brooks, double falls, double fallHeight) {
+        public static final Rivers USUAL = new Rivers(1, 1, 1, 1);
+    }
 
     /** From the lowest to the highest block of a world. Each has a dimension type of the same name. */
     public enum Room {
@@ -51,6 +57,11 @@ public record EngineSettings(
     public EngineSettings(double plateSize, double landFraction, double beltWidth, double mountainHeight, double titanHeight,
                           double hillHeight, double plateauHeight, double coastNoise) {
         this(plateSize, landFraction, beltWidth, mountainHeight, titanHeight, hillHeight, plateauHeight, coastNoise, Room.STANDARD);
+    }
+
+    public EngineSettings(double plateSize, double landFraction, double beltWidth, double mountainHeight, double titanHeight,
+                          double hillHeight, double plateauHeight, double coastNoise, Room room) {
+        this(plateSize, landFraction, beltWidth, mountainHeight, titanHeight, hillHeight, plateauHeight, coastNoise, room, Rivers.USUAL);
     }
 
     public static final int SEA_LEVEL = 63;

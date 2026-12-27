@@ -131,9 +131,21 @@ class RiverLevelTest {
             if (p.dry || p.stepAt == null && !p.falls()) return;
             for (int k = 0; k <= p.segs; k++) chunks.add((long) Math.floorDiv((int) p.x[k], 16) << 32 | Math.floorDiv((int) p.z[k], 16) & 0xffffffffL);
         });
-        int[] ends = new int[2];
+        // (Down a slope the water stands lower from column to column: there the banks count, see below.)
+        List<double[]> slopes = new ArrayList<>();
+        e.hydrology().forEachRiver(-4400, -4400, 4400, 4400, p -> {
+            for (FallProfile q : new FallProfile[]{p.pa, p.pb}) for (int i = 0; q != null && q.kind == FallProfile.SLOPE && i < q.at.length; i++) {
+                double tg = q == p.pa ? q.at[i] - 0.5 : p.trib ? 0.5 + 0.5 * q.at[i] : 0.5 + q.at[i];
+                if (q.run[i] < 3 || tg < 0 || tg > 1) continue;
+                int k = (int) Math.round(tg * p.segs);
+                synchronized (slopes) {
+                    slopes.add(new double[]{p.x[k], p.z[k], q.run[i] + 6});
+                }
+            }
+        });
+        int[] ends = new int[4];
         new ArrayList<>(chunks).parallelStream().forEach(q -> {
-            int d = 18, x0 = (int) (q >> 32) * 16 - 1, z0 = (int) (long) q * 16 - 1, open = 0, closed = 0;
+            int d = 18, held = 0, spilt = 0, x0 = (int) (q >> 32) * 16 - 1, z0 = (int) (long) q * 16 - 1, open = 0, closed = 0;
             TerrainEngine.Column c = new TerrainEngine.Column();
             double[] h = new double[d * d];
             int[] water = new int[d * d], step = {1, d, -1, -d};
@@ -145,6 +157,16 @@ class RiverLevelTest {
             for (int z = 1; z <= 16; z++) for (int x = 1; x <= 16; x++) {
                 int k = z * d + x, from = -1;
                 if (!wet(h, water, k)) continue;
+                // (The banks of a slope hold the water of the next block up.)
+                int px = x0 + x, pz = z0 + z;
+                if (slopes.stream().anyMatch(u -> Math.hypot(u[0] - px, u[1] - pz) < u[2])) {
+                    for (int s = 0; s < 4; s++) {
+                        if (wet(h, water, k + step[s])) continue;
+                        if (Math.floor(h[k + step[s]]) >= water[k] - 1) held++;
+                        else spilt++;
+                    }
+                    continue;
+                }
                 for (int s = 0; s < 4; s++) if (wet(h, water, k + step[s]) && water[k + step[s]] >= water[k] + 3) from = s;
                 if (from < 0) continue;
                 int up = water[k + step[from]];
@@ -159,11 +181,15 @@ class RiverLevelTest {
             synchronized (ends) {
                 ends[0] += open;
                 ends[1] += closed;
+                ends[2] += spilt;
+                ends[3] += held;
             }
         });
-        System.out.printf("sides of falls: %d open, %d in the rock%n", ends[0], ends[1]);
-        assertTrue(ends[0] + ends[1] > 60, "too few falls: " + (ends[0] + ends[1]));
-        assertTrue(ends[0] <= 0.35 * (ends[0] + ends[1]), ends[0] + " of " + (ends[0] + ends[1]) + " sides of falls stand free");
+        System.out.printf("sides of sheer falls: %d open, %d in the rock; banks of slopes: %d too low, %d hold%n", ends[0], ends[1], ends[2], ends[3]);
+        // (Until 0.8.13 every fall was sheer and 55 of about 180 sides stood free. Few are now: their number counts, not their share.)
+        assertTrue(ends[0] <= 45, ends[0] + " sides of sheer falls stand free");
+        assertTrue(ends[3] > 300, "too few slopes: " + ends[3]);
+        assertTrue(ends[2] <= 0.01 * ends[3], ends[2] + " of " + (ends[2] + ends[3]) + " blocks of the banks of slopes are lower than the water");
     }
 
     private static boolean wet(double[] h, int[] water, int k) {

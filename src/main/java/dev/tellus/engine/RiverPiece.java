@@ -303,8 +303,13 @@ final class RiverPiece {
         double high = stand[i - 1], low = stand[i], whole = Math.floor(high + 1e-4) - Math.floor(low + 1e-4);
         int n = whole < 2 ? 0 : whole < 4 ? 1 : 2;
         double past = (high - s) / Math.max(1e-6, high - low) - late;
+        // (A higher one comes down in a smooth slope and has its pool under that: in one sheet it stood in the hillside like a door.)
+        if (whole >= 4) return whole - 1 - Math.floor(MathUtil.smoothstep(0, SLOPING, past) * (whole - 1) + 0.5);
         return n == 0 ? 0 : n - Math.min(n, Math.max(0, Math.floor(past * (n + 1) + 0.25)));
     }
+
+    /** Which part of its way a higher one of the small falls slopes; the rest is its pool. */
+    private static final double SLOPING = 0.6;
 
     private double waterAt(double tg) {
         return surface(tg, 0, true) - (tribToSea > 0 ? tribToSea * MathUtil.clamp((tg - 0.5) / (coastTg - 0.5), 0, 1) : 0);
@@ -486,6 +491,8 @@ final class RiverPiece {
     boolean pool;
     /** An old arm beside it, or null: centre, radius, half width, how far it opens, which way it lies, level, how long and how askew the loop is. */
     double[] arm;
+    /** A side arm that leaves it and comes back, or null: see {@link Mouths#branch}. */
+    double[] branch;
     /** How much each point belongs to the wet hollow around that source, 0..1, or null. */
     double[] seep;
     /** 1 where the spring has washed a niche with a steep back wall into its hill (see {@link Grotto}), else 0. */
@@ -696,7 +703,10 @@ final class RiverPiece {
         // and half of it at once let the water out.)
         for (int i = 1; i < stand.length; i++) {
             double high = stand[i - 1], low = stand[i];
-            if (s >= low - 0.02) return MathUtil.lerp(MathUtil.smoothstep(0, 0.3, (high - s) / Math.max(1e-6, high - low)), high, low + Math.min(1, glide(i, s, 0.06)));
+            if (s < low - 0.02) continue;
+            double past = (high - s) / Math.max(1e-6, high - low);
+            if (high - low >= 4) return Math.max(MathUtil.lerp(MathUtil.smoothstep(0, SLOPING, past - 0.06), high, low), low + glide(i, s, 0));
+            return MathUtil.lerp(MathUtil.smoothstep(0, 0.3, past), high, low + Math.min(1, glide(i, s, 0.06)));
         }
         return s;
     }

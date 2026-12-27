@@ -18,8 +18,8 @@ class SettingsTest {
             EngineSettings.highlands(),
             EngineSettings.tall(),
             new EngineSettings(14000, 0.55, 1500, 150, 50, 30, 40, 0.5), // plains
-            new EngineSettings(6000, 0.2, 1000, 80, 0, 0, 0, 0), // every slider at its low end
-            new EngineSettings(24000, 0.8, 4000, 600, 350, 140, 180, 1), // and at its high end
+            new EngineSettings(6000, 0.2, 1000, 80, 0, 0, 0, 0, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(0.5, 0.3, 0, 0.5)), // every slider at its low end
+            new EngineSettings(24000, 0.8, 4000, 600, 350, 140, 180, 1, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(2, 2.5, 2.5, 2.5)), // and at its high end
     };
 
     @Test

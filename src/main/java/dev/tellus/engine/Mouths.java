@@ -190,7 +190,7 @@ final class Mouths {
             if (!hub.drainage.ocean(n)) {
                 long down = hub.drainage.next(n);
                 double a = down == NONE || !hub.drainage.ocean(down) ? 0 : hub.levels.acc(n);
-                double w = Streams.width(a);
+                double w = hub.streams.wide(a);
                 if (a >= RIVER_MIN_ACC && w >= 8) {
                     double nx = hub.nodes.nodeX(n), nz = hub.nodes.nodeZ(n), dx = hub.nodes.nodeX(down) - nx, dz = hub.nodes.nodeZ(down) - nz;
                     double len = Math.sqrt(dx * dx + dz * dz);
@@ -508,6 +508,68 @@ final class Mouths {
             if (land < 1 || land > 9) return;
         }
         p.arm = new double[]{ax, az, r, half, open, dirX, dirZ, level, loop, lean};
+    }
+
+    /**
+     * Beside some level reaches of a river a side arm leaves it and comes back further down, around a low island. It is laid
+     * along the river itself: where it leaves (blocks along the river), how long, how far out (its sign is the side), half its width, its level.
+     */
+    void branch(RiverPiece p, long n, double w, long hash) {
+        if (p.arm != null || p.dry || p.trib || p.spring || p.coastal || p.sea || p.falls() || !Double.isNaN(p.lakeAt) || w < 6) return;
+        double cx = p.x[p.segs / 2], cz = p.z[p.segs / 2], own = Hash.unit(Hash.mix(hash + 71)), all = p.way[p.segs];
+        if (own > MathUtil.lerp(hub.courses.mood(cx, cz), 0.2, 0.55) * MathUtil.smoothstep(5, 9, w)) return;
+        double level = Math.floor(p.surface(0, 0, false) + 1e-4);
+        if (level != Math.floor(p.surface(0.999, 0, false) + 1e-4)) return;
+        double half = 0.5 * w * (0.26 + 0.2 * Hash.unit(Hash.mix(hash + 72))) + 0.9, gap = 5 + 0.45 * w + (4 + 0.4 * w) * Hash.unit(Hash.mix(hash + 73));
+        double out = 0.5 * w + gap + half, len = Math.min(0.8 * all, (4.2 + 2.6 * Hash.unit(Hash.mix(hash + 74))) * out), from = 0.1 * all + (0.8 * all - len) * Hash.unit(Hash.mix(hash + 75));
+        if (len < 3.4 * out) return;
+        for (int go = 0; go < 2; go++) {
+            double side = Hash.unit(Hash.mix(hash + 76)) < 0.5 == (go == 0) ? out : -out;
+            if (hub.courses.room(n, side > 0) >= 0.25 && level(p, from, len, side, level)) {
+                p.branch = new double[]{from, len, side, half, level};
+                return;
+            }
+        }
+    }
+
+    /** Whether the land under such an arm is level enough for it, and the river does not bend so hard there that the arm would fold. */
+    private boolean level(RiverPiece p, double from, double len, double side, double level) {
+        TerrainEngine.Column c = new TerrainEngine.Column();
+        for (int q = 0; q <= 8; q++) {
+            double tg = p.tg(from + len * q / 8) * p.segs;
+            int k = (int) MathUtil.clamp(tg, 0, p.segs - 1);
+            double vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], l = Math.max(1e-9, Math.hypot(vx, vz)), t = tg - k;
+            if (p.k[k] * side > 0.55 || p.k[k] * side < -0.9) return false;
+            for (double off : new double[]{side * Math.sin(Math.PI * q / 8), 1.35 * side * Math.sin(Math.PI * q / 8)}) {
+                double px = p.x[k] + t * vx - vz / l * off, pz = p.z[k] + t * vz + vx / l * off;
+                double land = Math.max(hub.falls.groundAt(px, pz, c), hub.drainage.sediment(id((int) Math.round(px / G), (int) Math.round(pz / G)))) - level;
+                if (land < 0.6 || land > 8) return false;
+            }
+        }
+        return true;
+    }
+
+    /** How high the land stands at a column by such an arm, or positive infinity far from it: its bed, its edge, a low island and a gentle outer side. */
+    double besideBranch(RiverPiece p, double x, double z) {
+        double[] b = p.branch;
+        double far = Math.abs(b[2]) * 1.4 + 40, best = 1e18, along = 0, across = 0;
+        for (int k = 0; k < p.segs; k++) {
+            if (p.way[k + 1] < b[0] - 12 || p.way[k] > b[0] + b[1] + 12) continue;
+            double vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], l2 = Math.max(1e-9, vx * vx + vz * vz), t = MathUtil.clamp(((x - p.x[k]) * vx + (z - p.z[k]) * vz) / l2, 0, 1);
+            double ox = x - p.x[k] - t * vx, oz = z - p.z[k] - t * vz, d = ox * ox + oz * oz;
+            if (d >= best) continue;
+            best = d;
+            along = p.way[k] + t * Math.sqrt(l2);
+            across = Math.sqrt(d) * Math.signum(vx * oz - vz * ox);
+        }
+        if (best > far * far) return Double.POSITIVE_INFINITY;
+        double q = MathUtil.clamp((along - b[0]) / b[1], 0, 1), wave = bedNoise.sample(x / 31 + 7.7, z / 31 - 21.4), other = bedNoise.sample(x / 11 - 3.1, z / 11 + 9.6);
+        // (It wavers like any river, and its banks are not parallel.)
+        double middle = b[2] * Math.pow(Math.sin(Math.PI * q), 0.8) * (1 + 0.13 * wave), lean = b[2] * Math.PI / b[1] * Math.cos(Math.PI * q);
+        double e = Math.abs(across - middle) / Math.sqrt(1 + lean * lean) - b[3] * (1 + 0.3 * other + 0.15 * wave);
+        if (along <= b[0] || along >= b[0] + b[1]) e = Math.hypot(Math.max(0, e), Math.min(Math.abs(along - b[0]), Math.abs(along - b[0] - b[1])));
+        boolean island = Math.abs(across) < Math.abs(middle) && across * middle > 0;
+        return b[4] + (e < 0 ? Math.max(-0.9 - 0.35 * b[3], 0.6 * e - 0.15) : 0.15 + 0.14 * Math.min(e, 3) + (island ? 0.08 : 0.4) * Math.max(0, e - 3));
     }
 
     /** How high the land stands at a column by an old arm (see {@link #leaveArm}): its bed, its edge, then a gentle side. */

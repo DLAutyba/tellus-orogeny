@@ -230,7 +230,7 @@ final class Erosion {
                 // Low rubble all along the foot, and here and there a cone out of it: one big one to two or three small, and
                 // for a long way none. Its tip lies inside the chute. (Alike and out in the open they were molehills.)
                 double sort = Hash.unit(Hash.mix(e + 2)), many = kinds.sample((ox + x) * CELL / 150 + 15.2, (oz + z) * CELL / 150 - 27.9);
-                heap(h, cone, n, ox, oz, fx, fz, foot, 3 + 4 * sort, 2.6);
+                heap(h, cone, n, ox, oz, fx, fz, foot, 4.5 + 5 * sort, 2.6);
                 if (many < -0.12) continue;
                 int tip = Math.min(count - 1, 3);
                 double high = sort < 0.36 ? MathUtil.clamp((0.22 + 0.3 * sort) * fall, 9, CONE) : MathUtil.clamp((0.06 + 0.1 * sort) * fall, 6, 14);

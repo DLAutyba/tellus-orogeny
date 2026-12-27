@@ -50,7 +50,7 @@ final class Streams {
         if (hub.drainage.ocean(n)) return NOTHING;
         double a = hub.levels.acc(n);
         if (a >= RIVER_MIN_ACC) return WATER;
-        boolean channel = head(n, a);
+        boolean channel = head(n, a * hub.rivers.brooks());
         // (Less than RIVER_MIN_ACC gathers here, so there are few nodes above and this soon ends.)
         for (int d = 0; d < 8 && !channel; d++) {
             long m = Drainage.step(n, d);
@@ -101,6 +101,12 @@ final class Streams {
     static final double SOURCE_WIDTH = 2.6;
 
     /** River width in blocks for a discharge. */
+    double wide(double acc) {
+        double times = hub.rivers.width();
+        return times == 1 ? width(acc) : MathUtil.clamp(times * width(acc), 1.7, 300);
+    }
+
+    /** River width in blocks for a discharge, before the setting of the world. */
     static double width(double acc) {
         // (A brook is at least so wide that its water never breaks up on a slanting course.)
         return MathUtil.clamp(3 * StrictMath.pow(acc / RIVER_MIN_ACC, 0.48), 1.7, 150);
@@ -111,7 +117,7 @@ final class Streams {
      * desert nothing does, and the rare floods leave a broad flat bed.
      */
     double bedWidth(long n, double acc) {
-        double w = width(acc);
+        double w = wide(acc);
         // (Three to five blocks for the small ones: narrower, a brook looks like a ditch, and its water breaks up into single blocks.)
         if (acc >= RIVER_MIN_ACC || stream(n) != DRY) return Math.max(w, 2.6 + 0.48 * w);
         double bare = MathUtil.smoothstep(0.24, 0.06, hub.nodes.moist(n));

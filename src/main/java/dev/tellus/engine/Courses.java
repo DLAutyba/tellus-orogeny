@@ -156,7 +156,7 @@ final class Courses {
             double sp = Math.hypot(vx, vz), cross = Math.abs(vx * uz - vz * ux);
             if (cross > 1e-9) radius = Math.min(radius, sp * sp * sp / cross);
         }
-        double w = Streams.width(hub.levels.acc(n)), big = MathUtil.smoothstep(BAR_WIDTH, 24, w), need = MathUtil.lerp(big, 1.6, 2.6) * w;
+        double w = hub.streams.wide(hub.levels.acc(n)), big = MathUtil.smoothstep(BAR_WIDTH, 24, w), need = MathUtil.lerp(big, 1.6, 2.6) * w;
         if (radius < need) {
             // (A big river cuts such a corner off: the chord of the nodes themselves, twice as far.)
             double s = Math.min(0.7, 1 - radius / need) * (1 + big);
@@ -569,7 +569,7 @@ final class Courses {
         double l = 0, r = 0;
         long d = hub.drainage.next(n), m = mainUpstream(n);
         if (m != NONE && shifted(n, q)) {
-            double w = Streams.width(hub.levels.acc(n)), size = bendSize(bendLength(w), w);
+            double w = hub.streams.wide(hub.levels.acc(n)), size = bendSize(bendLength(w), w);
             coursePoint(n, q);
             double x = q[0], z = q[1];
             coursePoint(m, q);

@@ -35,6 +35,7 @@ public final class TellusClient {
     @SubscribeEvent
     public static void setUp(FMLClientSetupEvent event) {
         NeoForge.EVENT_BUS.addListener(ClientCurrent::onTick);
+        NeoForge.EVENT_BUS.addListener(Spray::onTick);
         NeoForge.EVENT_BUS.addListener(ClientCurrent::onLeave);
         NeoForge.EVENT_BUS.addListener(TellusClient::onTick);
     }
