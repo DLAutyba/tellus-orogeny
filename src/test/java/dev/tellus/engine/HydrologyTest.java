@@ -14,15 +14,15 @@ class HydrologyTest {
         int rivers = 0;
         for (int i = -90; i < 90; i += 3) {
             for (int j = -90; j < 90; j += 3) {
-                long n = Hydrology.id(i, j);
-                if (h.ocean(n)) continue;
-                if (h.acc(n) >= Hydrology.RIVER_MIN_ACC) rivers++;
+                long n = RiverNodes.id(i, j);
+                if (h.drainage.ocean(n)) continue;
+                if (h.levels.acc(n) >= RiverNodes.RIVER_MIN_ACC) rivers++;
                 int steps = 0;
-                for (long cur = n; cur != Hydrology.NONE; cur = h.next(cur)) {
-                    long nx = h.next(cur);
-                    if (nx != Hydrology.NONE && !h.ocean(nx)) {
-                        assertTrue(h.surf(nx) <= h.surf(cur) + 1e-3, "uphill at " + Hydrology.ni(cur) + "," + Hydrology.nj(cur));
-                        assertTrue(h.acc(nx) >= h.acc(cur) - 1e-3, "water lost at " + Hydrology.ni(cur) + "," + Hydrology.nj(cur));
+                for (long cur = n; cur != RiverNodes.NONE; cur = h.drainage.next(cur)) {
+                    long nx = h.drainage.next(cur);
+                    if (nx != RiverNodes.NONE && !h.drainage.ocean(nx)) {
+                        assertTrue(h.levels.surf(nx) <= h.levels.surf(cur) + 1e-3, "uphill at " + RiverNodes.ni(cur) + "," + RiverNodes.nj(cur));
+                        assertTrue(h.levels.acc(nx) >= h.levels.acc(cur) - 1e-3, "water lost at " + RiverNodes.ni(cur) + "," + RiverNodes.nj(cur));
                     }
                     assertTrue(++steps < 5000, "endless river from " + i + "," + j);
                 }
@@ -36,14 +36,14 @@ class HydrologyTest {
         Hydrology a = new TerrainEngine(SEED, EngineSettings.defaults()).hydrology();
         Hydrology b = new TerrainEngine(SEED, EngineSettings.defaults()).hydrology();
         // Warm b up from a far corner first, so its caches fill in a different order.
-        for (int i = 120; i > 40; i -= 7) b.acc(Hydrology.id(i, -i));
+        for (int i = 120; i > 40; i -= 7) b.levels.acc(RiverNodes.id(i, -i));
         for (int i = -50; i < 50; i += 4) {
             for (int j = 50; j > -50; j -= 4) {
-                long n = Hydrology.id(i, j);
-                if (a.ocean(n)) continue;
-                assertEquals(a.next(n), b.next(n), "next at " + i + "," + j);
-                assertEquals(a.acc(n), b.acc(n), 1e-3, "acc at " + i + "," + j);
-                assertEquals(a.surf(n), b.surf(n), 1e-3, "surface at " + i + "," + j);
+                long n = RiverNodes.id(i, j);
+                if (a.drainage.ocean(n)) continue;
+                assertEquals(a.drainage.next(n), b.drainage.next(n), "next at " + i + "," + j);
+                assertEquals(a.levels.acc(n), b.levels.acc(n), 1e-3, "acc at " + i + "," + j);
+                assertEquals(a.levels.surf(n), b.levels.surf(n), 1e-3, "surface at " + i + "," + j);
             }
         }
     }
@@ -56,16 +56,16 @@ class HydrologyTest {
             Hydrology h = new TerrainEngine(seed, EngineSettings.defaults()).hydrology();
             for (int i = -60; i <= 60; i++) {
                 for (int j = -60; j <= 60; j++) {
-                    long n = Hydrology.id(i, j);
-                    if (h.ocean(n) || Hydrology.width(h.acc(n)) < 8) continue;
-                    Hydrology.Piece p = h.cachedPiece(n);
+                    long n = RiverNodes.id(i, j);
+                    if (h.drainage.ocean(n) || Streams.width(h.levels.acc(n)) < 8) continue;
+                    RiverPiece p = h.courses.cachedPiece(n);
                     if (p == null || p.dry) continue;
                     double len = 0;
                     for (int k = 0; k < p.segs; k++) len += Math.hypot(p.x[k + 1] - p.x[k], p.z[k + 1] - p.z[k]);
                     along += len;
                     straight += Math.hypot(p.x[p.segs] - p.x[0], p.z[p.segs] - p.z[0]);
-                    long d = h.next(n);
-                    Hydrology.Piece q = p.trib || d == Hydrology.NONE || h.ocean(d) ? null : h.cachedPiece(d);
+                    long d = h.drainage.next(n);
+                    RiverPiece q = p.trib || d == RiverNodes.NONE || h.drainage.ocean(d) ? null : h.courses.cachedPiece(d);
                     if (q == null) continue;
                     assertEquals(0, Math.hypot(q.x[0] - p.x[p.segs], q.z[0] - p.z[p.segs]), 0.01, "gap in a river at " + i + "," + j);
                 }
@@ -96,7 +96,7 @@ class HydrologyTest {
     /** Waterfalls around the origin, biggest first: they are where water is most likely to spill. */
     private static java.util.List<double[]> falls(Hydrology h, int count) {
         java.util.List<double[]> all = new java.util.ArrayList<>();
-        h.forEachFall(-12000, -12000, 12000, 12000, (x, z, height, tiers, w) -> all.add(new double[]{x, z, height}));
+        h.falls.forEachFall(-12000, -12000, 12000, 12000, (x, z, height, tiers, w) -> all.add(new double[]{x, z, height}));
         all.sort((a, b) -> Double.compare(b[2], a[2]));
         return all.subList(0, Math.min(count, all.size()));
     }
@@ -148,12 +148,12 @@ class HydrologyTest {
         java.util.Map<Long, Double> lakes = new java.util.HashMap<>();
         for (int i = -110; i < 110; i++) {
             for (int j = -110; j < 110; j++) {
-                Hydrology.Lake l = first.wetLakeAt(Hydrology.id(i, j));
+                RiverNodes.Lake l = first.drainage.wetLakeAt(RiverNodes.id(i, j));
                 if (l != null) lakes.put(l.pit, l.water);
             }
         }
         assertTrue(lakes.size() >= 5, "too few lakes: " + lakes.size());
-        lakes.forEach((pit, water) -> assertEquals(water, fresh.water(pit), "lake of node " + pit));
+        lakes.forEach((pit, water) -> assertEquals(water, fresh.drainage.water(pit), "lake of node " + pit));
     }
 
     @Test

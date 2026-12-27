@@ -21,7 +21,7 @@ public final class TreeShapes {
 
     public enum Kind { OAK, OLD_OAK, BIRCH, SPRUCE, PINE, CROOKED_PINE, WILLOW, ACACIA, DARK_OAK, JUNGLE, CHERRY, DEAD, BUSH }
 
-    /** A tree at the origin. Logs with the way they lie (0 up, 1 along x, 2 along z), leaves with their distance to the wood. */
+    /** A tree at the origin. Logs with the way they lie (0 up, 1 along x, 2 along z, 3 bark all round: no sawn end shows), leaves with their distance to the wood. */
     public record Shape(byte[] logs, byte[] leaves, int trunk) {
         public int height() {
             int top = 0;
@@ -118,7 +118,8 @@ public final class TreeShapes {
                     stemZ[h] = z;
                 }
                 // (Straight at the foot. Bent: first one way, then back.)
-                double t = Math.max(0, h / (double) high - 0.2) / 0.8, off = frame == 3 ? lean * 0.9 * Math.sin(Math.PI * 1.1 * t) : lean * t * t;
+                // (A birch bends only up in its crown: lower down the bare white trunk had a knee.)
+                double foot = kind == Kind.BIRCH ? 0.5 : 0.32, t = Math.max(0, h / (double) high - foot) / (1 - foot), off = frame == 3 ? lean * 0.9 * Math.sin(Math.PI * 1.1 * t) : lean * t * t;
                 int tx = (int) Math.round(off * Math.cos(way)), tz = (int) Math.round(off * Math.sin(way));
                 for (int k = 0; k < thick * thick; k++) log(x + k % thick, h, z + k / thick, 0);
                 // (One step sideways at a time, and both pieces touch: else the upper part hung in the air.)
@@ -206,7 +207,14 @@ public final class TreeShapes {
             int stem = Math.max(clear + 1, high - by(1, 2, 3, 3));
             double[] top = trunk(stem, thick, frame == 2 ? 0 : lean);
             if (age == YOUNG) {
-                cloud(top[0], stem - 0.5, top[2], wide, 1.4);
+                // (Two uneven tufts, one over the other: a single one was a cube on a stick.)
+                double out = 2 * Math.PI * r.nextDouble();
+                cloud(top[0], stem - 0.6, top[2], wide + 0.5, 1.3);
+                cloud(top[0] + 0.8 * Math.cos(out), stem + 0.9, top[2] + 0.8 * Math.sin(out), wide - 0.1, 1.2);
+                for (int k = 0; k < 4; k++) {
+                    double way = out + 1.6 * k;
+                    leaf((int) Math.round(top[0] + (wide + 0.9) * Math.cos(way)), stem - 1 - (k & 1), (int) Math.round(top[2] + (wide + 0.9) * Math.sin(way)));
+                }
                 return 1;
             }
             int arms = by(0, 3, 5, 7) + r.nextInt(2);
@@ -215,7 +223,7 @@ public final class TreeShapes {
                 double t = a / (double) (arms - 1), way = turn + 2.4 * a, from = MathUtil.lerp(t, clear + 0.5, stem - 1.0), f = full(way, t);
                 if (f < 0.2) continue;
                 double out = (wide - 0.75 * puff) * f * between(0.8, 1.1) * (1 - 0.35 * t * t);
-                double[] e = arm(stemX[(int) Math.round(from)] + (thick - 1) / 2.0, from, stemZ[(int) Math.round(from)] + (thick - 1) / 2.0, way, out, between(0.3, 0.55) + 0.3 * t, 0.3);
+                double[] e = arm(stemX[(int) Math.round(from)] + (thick - 1) / 2.0, from, stemZ[(int) Math.round(from)] + (thick - 1) / 2.0, way, out, between(0.45, 0.75) + 0.3 * t, 0.3); // (level ones were beams under the crown)
                 cloud(e[0], e[1] + 0.5, e[2], puff * between(0.85, 1.15), tall);
             }
             if (frame == 2) {
@@ -273,8 +281,8 @@ public final class TreeShapes {
                 for (int h = -1; h < h2 - 1; h++) {
                     log(px, h, pz, 0);
                     // (Outwards one block at a time, each piece on the one before it.)
-                    if (h > h2 / 3 && px != 2 * x) log(px += Integer.signum(x), h, pz, 0);
-                    else if (h > h2 / 3 && pz != 2 * z) log(px, h, pz += Integer.signum(z), 0);
+                    if (h > 0.55 * h2 && px != 2 * x) log(px += Integer.signum(x), h, pz, 0);
+                    else if (h > 0.55 * h2 && pz != 2 * z) log(px, h, pz += Integer.signum(z), 0);
                 }
                 crownOval(new double[] {2 * x, 0, 2 * z}, Math.min(h2 - 3, clear), h2, 0.8 * wide, true);
             }
@@ -322,6 +330,8 @@ public final class TreeShapes {
                 double left = (high + 1 - h) / (double) (high + 1 - clear), tier = ((h + phase * step) % step) / step;
                 boolean missing = crown == 3 && age > YOUNG && r.nextInt(5) == 0;
                 double rr = wide * Math.pow(left, 0.75) * (1 - 0.42 * tier) * between(0.92, 1.08) * (missing ? 0.45 : 1);
+                // (The lowest boughs are short: all of full length they made one flat ceiling over the wood.)
+                if (age > HALF && h < clear + 3) rr *= 0.45 + 0.2 * (h - clear);
                 boolean broad = thick > 1 && h <= 0.72 * high + 1;
                 ring(0, h, 0, rr, h < stem ? 1 : 0, rr < 1.6 ? 0 : 0.2);
                 // (Around a trunk two blocks wide both sides need their leaves.)
@@ -371,16 +381,17 @@ public final class TreeShapes {
             double way = 2 * Math.PI * r.nextDouble(), lean = by(0.6, 1.4, 2.6, 4) * (frame == 0 ? 0.5 : frame == 3 ? 1.4 : 1);
             int lx = 0, lz = 0;
             for (int h = -2; h < high; h++) {
-                double t = Math.max(0, h) / (double) high, off = lean * t + (frame == 2 ? 0.8 * Math.sin(5 * t) : 0);
+                // (Upright at the foot: a log lay there beside it.)
+                double t = Math.max(0, h - 2) / (double) high, off = lean * t + (frame == 2 ? 0.8 * Math.sin(5 * t) : 0);
                 int x = (int) Math.round(off * Math.cos(way)), z = (int) Math.round(off * Math.sin(way));
                 if (x != lx || z != lz) log(x, h - 1, z, Math.abs(x - lx) > 0 ? 1 : 2);
                 if (x != lx && z != lz) log(x, h - 1, lz, 1);
                 log(x, h, z, 0);
                 lx = x;
                 lz = z;
-                if (age >= HALF && h > 1 && h < high - 2 && r.nextInt(3) == 0) {
+                if (age >= HALF && h > 2 && h > 0.35 * high && h < high - 2 && r.nextInt(3) == 0) {
                     double[] e = arm(x, h, z, way + between(-1.1, 1.1), by(1, 1, 2, 3), 0.2, 0);
-                    cloud(e[0], e[1] + 0.3, e[2], by(1, 1.2, 1.6, 1.9), 0.7);
+                    cloud(e[0], e[1] + 0.2, e[2], by(1, 1.5, 1.8, 2.1), 1.05);
                 }
             }
             cloud(lx, high - 0.6, lz, by(1.2, 1.9, 2.5, 3.0), 0.8);
@@ -573,7 +584,12 @@ public final class TreeShapes {
                 to[at] = (byte) ((k >> 16) - 64);
                 to[at + 1] = (byte) ((k >> 8 & 255) - 64);
                 to[at + 2] = (byte) ((k & 255) - 64);
-                to[at + 3] = (log ? wood : far).get(k).byteValue();
+                int as = (log ? wood : far).get(k);
+                if (log) {
+                    int on = as == 1 ? 1 << 16 : as == 2 ? 1 : 1 << 8;
+                    if (!wood.containsKey(k + on) || as > 0 && !wood.containsKey(k - on)) as = 3;
+                }
+                to[at + 3] = (byte) as;
                 if (log) a += 4;
                 else b += 4;
             }

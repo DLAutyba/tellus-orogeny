@@ -15,8 +15,8 @@ class RiverLevelTest {
     private static final long[] SEEDS = {12345, 42, 502383406729115088L};
     private static final int R = 9000;
 
-    private static List<Hydrology.Piece> calmRivers(TerrainEngine e) {
-        List<Hydrology.Piece> all = new ArrayList<>();
+    private static List<RiverPiece> calmRivers(TerrainEngine e) {
+        List<RiverPiece> all = new ArrayList<>();
         e.hydrology().forEachRiver(-R, -R, R, R, p -> {
             if (p.steep < 0.4 && !p.falls() && !p.coastal && !p.trib && p.w[p.segs / 2] >= 7) all.add(p);
         });
@@ -26,9 +26,9 @@ class RiverLevelTest {
     @Test
     void lowlandRiversKeepTheirLevel() {
         for (long seed : SEEDS) {
-            List<Hydrology.Piece> all = calmRivers(new TerrainEngine(seed, EngineSettings.defaults()));
+            List<RiverPiece> all = calmRivers(new TerrainEngine(seed, EngineSettings.defaults()));
             int level = 0;
-            for (Hydrology.Piece p : all) {
+            for (RiverPiece p : all) {
                 if (Math.floor(p.surface(0, 0, false)) == Math.floor(p.surface(1, 0, false))) level++;
             }
             System.out.printf("seed %d: %d of %d calm pieces without a step%n", seed, level, all.size());
@@ -44,7 +44,7 @@ class RiverLevelTest {
         for (long seed : SEEDS) {
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             TerrainEngine.Column c = new TerrainEngine.Column();
-            for (Hydrology.Piece p : calmRivers(e)) {
+            for (RiverPiece p : calmRivers(e)) {
                 for (int k = 1; k < p.segs; k += 3) {
                     double dx = p.x[k + 1] - p.x[k], dz = p.z[k + 1] - p.z[k], l = Math.max(1e-9, Math.hypot(dx, dz));
                     int water = (int) Math.floor(p.surface((double) k / p.segs, 0, true));

@@ -5,18 +5,18 @@ public final class FallProbe {
     public static void main(String[] args) {
         TerrainEngine e = new TerrainEngine(Long.parseLong(args[0]), EngineSettings.defaults());
         Hydrology h = e.hydrology();
-        int r = 20480 / Hydrology.G;
+        int r = 20480 / RiverNodes.G;
         int[] links = new int[5], falls = new int[5], mains = new int[5];
         for (int i = -r; i < r; i++) {
             for (int j = -r; j < r; j++) {
-                long n = Hydrology.id(i, j);
-                if (h.ocean(n) || h.acc(n) < Hydrology.RIVER_MIN_ACC) continue;
-                long d = h.next(n);
-                if (d == Hydrology.NONE || h.ocean(d)) continue;
-                double drop = h.surf(n) - h.surf(d);
+                long n = RiverNodes.id(i, j);
+                if (h.drainage.ocean(n) || h.levels.acc(n) < RiverNodes.RIVER_MIN_ACC) continue;
+                long d = h.drainage.next(n);
+                if (d == RiverNodes.NONE || h.drainage.ocean(d)) continue;
+                double drop = h.levels.surf(n) - h.levels.surf(d);
                 int c = drop < 6 ? 0 : drop < 15 ? 1 : drop < 30 ? 2 : drop < 60 ? 3 : 4;
                 links[c]++;
-                Hydrology.Profile p = h.profile(n);
+                FallProfile p = h.falls.profile(n);
                 if (p.falls() > 0) {
                     falls[c]++;
                 }
@@ -25,7 +25,7 @@ public final class FallProbe {
         System.out.println("drop <6,<15,<30,<60,60+ links " + java.util.Arrays.toString(links));
         System.out.println("with falls                  " + java.util.Arrays.toString(falls));
         java.util.List<double[]> all = new java.util.ArrayList<>();
-        h.forEachFall(-20480, -20480, 20480, 20480, (x, z, hg, tiers, w) -> all.add(new double[]{x, z, hg, tiers, w}));
+        h.falls.forEachFall(-20480, -20480, 20480, 20480, (x, z, hg, tiers, w) -> all.add(new double[]{x, z, hg, tiers, w}));
         all.sort((a, b) -> Double.compare(b[2], a[2]));
         for (int k = 0; k < Math.min(12, all.size()); k++) {
             double[] q = all.get(k);

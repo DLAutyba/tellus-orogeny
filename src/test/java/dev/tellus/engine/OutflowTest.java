@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Where the water goes in the end: into the sea or, in dry country, into a lake without a way out. */
 class OutflowTest {
-    private static final int HALF = 6000 / Hydrology.G;
+    private static final int HALF = 6000 / RiverNodes.G;
 
     @Test
     void riversDoNotEndInSmallPits() {
@@ -20,11 +20,11 @@ class OutflowTest {
             Hydrology h = engine.hydrology();
             for (int i = -HALF; i <= HALF; i++) {
                 for (int j = -HALF; j <= HALF; j++) {
-                    long n = Hydrology.id(i, j);
-                    if (h.ocean(n) || !h.runs(n) || Hydrology.width(h.acc(n)) < 8) continue;
-                    long d = h.next(n);
-                    if (d == Hydrology.NONE || !h.ocean(d)) continue;
-                    assertTrue(openWater(engine, h.nodeX(d), h.nodeZ(d)), "seed " + seed + ": river ends in a pit at " + h.nodeX(d) + "," + h.nodeZ(d));
+                    long n = RiverNodes.id(i, j);
+                    if (h.drainage.ocean(n) || !h.streams.runs(n) || Streams.width(h.levels.acc(n)) < 8) continue;
+                    long d = h.drainage.next(n);
+                    if (d == RiverNodes.NONE || !h.drainage.ocean(d)) continue;
+                    assertTrue(openWater(engine, h.nodes.nodeX(d), h.nodes.nodeZ(d)), "seed " + seed + ": river ends in a pit at " + h.nodes.nodeX(d) + "," + h.nodes.nodeZ(d));
                 }
             }
         });
@@ -42,12 +42,12 @@ class OutflowTest {
                 Set<Long> seen = new HashSet<>();
                 ArrayDeque<int[]> open = new ArrayDeque<>();
                 open.add(new int[]{i0, j0});
-                seen.add(Hydrology.id(i0, j0));
+                seen.add(RiverNodes.id(i0, j0));
                 while (!open.isEmpty() && seen.size() < need) {
                     int[] p = open.poll();
                     for (int q = 0; q < 4; q++) {
                         int i = p[0] + (q == 0 ? 1 : q == 1 ? -1 : 0), j = p[1] + (q == 2 ? 1 : q == 3 ? -1 : 0);
-                        if (low(engine, i * step, j * step, c) && seen.add(Hydrology.id(i, j))) open.add(new int[]{i, j});
+                        if (low(engine, i * step, j * step, c) && seen.add(RiverNodes.id(i, j))) open.add(new int[]{i, j});
                     }
                 }
                 if (seen.size() >= need) return true; // (else a puddle beside the mouth)
@@ -67,15 +67,15 @@ class OutflowTest {
         Hydrology h = engine.hydrology();
         TerrainEngine.Column c = new TerrainEngine.Column();
         Set<Long> closed = new HashSet<>();
-        for (int i = -8000 / Hydrology.G; i <= 8000 / Hydrology.G; i++) {
-            for (int j = -8000 / Hydrology.G; j <= 8000 / Hydrology.G; j++) {
-                long n = Hydrology.id(i, j);
-                if (h.ocean(n)) continue;
-                Hydrology.Lake lake = h.wetLakeAt(n);
-                if (lake == null || lake.outlet != Hydrology.NONE || !closed.add(lake.pit)) continue;
-                assertTrue(h.rain(lake.pit) < 0.42, "a lake without a way out in wet country");
-                engine.sample((int) h.nodeX(lake.pit), (int) h.nodeZ(lake.pit), c);
-                assertTrue(c.waterTop > Math.floor(c.height), "no water in the lake at " + h.nodeX(lake.pit) + "," + h.nodeZ(lake.pit));
+        for (int i = -8000 / RiverNodes.G; i <= 8000 / RiverNodes.G; i++) {
+            for (int j = -8000 / RiverNodes.G; j <= 8000 / RiverNodes.G; j++) {
+                long n = RiverNodes.id(i, j);
+                if (h.drainage.ocean(n)) continue;
+                RiverNodes.Lake lake = h.drainage.wetLakeAt(n);
+                if (lake == null || lake.outlet != RiverNodes.NONE || !closed.add(lake.pit)) continue;
+                assertTrue(h.nodes.rain(lake.pit) < 0.42, "a lake without a way out in wet country");
+                engine.sample((int) h.nodes.nodeX(lake.pit), (int) h.nodes.nodeZ(lake.pit), c);
+                assertTrue(c.waterTop > Math.floor(c.height), "no water in the lake at " + h.nodes.nodeX(lake.pit) + "," + h.nodes.nodeZ(lake.pit));
             }
         }
         assertFalse(closed.isEmpty(), "no such lake around the origin of seed 115");

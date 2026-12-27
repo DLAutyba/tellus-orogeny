@@ -1,0 +1,256 @@
+package dev.tellus.engine;
+
+import static dev.tellus.engine.RiverNodes.*;
+
+/**
+ * How the water surface falls from one node to the next. Most of the way it slopes evenly
+ * (in Minecraft: one-block steps, which flow as small rapids). Some links put most of their
+ * drop into waterfalls instead: one fall, or several tiers with pools between them. On a wide
+ * river the middle of the lip recedes upstream, so the fall is a horseshoe.
+ */
+final class FallProfile {
+    private static final double[] NO_FALLS = new double[0];
+    /** Upstream node of the link (two threads may build equal profiles: compare this). */
+    final long node;
+    /** Surface at the upstream node, drop spread evenly, link length in blocks, whole drop. */
+    final double top, lin, len, drop;
+    /** Falls: position along the link (0..1), height, pool depth and pool length. */
+    final double[] at, height, poolDepth, poolLen;
+    /** How far the middle of the lip recedes, within this half width of the channel. */
+    final double horseshoe, horseHalf;
+    /** Without falls: the surface at evenly spaced points of the link, or null for an even slope. */
+    final double[] levels;
+    /** How the water falls: in one sheet or over a ledge or two; over how many blocks above each lip. */
+    static final int PLUNGE = 0, STAIR = 1;
+    final int kind;
+    final double[] run;
+    private final double[][] ledges;
+    final long salt;
+
+    /** A link whose water follows its ground: level reaches and rapids. */
+    FallProfile(long node, double len, double[] levels) {
+        this.node = node;
+        this.top = levels[0];
+        this.len = Math.max(1, len);
+        this.at = this.height = this.poolDepth = this.poolLen = NO_FALLS;
+        this.lin = this.drop = levels[0] - levels[levels.length - 1];
+        this.horseshoe = this.horseHalf = 0;
+        this.levels = levels;
+        this.kind = PLUNGE;
+        this.run = NO_FALLS;
+        this.ledges = null;
+        this.salt = 0;
+    }
+
+    FallProfile(long node, double top, double drop, double len) {
+        this(node, top, drop, len, NO_FALLS, NO_FALLS, 0, 0, PLUNGE, NO_FALLS, 0);
+    }
+
+    FallProfile(long node, double top, double drop, double len, double[] at, double[] height, double width, double horseshoe, int kind, double[] run, long salt) {
+        this.node = node;
+        this.kind = kind;
+        this.run = run;
+        this.ledges = new double[at.length][];
+        // (A sheet of water is preceded by a sill or two, where the river gathers speed.)
+        for (int i = 0; i < at.length; i++) {
+            ledges[i] = kind == STAIR ? ledges(height[i], salt + 100 * i) : height[i] < 9 ? new double[]{0, 1 / height[i]}
+                    : new double[]{0, 1 / height[i], 0.3 + 0.4 * Hash.unit(Hash.mix(salt + 100 * i)), 2 / height[i]};
+        }
+        this.salt = salt;
+        this.top = top;
+        this.len = Math.max(1, len);
+        this.at = at;
+        this.height = height;
+        double falls = 0;
+        this.poolDepth = new double[at.length];
+        this.poolLen = new double[at.length];
+        for (int i = 0; i < at.length; i++) {
+            falls += height[i];
+            poolDepth[i] = Math.min(Math.min(9, 1.5 + 0.3 * height[i]), 1.5 + 0.8 * width);
+            poolLen[i] = Math.max(4, 0.5 * width + 3 + 0.12 * height[i]);
+        }
+        this.lin = drop - falls;
+        this.drop = drop;
+        this.horseshoe = horseshoe;
+        this.horseHalf = width * 0.5;
+        this.levels = null;
+    }
+
+    /** Share of fall i that lies behind the water this many blocks past its lip. */
+    private double fallen(int i, double past) {
+        if (past >= 0) return 1;
+        double r = run[i];
+        if (past <= -r) return 0;
+        double f = 1 + past / r, done = 0;
+        double[] l = ledges[i];
+        for (int j = 0; j < l.length && f >= l[j]; j += 2) done = l[j + 1];
+        return done;
+    }
+
+    /**
+     * Ledges of unequal height and depth: where each begins (0..1 along the run) and what share has fallen by then.
+     * (Few: a ledge for every four blocks was a flight of stairs. The rest falls sheer past the lip.)
+     */
+    private static double[] ledges(double height, long s) {
+        int n = height < 9 ? 1 : height < 22 ? 2 : 3;
+        double[] l = new double[2 * n];
+        double all = 0, wide = 0;
+        for (int j = 0; j < n; j++) {
+            l[2 * j] = wide;
+            wide += 0.4 + 1.2 * Hash.unit(Hash.mix(s + 60 + j));
+            l[2 * j + 1] = all += 0.35 + 1.3 * Hash.unit(Hash.mix(s + 40 + j));
+        }
+        all /= 0.3 + 0.15 * Hash.unit(Hash.mix(s + 90)); // what the ledges take of the whole height
+        for (int j = 0; j < n; j++) {
+            l[2 * j] /= wide;
+            l[2 * j + 1] /= all;
+        }
+        return l;
+    }
+
+    /**
+     * The level of the land beside the falls, side blocks from the water: each comes down over a stretch as
+     * long as it is high. Beside a high fall the sides are wider too, a ravine instead of a slit, with buttresses that
+     * stand out and clefts between them (0..1). (Its ledges are the layers of the rock: see {@link Hydrology#byFall}.)
+     */
+    double eased(double tau, double beyond, double side, double crag, double cleft, double[] turn, double u) {
+        // (Next to a fall the river may follow its ground: there is nothing to ease.)
+        if (levels != null) return surface(tau, 0, false, Math.max(0, -beyond));
+        double s = top - lin * MathUtil.clamp(tau, 0, 1);
+        for (int i = 0; i < at.length; i++) {
+            double past = (tau - at[i]) * len + beyond + turn[i] * u;
+            double soft = MathUtil.smoothstep(0.6, (4.5 + 3 * crag + 0.5 * Math.max(0, height[i] - 7)) * (0.55 + 0.9 * cleft), side);
+            double over = Math.max(2.5 + (2 + 0.2 * height[i]) * (0.4 + crag), soft * Math.min((1.15 * height[i] + 5) * (0.7 + 0.6 * cleft), (1 - at[i]) * len + 38));
+            s -= height[i] * shelves(MathUtil.clamp(past / over, 0, 1), height[i], crag);
+        }
+        return s;
+    }
+
+    /**
+     * The way down a high cliff, 0..1: in faces of six blocks or so with a shelf between each two, every block of rock
+     * with edges of its own. (Going down evenly each column had a height of its own, and the wall was a row of pipes.)
+     */
+    private static double shelves(double down, double height, double crag) {
+        if (height < 6) return down;
+        int n = Math.max(2, (int) Math.round(height / 6.5));
+        double v = down * n + 0.9 * crag, shelf = Math.floor(v);
+        return MathUtil.lerp(0.18 * (1 - Math.abs(2 * down - 1)), Math.min(1, shelf / n), down);
+    }
+
+    /** Half width of the water at tau: an uneven basin under each fall. */
+    double basin(double tau, double half, double rough) {
+        double more = 0;
+        for (int i = 0; i < at.length; i++) {
+            double past = (MathUtil.clamp(tau, 0, 1) - at[i]) * len - 2.5, l = 6 + 0.25 * Math.min(24, height[i]) + 1.2 * half;
+            // (Closed again before the next lip: over the edge of a whole pool the water came down as a box.)
+            if (i + 1 < at.length) l = Math.min(l, (at[i + 1] - at[i]) * len - 5);
+            if (past <= 0 || past >= l) continue;
+            double r = 2 * past / l - 1;
+            // (Narrow right under the fall, where the rock beside it comes down to the water, and widest further on.)
+            // (Its edge runs along whole blocks of rock: along a smooth line the high rock over it was one flat wall.)
+            // (A bowl the falling water has worn, broader than itself: as wide as the river it looked like a slot.)
+            more = Math.max(more, Math.min(5.5, 0.9 + 0.13 * height[i] + 0.22 * half) * (0.55 + 0.9 * rough) * Math.sqrt(1 - r * r) * MathUtil.smoothstep(-0.12, 0.3, past / l));
+        }
+        return half + more;
+    }
+
+    /** Surface at tau (0..1), d blocks from the middle; lag looks that many blocks upstream. */
+    double surface(double tau, double d, boolean channel, double lag) {
+        return surface(tau, d, channel, lag, 0, null, 0);
+    }
+
+    double surface(double tau, double d, boolean channel, double lag, double back, double[] turn, double u) {
+        tau = MathUtil.clamp(tau - lag / len, 0, 1);
+        if (levels != null) {
+            double f = tau * (levels.length - 1);
+            int i = Math.min(levels.length - 2, (int) f);
+            return MathUtil.lerp(f - i, levels[i], levels[i + 1]);
+        }
+        double s = top - lin * (at.length == 0 && lin > 2 ? uneven(tau) : tau);
+        double shift = channel ? recede(d) + back : 0;
+        for (int i = 0; i < at.length; i++) {
+            double past = (tau - at[i]) * len + shift + (turn == null ? 0 : turn[i] * u); // blocks past the lip
+            s -= height[i] * fallen(i, past);
+        }
+        return s;
+    }
+
+    /** The way down in reaches of unequal slope: the steps of a brook lie three to eight blocks apart and not all the same. */
+    private double uneven(double tau) {
+        double l = tau * len / 9;
+        int i = (int) l, last = (int) (len / 9);
+        long s = Hash.mix(Double.doubleToLongBits(top) ^ Double.doubleToLongBits(len));
+        double a = i == 0 || i >= last ? 0 : Hash.unit(Hash.mix(s + i)) - 0.5, b = i + 1 >= last ? 0 : Hash.unit(Hash.mix(s + i + 1)) - 0.5;
+        return tau + 5 * MathUtil.lerp(l - i, a, b) / len;
+    }
+
+    double even(double tau) {
+        return top - drop * MathUtil.clamp(tau, 0, 1);
+    }
+
+    double pool(double tau, double d, double[] turn, double u) {
+        double extra = 0, shift = recede(d);
+        for (int i = 0; i < at.length; i++) {
+            double past = (MathUtil.clamp(tau, 0, 1) - at[i]) * len + shift + turn[i] * u;
+            if (past <= 0 || past >= poolLen[i]) continue;
+            double r = past / poolLen[i];
+            extra += poolDepth[i] * (1 - r * r) * (1 - r * r);
+        }
+        return extra;
+    }
+
+    int falls() {
+        return at.length;
+    }
+
+    /**
+     * The same way down, but ending at another level: a tributary meets its river at the
+     * height the river has there, not at the height of the river's next node, and is down
+     * at it room blocks before its own end (it must not run along the river's bank high above).
+     */
+    FallProfile endingAt(double level, double room) {
+        double end = Math.min(level, top), was = top - surface(1, 0, false, 0), now = top - end;
+        if (now < 0.05 && was < 0.05) return this;
+        double part = 1 - Math.min(0.4, room / len); // of the link, before it is down
+        if (was > 0.5) {
+            double s = now / was;
+            if (levels == null) {
+                double[] hs = new double[height.length];
+                for (int i = 0; i < hs.length; i++) hs[i] = height[i] * s;
+                return new FallProfile(node, top, drop * s, len, at, hs, 2 * horseHalf, horseshoe, kind, run, salt);
+            }
+            double[] l = new double[33];
+            for (int i = 0; i <= 32; i++) l[i] = top - (top - surface(i / 32.0 / part, 0, false, 0)) * s;
+            return new FallProfile(node, len, l);
+        }
+        // It was level: it comes down in rapids over its last part.
+        double[] l = new double[33];
+        double from = Math.max(0, part - Math.max(24, 6 * now) / len);
+        for (int i = 0; i <= 32; i++) l[i] = top - now * MathUtil.smoothstep(from, part, i / 32.0);
+        return new FallProfile(node, len, l);
+    }
+
+    /**
+     * The same way down, but its first part runs over the ground there: want[i] is the level the
+     * land asks for at point i of 32, or NaN. The water never climbs, and joins the old way by the last of them.
+     */
+    FallProfile along(double[] want) {
+        int last = 0;
+        while (last < 32 && !Double.isNaN(want[last])) last++;
+        double[] l = new double[33];
+        double least = surface(last / 32.0, 0, false, 0), before = Double.MAX_VALUE;
+        for (int i = 0; i <= 32; i++) {
+            l[i] = surface(i / 32.0, 0, false, 0);
+            if (i >= last) continue;
+            l[i] = MathUtil.lerp(MathUtil.smoothstep(0.35 * last, last, i), want[i], l[i]);
+            before = l[i] = Math.max(least, Math.min(before, l[i]));
+        }
+        return new FallProfile(node, len, l);
+    }
+
+    private double recede(double d) {
+        if (horseshoe == 0 || d >= horseHalf) return 0;
+        double r = d / horseHalf;
+        return horseshoe * (1 - r * r);
+    }
+}

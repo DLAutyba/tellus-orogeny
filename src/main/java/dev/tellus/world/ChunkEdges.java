@@ -13,7 +13,7 @@ final class ChunkEdges {
     /** Any 32 x 32 chunks side by side have places of their own. */
     private static final int SIDE = 32;
 
-    private record Edge(TerrainEngine engine, int cx, int cz, double[] h, int[] water, byte[] slide, byte[] kind, boolean[] beach) {}
+    private record Edge(TerrainEngine engine, int cx, int cz, double[] h, int[] water, short[] slide, byte[] kind, boolean[] beach) {}
 
     private final AtomicReferenceArray<Edge> edges = new AtomicReferenceArray<>(SIDE * SIDE);
 
@@ -27,7 +27,7 @@ final class ChunkEdges {
     }
 
     /** Puts the column at block (x, z), just outside a chunk, at place k of its arrays. False if nobody has made it. */
-    boolean take(TerrainEngine engine, int x, int z, int k, double[] h, int[] water, byte[] slide, byte[] kind, boolean[] beach) {
+    boolean take(TerrainEngine engine, int x, int z, int k, double[] h, int[] water, short[] slide, byte[] kind, boolean[] beach) {
         int cx = x >> 4, cz = z >> 4;
         Edge e = edges.get(slot(cx, cz));
         if (e == null || e.cx != cx || e.cz != cz || e.engine != engine) return false;
@@ -41,8 +41,8 @@ final class ChunkEdges {
     }
 
     /** Remembers the edge of a chunk, from arrays of 18 x 18 columns that begin one block outside it. */
-    void keep(TerrainEngine engine, int cx, int cz, double[] h, int[] water, byte[] slide, byte[] kind, boolean[] beach) {
-        Edge e = new Edge(engine, cx, cz, new double[64], new int[64], new byte[64], new byte[64], new boolean[64]);
+    void keep(TerrainEngine engine, int cx, int cz, double[] h, int[] water, short[] slide, byte[] kind, boolean[] beach) {
+        Edge e = new Edge(engine, cx, cz, new double[64], new int[64], new short[64], new byte[64], new boolean[64]);
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx += lz == 0 || lz == 15 ? 1 : 15) {
                 int k = (lz + 1) * 18 + lx + 1, i = index(lx, lz);

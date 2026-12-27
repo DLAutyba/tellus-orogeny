@@ -33,10 +33,12 @@ final class CaveGrowth {
         long own = Hash.cell(0xCA0E0L, x, z);
         double u = Hash.unit(own), v = Hash.unit(Hash.mix(own + 1)), w = Hash.unit(Hash.mix(own + 2));
         boolean dry = water <= floor, green = false;
-        if (dry && !cold && room >= 2 && Surface.blob(0xCA0E1L, x / 6.0, z / 6.0) + 0.2 * (u - 0.5) > 0.47 + 0.03 * in) {
+        if (dry && !cold && room >= 2 && Surface.blob(0xCA0E1L, x / 6.0, z / 6.0) + 0.04 * (u - 0.5) > 0.47 + 0.03 * in) {
             green = true;
-            TellusChunkGenerator.setBlock(chunk, lx, floor, lz, MOSS);
-            if (v < 0.3) TellusChunkGenerator.setBlock(chunk, lx, floor + 1, lz, v < 0.14 ? CARPET : v < 0.25 ? GRASS : FERN);
+            // (Mostly a carpet on the stone: whole blocks of moss stood about by the water like boxes.)
+            boolean plant = v < 0.16;
+            if (plant) TellusChunkGenerator.setBlock(chunk, lx, floor, lz, MOSS);
+            TellusChunkGenerator.setBlock(chunk, lx, floor + 1, lz, !plant ? CARPET : v < 0.12 ? GRASS : FERN);
         }
         if (room < 4) return;
         if (!cold && in < 14 && w < 0.2 && Surface.blob(0xCA0E3L, x / 5.0, z / 5.0) > 0.6 + 0.015 * in) {

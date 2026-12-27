@@ -11,11 +11,11 @@ public final class UnevenProbe {
             long seed = Long.parseLong(s);
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             TerrainEngine.Column c = new TerrainEngine.Column();
-            List<Hydrology.Piece> all = new ArrayList<>();
+            List<RiverPiece> all = new ArrayList<>();
             e.hydrology().forEachRiver(-r, -r, r, r, all::add);
             int sections = 0, coastal = 0, trib = 0, other = 0, curved = 0;
             for (int i = 0; i < all.size(); i += 3) {
-                Hydrology.Piece p = all.get(i);
+                RiverPiece p = all.get(i);
                 if (p.falls()) continue;
                 for (double tg = 0.2; tg < 0.85; tg += 0.15) {
                     double f = tg * p.segs;

@@ -150,10 +150,10 @@ public final class PlaceStory {
         if (k == Kind.LAKE) {
             lines.add(new Line(h.lakeEnds(x, z) ? "lake.closed" : "lake.open"));
         } else if (k == Kind.RIVER || k == Kind.BROOK) {
-            long end = h.riverOf(h.nearestNode(x, z), FAR), into = h.next(end);
+            long end = h.riverOf(h.nearestNode(x, z), FAR), into = h.drainage.next(end);
             // (It ends in a greater river, in the sea, or in a lake without a way out; or too far away to tell.)
-            if (into != Hydrology.NONE && h.riverOf(into, FAR) != end) lines.add(new Line("river.joins", name(seed, 3, h.riverOf(into, FAR)), Math.max(1, Math.round(c.riverWidth))));
-            else lines.add(new Line(into != Hydrology.NONE ? "river.far" : h.ocean(end) ? "river.sea" : "river.lost", Math.max(1, Math.round(c.riverWidth))));
+            if (into != RiverNodes.NONE && h.riverOf(into, FAR) != end) lines.add(new Line("river.joins", name(seed, 3, h.riverOf(into, FAR)), Math.max(1, Math.round(c.riverWidth))));
+            else lines.add(new Line(into != RiverNodes.NONE ? "river.far" : h.drainage.ocean(end) ? "river.sea" : "river.lost", Math.max(1, Math.round(c.riverWidth))));
         }
     }
 }

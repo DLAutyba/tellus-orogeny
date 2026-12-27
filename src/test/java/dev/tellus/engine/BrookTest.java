@@ -22,19 +22,19 @@ class BrookTest {
             int brooks = 0, dry = 0;
             for (int i = -110; i < 110; i++) {
                 for (int j = -110; j < 110; j++) {
-                    long n = Hydrology.id(i, j);
-                    if (h.ocean(n)) continue;
-                    byte s = h.stream(n);
+                    long n = RiverNodes.id(i, j);
+                    if (h.drainage.ocean(n)) continue;
+                    byte s = h.streams.stream(n);
                     String at = seed + " " + i + "," + j;
-                    if (h.acc(n) >= Hydrology.RIVER_MIN_ACC) assertEquals(Hydrology.WATER, s, "a river without water at " + at);
-                    if (s == Hydrology.NOTHING) continue;
-                    if (h.acc(n) < Hydrology.RIVER_MIN_ACC) brooks++;
-                    if (s == Hydrology.DRY) {
+                    if (h.levels.acc(n) >= RiverNodes.RIVER_MIN_ACC) assertEquals(RiverNodes.WATER, s, "a river without water at " + at);
+                    if (s == RiverNodes.NOTHING) continue;
+                    if (h.levels.acc(n) < RiverNodes.RIVER_MIN_ACC) brooks++;
+                    if (s == RiverNodes.DRY) {
                         dry++;
-                        assertTrue(h.rain(n) < 0.42, "a dry bed in wet country at " + at + ", rain " + h.rain(n));
+                        assertTrue(h.nodes.rain(n) < 0.42, "a dry bed in wet country at " + at + ", rain " + h.nodes.rain(n));
                     }
-                    long d = h.next(n);
-                    if (d != Hydrology.NONE && !h.ocean(d)) assertTrue(h.runs(d), "a stream breaks off at " + at);
+                    long d = h.drainage.next(n);
+                    if (d != RiverNodes.NONE && !h.drainage.ocean(d)) assertTrue(h.streams.runs(d), "a stream breaks off at " + at);
                 }
             }
             assertTrue(brooks > 500 && dry > 20, seed + ": " + brooks + " brook nodes, " + dry + " dry ones");
@@ -48,13 +48,13 @@ class BrookTest {
             Hydrology h = new TerrainEngine(seed, EngineSettings.defaults()).hydrology();
             for (int i = -150; i < 150; i += 2) {
                 for (int j = -150; j < 150; j += 2) {
-                    long n = Hydrology.id(i, j);
-                    if (h.ocean(n) || h.wetLakeAt(n) != null) continue;
-                    double rain = h.rain(n);
+                    long n = RiverNodes.id(i, j);
+                    if (h.drainage.ocean(n) || h.drainage.wetLakeAt(n) != null) continue;
+                    double rain = h.nodes.rain(n);
                     int k = rain > 0.55 ? 0 : rain < 0.3 ? 1 : -1;
                     if (k < 0) continue;
                     land[k]++;
-                    if (h.stream(n) == Hydrology.WATER && h.acc(n) < Hydrology.RIVER_MIN_ACC) wet[k]++;
+                    if (h.streams.stream(n) == RiverNodes.WATER && h.levels.acc(n) < RiverNodes.RIVER_MIN_ACC) wet[k]++;
                 }
             }
         }
@@ -71,13 +71,13 @@ class BrookTest {
             int crossed = 0;
             for (int i = -220; i < 220; i++) {
                 for (int j = -220; j < 220; j++) {
-                    long n = Hydrology.id(i, j);
-                    if (h.ocean(n) || h.acc(n) < 3) continue;
-                    Hydrology.Lake l = h.wetLakeAt(n);
+                    long n = RiverNodes.id(i, j);
+                    if (h.drainage.ocean(n) || h.levels.acc(n) < 3) continue;
+                    RiverNodes.Lake l = h.drainage.wetLakeAt(n);
                     if (l == null) continue;
                     crossed++;
-                    assertTrue(h.surf(n) >= Math.floor(l.water) - 0.5, seed + " " + i * 128 + "," + j * 128
-                            + ": the river runs at " + h.surf(n) + " through a lake at " + l.water);
+                    assertTrue(h.levels.surf(n) >= Math.floor(l.water) - 0.5, seed + " " + i * 128 + "," + j * 128
+                            + ": the river runs at " + h.levels.surf(n) + " through a lake at " + l.water);
                 }
             }
             assertTrue(crossed > 100, "too few rivers in lakes: " + crossed);
@@ -90,9 +90,9 @@ class BrookTest {
         for (long seed : SEEDS) {
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             Hydrology h = e.hydrology();
-            List<Hydrology.Piece> all = new ArrayList<>();
+            List<RiverPiece> all = new ArrayList<>();
             h.forEachRiver(-13000, -13000, 13000, 13000, p -> {
-                if (!p.dry && h.acc(p.pb.node) < Hydrology.RIVER_MIN_ACC) all.add(p);
+                if (!p.dry && h.levels.acc(p.pb.node) < RiverNodes.RIVER_MIN_ACC) all.add(p);
             });
             int[][] found = IntStream.range(0, all.size()).parallel().mapToObj(i -> walk(e, all.get(i))).toArray(int[][]::new);
             int columns = 0, gaps = 0, leaks = 0;
@@ -108,7 +108,7 @@ class BrookTest {
         }
     }
 
-    private static int[] walk(TerrainEngine e, Hydrology.Piece p) {
+    private static int[] walk(TerrainEngine e, RiverPiece p) {
         int[] out = new int[3];
         TerrainEngine.Column c = new TerrainEngine.Column(), d = new TerrainEngine.Column();
         for (int k = p.spring ? p.segs / 2 : 0; k < p.segs; k++) {

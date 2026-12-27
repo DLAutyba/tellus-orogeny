@@ -11,13 +11,13 @@ public final class DryLineProbe {
             long seed = Long.parseLong(s);
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             TerrainEngine.Column c = new TerrainEngine.Column();
-            List<Hydrology.Piece> all = new ArrayList<>();
+            List<RiverPiece> all = new ArrayList<>();
             e.hydrology().forEachRiver(-r, -r, r, r, all::add);
             long samples = 0, dry = 0;
             int shown = 0;
             int[] byTg = new int[10];
             for (int i = 0; i < all.size(); i += 3) {
-                Hydrology.Piece p = all.get(i);
+                RiverPiece p = all.get(i);
                 double len = 0;
                 for (int k = 0; k < p.segs; k++) len += Math.hypot(p.x[k + 1] - p.x[k], p.z[k + 1] - p.z[k]);
                 int pieceDry = 0;

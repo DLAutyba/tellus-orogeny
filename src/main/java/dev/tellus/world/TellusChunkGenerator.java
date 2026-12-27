@@ -309,7 +309,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         // The chunk plus a 1-block border: slopes, and water next door (falls, rapids, banks).
         double[] h = new double[18 * 18];
         int[] water = new int[18 * 18];
-        byte[] slide = new byte[18 * 18];
+        short[] slide = new short[18 * 18];
         byte[] kind = new byte[18 * 18]; // 0 land or sea, 1 stream, 2 big river, 3 lake, 4 delta
         boolean[] beach = new boolean[18 * 18];
         double[] wall = new double[3 * 256]; // of walls: how far their layers stand out, the ground without them, how they lie
@@ -391,14 +391,6 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     int wet = fallsBeside(h, water, (lz + 1) * 18 + lx + 1);
                     for (int y = top - 1, end = Math.max(wet, (int) (wall[w + 1] - wall[w]) - 1); y > end; y--) {
                         if (Strata.hollow(y, wall[w + 1], wall[w], wall[w + 2])) setBlock(chunk, lx, y, lz, AIR);
-                    }
-                }
-                if (res.cliff() && waterTop <= top) {
-                    int k = (lz + 1) * 18 + lx + 1;
-                    double low = Math.min(Math.min(h[k + 1], h[k - 1]), Math.min(h[k + 18], h[k - 18]));
-                    low = Math.max(low, fallsBeside(h, water, k) - 2);
-                    for (int y = top - 3; y > low + 2; y--) {
-                        if (Surface.groove(h, water, k, 18, bx + lx, bz + lz, y, res)) setBlock(chunk, lx, y, lz, AIR);
                     }
                 }
                 if (caves != null && caves[lz * 16 + lx] != null) {

@@ -24,8 +24,8 @@ class RiverProfileTest {
 
     enum Kind { MOUNTAIN, PLAIN, STEPPE, LARGE, SMALL }
 
-    private static List<Hydrology.Piece> pieces(TerrainEngine e) {
-        List<Hydrology.Piece> all = new ArrayList<>();
+    private static List<RiverPiece> pieces(TerrainEngine e) {
+        List<RiverPiece> all = new ArrayList<>();
         // (Dry beds have no water to check: see BrookTest.)
         e.hydrology().forEachRiver(-R, -R, R, R, p -> {
             if (!p.dry) all.add(p);
@@ -34,33 +34,33 @@ class RiverProfileTest {
     }
 
     /** Big rivers of a wider area: there are few of them. */
-    private static List<Hydrology.Piece> large(TerrainEngine e) {
-        List<Hydrology.Piece> all = new ArrayList<>();
+    private static List<RiverPiece> large(TerrainEngine e) {
+        List<RiverPiece> all = new ArrayList<>();
         Hydrology h = e.hydrology();
         for (int i = -200; i < 200; i++) {
             for (int j = -200; j < 200; j++) {
-                long n = Hydrology.id(i, j);
-                if (h.ocean(n) || Hydrology.width(h.acc(n)) < 30) continue;
-                Hydrology.Piece p = h.cachedPiece(n);
+                long n = RiverNodes.id(i, j);
+                if (h.drainage.ocean(n) || Streams.width(h.levels.acc(n)) < 30) continue;
+                RiverPiece p = h.courses.cachedPiece(n);
                 if (p != null) all.add(p);
             }
         }
         return all;
     }
 
-    private static List<Kind> kinds(Hydrology h, Hydrology.Piece p) {
+    private static List<Kind> kinds(Hydrology h, RiverPiece p) {
         List<Kind> k = new ArrayList<>();
         double s = p.surface(0.5, 0, true), w = p.w[p.segs / 2];
         if (p.steep >= 0.6 || s > SEA + 90) k.add(Kind.MOUNTAIN);
         if (p.steep < 0.3 && s < SEA + 40) k.add(Kind.PLAIN);
-        if (h.rain(p.pb.node) < 0.3) k.add(Kind.STEPPE);
+        if (h.nodes.rain(p.pb.node) < 0.3) k.add(Kind.STEPPE);
         if (w >= 30) k.add(Kind.LARGE);
         if (w <= 6) k.add(Kind.SMALL);
         return k;
     }
 
     /** Point and unit direction of the middle line at tg. */
-    private static double[] at(Hydrology.Piece p, double tg) {
+    private static double[] at(RiverPiece p, double tg) {
         double f = MathUtil.clamp(tg, 0, 1) * p.segs;
         int k = Math.min(p.segs - 1, (int) f);
         double t = f - k, vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], l = Math.max(1e-9, Math.hypot(vx, vz));
@@ -79,10 +79,10 @@ class RiverProfileTest {
         for (long seed : SEEDS) {
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             TerrainEngine.Column c = new TerrainEngine.Column();
-            List<Hydrology.Piece> all = new ArrayList<>(), some = pieces(e);
+            List<RiverPiece> all = new ArrayList<>(), some = pieces(e);
             for (int i = 0; i < some.size(); i += 3) all.add(some.get(i));
             all.addAll(large(e));
-            for (Hydrology.Piece p : all) {
+            for (RiverPiece p : all) {
                 for (Kind k : kinds(e.hydrology(), p)) seen.computeIfAbsent(k, x -> new int[1])[0]++;
                 double step = 1.5 / Math.max(1, length(p));
                 int low = Integer.MAX_VALUE, prev = Integer.MIN_VALUE;
@@ -129,9 +129,9 @@ class RiverProfileTest {
         for (long seed : SEEDS) {
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             TerrainEngine.Column c = new TerrainEngine.Column();
-            List<Hydrology.Piece> all = pieces(e);
+            List<RiverPiece> all = pieces(e);
             for (int i = 0; i < all.size(); i += 3) {
-                Hydrology.Piece p = all.get(i);
+                RiverPiece p = all.get(i);
                 if (p.falls()) continue;
                 for (double tg = p.spring ? 0.65 : 0.2; tg < 0.85; tg += 0.15) {
                     double[] a = at(p, tg);
@@ -175,7 +175,7 @@ class RiverProfileTest {
         for (long seed : SEEDS) {
             TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
             TerrainEngine.Column c = new TerrainEngine.Column();
-            for (Hydrology.Piece p : pieces(e)) {
+            for (RiverPiece p : pieces(e)) {
                 if (!p.coastal || p.coastTg >= 1) continue;
                 mouths++;
                 double len = length(p), step = 1.0 / len;
@@ -221,7 +221,7 @@ class RiverProfileTest {
             outer:
             for (int i = -150; i < 150; i += 2) {
                 for (int j = -150; j < 150; j += 2) {
-                    Hydrology.Mouth m = h.mouth(Hydrology.id(i, j));
+                    RiverMouth m = h.mouths.mouth(RiverNodes.id(i, j));
                     if (m == null) continue;
                     if (m.delta && delta == null) delta = new double[]{m.apexX, m.apexZ};
                     if (!m.delta && estuary == null) estuary = new double[]{m.x + m.ux * m.coast, m.z + m.uz * m.coast};
@@ -278,7 +278,7 @@ class RiverProfileTest {
         return c.height * 1e6 + c.waterTop * 100 + c.riverWidth + (c.delta ? 0.25 : 0) + (c.offshore ? 0.5 : 0);
     }
 
-    private static double length(Hydrology.Piece p) {
+    private static double length(RiverPiece p) {
         double l = 0;
         for (int k = 0; k < p.segs; k++) l += Math.hypot(p.x[k + 1] - p.x[k], p.z[k + 1] - p.z[k]);
         return l;

@@ -73,7 +73,7 @@ public final class EdgeTreesFeature extends Feature<NoneFeatureConfiguration> {
     }
 
     /** Two to five bushes that touch each other, each on its own ground. */
-    private static boolean bushes(WorldGenLevel level, RandomSource rnd, BlockPos pos, BlockState leaf) {
+    static boolean bushes(WorldGenLevel level, RandomSource rnd, BlockPos pos, BlockState leaf) {
         boolean any = AgedTreeFeature.grow(level, rnd, pos, Kind.BUSH, rnd.nextInt(TreeShapes.AGES), List.of(), leaf);
         for (int k = rnd.nextInt(5); k > 0; k--) {
             int x = pos.getX() + rnd.nextInt(7) - 3, z = pos.getZ() + rnd.nextInt(7) - 3;
@@ -103,12 +103,12 @@ public final class EdgeTreesFeature extends Feature<NoneFeatureConfiguration> {
         return any;
     }
 
-    private static BlockState bushLeaf(Kind k) {
+    static BlockState bushLeaf(Kind k) {
         return (k == Kind.SPRUCE || k == Kind.PINE ? Blocks.SPRUCE_LEAVES : k == Kind.JUNGLE ? Blocks.JUNGLE_LEAVES : k == Kind.BIRCH ? Blocks.BIRCH_LEAVES : Blocks.OAK_LEAVES)
                 .defaultBlockState();
     }
 
-    private static Kind kind(Holder<Biome> wood, RandomSource rnd) {
+    static Kind kind(Holder<Biome> wood, RandomSource rnd) {
         if (wood.is(BiomeTags.IS_TAIGA)) return rnd.nextInt(3) == 0 ? Kind.PINE : Kind.SPRUCE;
         if (wood.is(BiomeTags.IS_JUNGLE)) return Kind.JUNGLE;
         if (wood.is(Biomes.BIRCH_FOREST) || wood.is(Biomes.OLD_GROWTH_BIRCH_FOREST)) return Kind.BIRCH;

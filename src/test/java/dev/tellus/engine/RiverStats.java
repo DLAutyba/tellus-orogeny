@@ -26,9 +26,9 @@ public final class RiverStats {
         boolean list = args.length > 2;
         TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
         Hydrology h = e.hydrology();
-        int g = Hydrology.G;
-        List<Hydrology.Piece> pieces = new ArrayList<>();
-        Map<Hydrology.Piece, Long> nodeOf = new HashMap<>();
+        int g = RiverNodes.G;
+        List<RiverPiece> pieces = new ArrayList<>();
+        Map<RiverPiece, Long> nodeOf = new HashMap<>();
         h.forEachRiver(-r * g, -r * g, r * g, r * g, p -> {
             pieces.add(p);
             nodeOf.put(p, p.pb.node);
@@ -38,7 +38,7 @@ public final class RiverStats {
         double sinSum = 0, sinSq = 0;
         int links = 0, halves = 0, chordGrid = 0;
         double[] bins = new double[10];
-        for (Hydrology.Piece p : pieces) {
+        for (RiverPiece p : pieces) {
             if (p.coastal) continue;
             double len = 0;
             for (int k = 0; k < p.segs; k++) {
@@ -86,7 +86,7 @@ public final class RiverStats {
         }
         // Corners: vertices where the polyline turns by more than 30 degrees (shows as a kink).
         int verts = 0, corners = 0;
-        for (Hydrology.Piece p : pieces) {
+        for (RiverPiece p : pieces) {
             for (int k = 1; k < p.segs; k++) {
                 double ax = p.x[k] - p.x[k - 1], az = p.z[k] - p.z[k - 1], bx = p.x[k + 1] - p.x[k], bz = p.z[k + 1] - p.z[k];
                 if (Math.hypot(ax, az) < 1e-9 || Math.hypot(bx, bz) < 1e-9) continue;
@@ -107,12 +107,12 @@ public final class RiverStats {
         int jn = 0, outside = 0;
         double gapSum = 0, gapMax = 0, angSum = 0;
         int[] angBins = new int[6];
-        for (Hydrology.Piece p : pieces) {
+        for (RiverPiece p : pieces) {
             if (!p.trib || p.coastal) continue;
-            long n = nodeOf.get(p), down = h.next(n);
+            long n = nodeOf.get(p), down = h.drainage.next(n);
             double ex = p.x[p.segs], ez = p.z[p.segs];
             double best = Double.MAX_VALUE, bestHalf = 0, tx = 0, tz = 0;
-            for (Hydrology.Piece q : pieces) {
+            for (RiverPiece q : pieces) {
                 if (q == p || nodeOf.get(q) != down) continue;
                 for (int k = 0; k < q.segs; k++) {
                     double ax = q.x[k], az = q.z[k], vx = q.x[k + 1] - ax, vz = q.z[k + 1] - az;
@@ -150,14 +150,14 @@ public final class RiverStats {
         // Unrelated channels touching: not the same link chain within two steps.
         int touch = 0;
         for (int i = 0; i < pieces.size(); i++) {
-            Hydrology.Piece p = pieces.get(i);
+            RiverPiece p = pieces.get(i);
             long np = nodeOf.get(p);
             for (int j = i + 1; j < pieces.size(); j++) {
-                Hydrology.Piece q = pieces.get(j);
+                RiverPiece q = pieces.get(j);
                 if (p.maxX + 60 < q.minX || q.maxX + 60 < p.minX || p.maxZ + 60 < q.minZ || q.maxZ + 60 < p.minZ) continue;
                 long nq = nodeOf.get(q);
                 if (related(h, np, nq) || related(h, nq, np)) continue;
-                if (h.next(np) == h.next(nq)) continue; // two tributaries of one junction
+                if (h.drainage.next(np) == h.drainage.next(nq)) continue; // two tributaries of one junction
                 outer:
                 for (int a = 0; a <= p.segs; a++) {
                     for (int b = 0; b <= q.segs; b++) {
@@ -175,12 +175,12 @@ public final class RiverStats {
 
         // One river folding onto itself across two pieces: points far apart along the river
         // (more than 3 widths + 24) but closer than a channel and a gap.
-        Map<Long, Hydrology.Piece> byNode = new HashMap<>();
-        for (Hydrology.Piece p : pieces) byNode.put(nodeOf.get(p), p);
+        Map<Long, RiverPiece> byNode = new HashMap<>();
+        for (RiverPiece p : pieces) byNode.put(nodeOf.get(p), p);
         int fold = 0;
-        for (Hydrology.Piece p : pieces) {
+        for (RiverPiece p : pieces) {
             if (p.trib || p.coastal) continue;
-            Hydrology.Piece q = byNode.get(h.next(nodeOf.get(p)));
+            RiverPiece q = byNode.get(h.drainage.next(nodeOf.get(p)));
             if (q == null) continue;
             double[] sp = arc(p), sq = arc(q);
             outer:
@@ -201,19 +201,19 @@ public final class RiverStats {
         System.out.println("river folding onto itself across pieces: " + fold);
         if (list) {
             // Some rivers by size, away from the sea, for renders.
-            for (Hydrology.Piece p : pieces) {
+            for (RiverPiece p : pieces) {
                 if (p.coastal || p.falls()) continue;
                 double w = p.w[p.segs / 2];
                 String cls = w < 5 ? "S" : w < 14 ? "M" : w > 30 ? "L" : null;
                 if (cls == null) continue;
                 long n = nodeOf.get(p);
-                if (Math.floorMod(Hydrology.ni(n) * 7 + Hydrology.nj(n) * 3, 23) != 0) continue;
+                if (Math.floorMod(RiverNodes.ni(n) * 7 + RiverNodes.nj(n) * 3, 23) != 0) continue;
                 System.out.printf("  %s w %.0f at %.0f,%.0f steep %.2f%n", cls, w, p.x[p.segs / 2], p.z[p.segs / 2], p.steep);
             }
         }
     }
 
-    private static double[] arc(Hydrology.Piece p) {
+    private static double[] arc(RiverPiece p) {
         double[] s = new double[p.segs + 1];
         for (int k = 0; k < p.segs; k++) s[k + 1] = s[k] + Math.hypot(p.x[k + 1] - p.x[k], p.z[k + 1] - p.z[k]);
         return s;
@@ -222,9 +222,9 @@ public final class RiverStats {
     /** True when b is a, or lies at most two links downstream of a. */
     private static boolean related(Hydrology h, long a, long b) {
         long c = a;
-        for (int k = 0; k < 3 && c != Hydrology.NONE; k++) {
+        for (int k = 0; k < 3 && c != RiverNodes.NONE; k++) {
             if (c == b) return true;
-            c = h.next(c);
+            c = h.drainage.next(c);
         }
         return false;
     }

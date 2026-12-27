@@ -86,25 +86,63 @@ public final class MapColors {
         return ((int) r << 16) | ((int) g << 8) | (int) b;
     }
 
+    /** What a map can show. The first two are drawn by their own rules, the others by a scale of colours. */
+    public static final int LAND = 0, PLATES = 1, HEIGHT = 2, WARMTH = 3, RAIN = 4;
+
     /**
-     * Plates: each in a colour of its own (bluer under the sea), white borders of this half width in
-     * blocks; red where they push up mountains, green where they pull apart. (Needs plateInfo to
-     * have been called for the column.)
+     * Plates: each in a quiet shade of grey and brown, blue under the sea, so that the strong colours mean one thing each. Red is where
+     * plates push up mountains, green where they part and tear the ground open. The borders, of this half width in blocks: red where two plates
+     * meet, green where they part, white where they slide past each other. (Needs plateInfo to have been called for the column.)
      */
     public static int plate(dev.tellus.engine.TerrainEngine.Column c, double border) {
-        if (c.boundaryDistance < border) return 0xFFFFFF;
+        if (c.boundaryDistance < border) return c.convergence > 0.25 ? 0xFF5A46 : c.convergence < -0.25 ? 0x50F078 : 0xFFFFFF;
         long id = c.plateId;
-        double r = 90 + ((id >>> 8) & 63), g = 90 + ((id >>> 16) & 63), b = 90 + ((id >>> 24) & 63);
+        double light = 104 + ((id >>> 8) & 63), tint = ((id >>> 16) & 31) - 10;
+        double r = light + tint, g = light, b = light - tint;
         if (c.continent < 0) {
-            r /= 2;
-            g /= 2;
-            b = Math.min(255, b + 60);
+            r = 0.34 * light;
+            g = 0.5 * light;
+            b = 60 + 0.8 * light;
         }
         double up = Math.max(0, Math.min(1, c.uplift)), rift = Math.max(0, Math.min(1, c.rift));
         r += (230 - r) * up;
         g += (60 - g) * up;
         b += (40 - b) * up;
-        g += (220 - g) * rift;
+        // Green only by a border whose plates part. (A crack runs on far into a third plate, which parts from nobody: there it is an old one, a dark furrow.)
+        double parts = c.convergence < -0.15 ? Math.max(0, Math.min(1, 2 - c.boundaryDistance / 900)) : 0;
+        double old = 1 - 0.3 * rift * (1 - parts), open = Math.min(1, 1.4 * rift) * parts;
+        r *= old;
+        g *= old;
+        b *= old;
+        r += (40 - r) * open;
+        g += (205 - g) * open;
+        b += (90 - b) * open;
         return (int) r << 16 | (int) g << 8 | (int) b;
+    }
+
+    /** Colours of warmth from -20 to 32 degrees, and of moisture from desert to rain forest. */
+    private static final int[] WARM = {0xE9E4F7, 0x9FA8DD, 0x5B8FD0, 0x59B7A8, 0x9CCB6B, 0xF1DD62, 0xEE9A3B, 0xC8402C},
+            WET = {0xE2C07A, 0xD9CE84, 0xB9CC76, 0x7DB765, 0x3E9C6C, 0x23808B, 0x2558A0};
+    private static final double COLDEST = -20, WARMEST = 32;
+
+    private static int scale(int[] colours, double t) {
+        double at = Math.max(0, Math.min(1, t)) * (colours.length - 1);
+        int i = Math.min(colours.length - 2, (int) at), a = colours[i], b = colours[i + 1];
+        double u = at - i;
+        return rgb(lerp(u, a >> 16 & 255, b >> 16 & 255), lerp(u, a >> 8 & 255, b >> 8 & 255), lerp(u, a & 255, b & 255));
+    }
+
+    /**
+     * Warmth or moisture of the ground, the very numbers the biomes are chosen by (biome has to have been called for the column). The sea is
+     * one quiet blue: nothing is chosen by its climate there.
+     */
+    public static int climate(int kind, dev.tellus.engine.TerrainEngine.Column c) {
+        if (c.height < dev.tellus.engine.EngineSettings.SEA_LEVEL) return 0x33475E;
+        return kind == WARMTH ? scale(WARM, (c.temperature - COLDEST) / (WARMEST - COLDEST)) : scale(WET, c.humidity);
+    }
+
+    /** The scale of a view from its left end (0) to its right one (1), for the strip under the map. */
+    public static int legend(int kind, double t) {
+        return kind == WARMTH ? scale(WARM, t) : kind == RAIN ? scale(WET, t) : height(dev.tellus.engine.EngineSettings.SEA_LEVEL + t * 260);
     }
 }

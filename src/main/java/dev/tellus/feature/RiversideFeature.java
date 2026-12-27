@@ -37,9 +37,17 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     private static final ResourceLocation SEMI_DESERT = ResourceLocation.fromNamespaceAndPath("tellus_orogeny", "semi_desert"),
             TUNDRA = ResourceLocation.fromNamespaceAndPath("tellus_orogeny", "tundra");
 
+    /** What a stretch of the bank is like, for some fifty blocks: the next one is another. */
+    private enum Stretch { TURF, REEDS, BUSHES, FLOWERS, MIXED, STONES }
+
+    private static Stretch stretch(int x, int z) {
+        double u = 0.65 * Surface.blob(0x6B1CL, x / 62.0, z / 62.0) + 0.35 * Surface.blob(0x6B1DL, x / 25.0, z / 25.0);
+        return u < 0.36 ? Stretch.TURF : u < 0.445 ? Stretch.REEDS : u < 0.515 ? Stretch.BUSHES : u < 0.575 ? Stretch.FLOWERS : u < 0.65 ? Stretch.MIXED : Stretch.STONES;
+    }
+
     private enum Land {
         // How much of the bank is bare, and how dense plants stand elsewhere; trunks, boulders per chunk of bank.
-        MEADOW(0.55, 0.6, 0.04, 0.02), FOREST(0.42, 0.6, 0.2, 0.05), TAIGA(0.45, 0.55, 0.22, 0.14), WET(0.32, 0.7, 0.24, 0.03),
+        MEADOW(0.55, 0.6, 0.07, 0.05), FOREST(0.42, 0.6, 0.27, 0.07), TAIGA(0.45, 0.55, 0.28, 0.14), WET(0.32, 0.7, 0.28, 0.04),
         SAVANNA(0.62, 0.45, 0.03, 0), DESERT(0.5, 0.5, 0.01, 0), COLD(0.62, 0.35, 0.02, 0.24);
 
         final double bare, dense, trunks, boulders;
@@ -85,7 +93,8 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
 
         Block leaves = leavesOf(biome), log = logOf(biome);
         int[] bank = new int[256], back = new int[256];
-        int banks = 0, backs = 0;
+        int[] moss = new int[256];
+        int banks = 0, backs = 0, wet = 0;
         for (int j = REACH; j < SIZE - REACH; j++) {
             for (int i = REACH; i < SIZE - REACH; i++) {
                 int k = j * SIZE + i, g = ground[k];
@@ -105,24 +114,35 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 double d = Math.sqrt(near);
                 if (d > REACH || over < 0 || over > 2) continue;
                 if (d < 2.5) bank[banks++] = k;
+                if (d < 2.5 && level.getBlockState(pos.set(x0 + i, g - 1, z0 + j)).is(Blocks.MOSS_BLOCK)) moss[wet++] = k;
                 else if (d >= 3) back[backs++] = k;
                 int x = x0 + i, z = z0 + j;
                 double group = 0.62 * Surface.blob(0x6B17L, x / 11.0, z / 11.0) + 0.38 * Surface.blob(0x6B18L, x / 4.0, z / 4.0);
-                if (group < land.bare || rnd.nextDouble() > land.dense * (1 - (d - 1) / (land == Land.DESERT ? 1.5 : REACH + 0.5))) continue;
-                plant(level, rnd, pos.set(x, g, z), land, leaves, over == 0 && near < 1.5);
+                boolean close = d < 2.3 && land != Land.DESERT;
+                Stretch s = stretch(x, z);
+                double bare = s == Stretch.TURF ? 0.14 : s == Stretch.STONES ? 0.08 : s == Stretch.MIXED ? 0 : -0.12;
+                if (group < land.bare + bare - (close ? 0.08 : 0) || rnd.nextDouble() > Math.min(0.9, land.dense + (close ? 0.2 : 0)) * (1 - (d - 1) / (land == Land.DESERT ? 1.5 : REACH + 0.5))) continue;
+                plant(level, rnd, pos.set(x, g, z), land, leaves, over == 0 && near < 1.5, s);
             }
         }
         if (banks < 6) return true;
         if (backs > 0 && rnd.nextDouble() < land.trunks) {
             // (Most places do not suit: a slope, a tree, the water too near.)
-            boolean moss = land != Land.SAVANNA && land != Land.DESERT;
-            for (int n = 0; n < 6 && !trunk(level, rnd, x0, z0, back[rnd.nextInt(backs)], ground, water, log, moss); n++) { }
+            boolean mossy = land != Land.SAVANNA && land != Land.DESERT;
+            for (int n = 0; n < 6 && !trunk(level, rnd, x0, z0, back[rnd.nextInt(backs)], ground, water, log, mossy); n++) { }
+        }
+        // (Stones lie by most springs, where the ground is mossy: without them the water just stopped in the grass.)
+        if (wet > 2 && rnd.nextDouble() < 0.7) {
+            int k = moss[rnd.nextInt(wet)];
+            for (int n = 0; n < 8 && wetBeside(water, k); n++) k = moss[rnd.nextInt(wet)];
+            boulder(level, rnd, x0 + k % SIZE, z0 + k / SIZE, x0, z0, ground, water, land, true, pos);
         }
         // Boulders: a few together on the bank; more in the mountains.
-        double chance = land.boulders + (ground[bank[0]] > 130 ? 0.25 : 0);
+        double chance = land.boulders + (land.boulders > 0 && ground[bank[0]] > 130 ? 0.25 : 0);
+        if (land.boulders > 0) chance = stretch(x0 + bank[banks / 2] % SIZE, z0 + bank[banks / 2] / SIZE) == Stretch.STONES ? 1.6 * chance + 0.05 : 0.7 * chance;
         for (int n = 0; n < 3 && rnd.nextDouble() < chance; n++) {
             int k = bank[rnd.nextInt(banks)];
-            boulder(level, rnd, x0 + k % SIZE + rnd.nextInt(3) - 1, z0 + k / SIZE + rnd.nextInt(3) - 1, x0, z0, ground, water, land, pos);
+            boulder(level, rnd, x0 + k % SIZE + rnd.nextInt(3) - 1, z0 + k / SIZE + rnd.nextInt(3) - 1, x0, z0, ground, water, land, false, pos);
             chance = 0.5;
         }
         return true;
@@ -132,6 +152,9 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     private static int waterOver(WorldGenLevel level, int x, int g, int z) {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(x, g, z);
         while (level.getFluidState(p).isSource()) p.move(Direction.UP);
+        // (A brook that glides down a slope is running water at its top. Not taken for water it had no plants beside it.)
+        net.minecraft.world.level.material.FluidState last = level.getFluidState(p);
+        if (!last.isEmpty() && !last.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING)) p.move(Direction.UP);
         return p.getY() > g ? p.getY() : 0;
     }
 
@@ -169,11 +192,20 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 : b.is(Biomes.CHERRY_GROVE) ? Blocks.CHERRY_LOG : Blocks.OAK_LOG;
     }
 
-    private static void plant(WorldGenLevel level, RandomSource rnd, BlockPos.MutableBlockPos pos, Land land, Block leaves, boolean edge) {
+    private static BlockState flower(Land land, int roll) {
+        return switch (land) {
+            case WET -> Blocks.BLUE_ORCHID.defaultBlockState();
+            case TAIGA -> (roll < 80 ? Blocks.LILY_OF_THE_VALLEY : Blocks.OXEYE_DAISY).defaultBlockState();
+            case SAVANNA -> Blocks.DANDELION.defaultBlockState();
+            default -> (roll < 65 ? Blocks.CORNFLOWER : roll < 77 ? Blocks.OXEYE_DAISY : roll < 88 ? Blocks.AZURE_BLUET : Blocks.POPPY).defaultBlockState();
+        };
+    }
+
+    private static void plant(WorldGenLevel level, RandomSource rnd, BlockPos.MutableBlockPos pos, Land land, Block leaves, boolean edge, Stretch s) {
         if (!level.isEmptyBlock(pos)) return;
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
         // Reeds stand in a few stretches of their own, only level with the water.
-        if (edge && Surface.blob(0x6B19L, x / 19.0, z / 19.0) > (land == Land.WET || land == Land.DESERT ? 0.76 : land == Land.COLD ? 1 : 0.82) && rnd.nextInt(2) == 0) {
+        if (edge && (s == Stretch.REEDS ? land != Land.COLD && Surface.blob(0x6B19L, x / 9.0, z / 9.0) > 0.45 : land != Land.COLD && Surface.blob(0x6B19L, x / 19.0, z / 19.0) > 0.82) && rnd.nextInt(2) == 0) {
             BlockState reed = Blocks.SUGAR_CANE.defaultBlockState();
             if (reed.canSurvive(level, pos)) {
                 for (int n = 1 + rnd.nextInt(3); n > 0 && level.isEmptyBlock(pos); n--, pos.move(Direction.UP)) level.setBlock(pos, reed, 2);
@@ -182,18 +214,19 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         }
         int roll = rnd.nextInt(100);
         int bushes = switch (land) {
-            case MEADOW, COLD -> 3;
-            case FOREST, TAIGA -> 7;
-            case WET -> 9;
+            case MEADOW, COLD -> 2;
+            case FOREST, TAIGA -> 5;
+            case WET -> 6;
             case SAVANNA -> 6;
             case DESERT -> 8;
         };
+        if (s == Stretch.BUSHES && land != Land.COLD) bushes = 3 * bushes + 4;
         // (Not on the gravel and sand of a bar: there a bush was nothing but a cube of leaves.)
         if (roll < bushes && (level.getBlockState(pos.below()).is(BlockTags.DIRT) || land == Land.DESERT && !edge)) {
             bush(level, rnd, pos, leaves);
             return;
         }
-        BlockState small = switch (land) {
+        BlockState small = s == Stretch.FLOWERS && land != Land.DESERT && land != Land.COLD && roll >= 55 ? flower(land, roll) : switch (land) {
             case MEADOW -> roll < 40 ? Blocks.TALL_GRASS.defaultBlockState() : Blocks.SHORT_GRASS.defaultBlockState();
             case FOREST -> roll < 30 ? Blocks.TALL_GRASS.defaultBlockState() : roll < 52 ? Blocks.FERN.defaultBlockState()
                     : roll < 60 ? Blocks.LARGE_FERN.defaultBlockState() : Blocks.SHORT_GRASS.defaultBlockState();
@@ -213,7 +246,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         }
     }
 
-    /** A low bush, one to five blocks wide and never square; it may hang over the water. */
+    /** A low bush, one to five blocks wide and never square. (Never over the water: it grew right across a narrow brook.) */
     static void bush(WorldGenLevel level, RandomSource rnd, BlockPos at, Block leaves) {
         BlockPos root = at.immutable();
         if (!level.getBlockState(root.below()).isSolid()) return;
@@ -221,10 +254,10 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         level.setBlock(root, state, 2);
         for (Direction d : Direction.Plane.HORIZONTAL) {
             BlockPos p = root.relative(d);
-            if (rnd.nextInt(5) < 3 && level.isEmptyBlock(p)) {
+            if (rnd.nextInt(5) < 3 && level.isEmptyBlock(p) && level.getBlockState(p.below()).isSolid()) {
                 level.setBlock(p, state, 2);
                 BlockPos corner = p.relative(d.getClockWise());
-                if (rnd.nextInt(4) == 0 && level.isEmptyBlock(corner)) level.setBlock(corner, state, 2);
+                if (rnd.nextInt(4) == 0 && level.isEmptyBlock(corner) && level.getBlockState(corner.below()).isSolid()) level.setBlock(corner, state, 2);
             }
         }
         if (rnd.nextInt(3) == 0 && level.isEmptyBlock(root.above())) level.setBlock(root.above(), state, 2);
@@ -241,7 +274,7 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (int n = 0; n < length; n++) {
             int i = k % SIZE + n * dir.getStepX(), j = k / SIZE + n * dir.getStepZ();
-            if (!free(level, p.set(x0 + i, y, z0 + j)) || byWater(water, i, j)) {
+            if (!free(level, p.set(x0 + i, y, z0 + j)) || byWater(water, i, j) || !level.getBlockState(p.below()).isAir() && !level.getBlockState(p.below()).is(BlockTags.DIRT)) { // (nor on a bar)
                 length = n;
                 break;
             }
@@ -272,10 +305,10 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         return true;
     }
 
-    /** Whether water stands within two blocks of a place in the window around the chunk, or could, beyond its edge. */
+    /** Whether water stands within three blocks of a place in the window around the chunk, or could, beyond its edge. */
     private static boolean byWater(int[] water, int i, int j) {
-        if (i < 2 || j < 2 || i >= SIZE - 2 || j >= SIZE - 2) return true;
-        for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) if (water[(j + b) * SIZE + i + a] > 0) return true;
+        if (i < 3 || j < 3 || i >= SIZE - 3 || j >= SIZE - 3) return true;
+        for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) if (water[(j + b) * SIZE + i + a] > 0) return true;
         return false;
     }
 
@@ -285,10 +318,25 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         return s.blocksMotion() && !s.is(BlockTags.LEAVES);
     }
 
+    /** Earth that a stone can sink into. */
+    private static boolean soil(WorldGenLevel level, BlockPos p) {
+        BlockState s = level.getBlockState(p);
+        return s.is(BlockTags.DIRT) || s.is(Blocks.MOSS_BLOCK);
+    }
+
     /** Air, or a plant that a stone or a trunk may lie on. */
     private static boolean free(WorldGenLevel level, BlockPos p) {
         BlockState s = level.getBlockState(p);
         return s.isAir() || s.canBeReplaced() && s.getFluidState().isEmpty();
+    }
+
+    private static boolean wetBeside(int[] water, int k) {
+        for (int dz = -SIZE; dz <= SIZE; dz += SIZE) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (water[k + dz + dx] > 0) return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -296,36 +344,71 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
      * (In the shallows it looked like a cube left there by mistake.)
      */
     private static void boulder(WorldGenLevel level, RandomSource rnd, int x, int z, int x0, int z0, int[] ground, int[] water,
-                                Land land, BlockPos.MutableBlockPos pos) {
+                                Land land, boolean spring, BlockPos.MutableBlockPos pos) {
         int k = (z - z0) * SIZE + x - x0;
         if (water[k] > 0) return;
-        Block stone = land == Land.WET || land == Land.FOREST && rnd.nextBoolean() ? Blocks.MOSSY_COBBLESTONE : rnd.nextInt(3) == 0 ? Blocks.ANDESITE : rnd.nextBoolean() ? Blocks.COBBLESTONE : Blocks.STONE;
+        // (Never right in the first water of a brook: a stone stood in its neck.)
+        if (spring && wetBeside(water, k)) return;
+        Block stone = spring || land == Land.WET || land == Land.FOREST && rnd.nextBoolean() ? Blocks.MOSSY_COBBLESTONE : rnd.nextInt(3) == 0 ? Blocks.ANDESITE : rnd.nextBoolean() ? Blocks.COBBLESTONE : Blocks.STONE;
+        // (In soft ground it lies a block deep. On top of the turf it looked like cubes put down there.)
+        boolean sunk = soil(level, pos.set(x, ground[k] - 1, z));
+        int low = ground[k] - (sunk ? 1 : 0), over = 0;
+        // (It lies where the bank goes up behind it. On level turf it stays flush with the grass, as stones that look out of it, and on a smooth bar there is none: there it was a heap.)
+        boolean rising = false;
+        // (By two blocks at least: the low terraces of a meadow were no bank, and there the stones stood in stairs.)
+        for (int at = 0; at < 49; at++) rising |= ground[k + (at / 7 - 3) * SIZE + at % 7 - 3] > ground[k] + 1;
+        if (!rising && !sunk) return;
+        // (Flush with the grass smooth stone looked like laid plates.)
+        if (!rising && stone == Blocks.STONE) stone = land == Land.COLD ? Blocks.COBBLESTONE : Blocks.MOSSY_COBBLESTONE;
         // The first lump is the largest and two blocks high at most; the others lean on it.
         double turn = rnd.nextDouble() * 2 * Math.PI;
         int lumps = 2 + rnd.nextInt(2);
         double[] cx = new double[lumps], cz = new double[lumps], r = new double[lumps];
         for (int n = 0; n < lumps; n++) {
-            r[n] = n == 0 ? 1.05 + 0.5 * rnd.nextDouble() : 0.6 + 0.4 * rnd.nextDouble();
+            r[n] = n == 0 ? (sunk ? 1.4 : 1.05) + 0.5 * rnd.nextDouble() : 0.6 + 0.4 * rnd.nextDouble();
             double off = n == 0 ? 0.3 : r[0] + 0.1, way = turn + n * (1.7 + 1.4 * rnd.nextDouble());
             cx[n] = off * Math.cos(way);
             cz[n] = off * Math.sin(way);
         }
+        // (On a slope only a post or two of it found room, and stood there alone: then there is none. And a block on top only where two more lean on it.)
+        boolean[] base = new boolean[49];
+        BlockPos[] top = new BlockPos[25];
         for (int dy = 0; dy <= 1; dy++) {
+            int fit = 0;
             for (int dz = -2; dz <= 2; dz++) {
                 for (int dx = -2; dx <= 2; dx++) {
+                    int at = (dz + 3) * 7 + dx + 3;
                     boolean in = false;
                     for (int n = 0; n < lumps; n++) {
                         double a = dx - cx[n], b = dz - cz[n];
                         in |= a * a + b * b + 1.2 * dy * dy < r[n] * r[n];
                     }
-                    if (!in || water[k + dz * SIZE + dx] > 0) continue;
-                    pos.set(x + dx, ground[k] + dy, z + dz);
+                    if (!in || water[k + dz * SIZE + dx] > 0 || spring && Math.abs(dx) + Math.abs(dz) > 2) continue;
+                    pos.set(x + dx, low + dy, z + dz);
                     // It takes the place of plants, not of what others have built, and stands on the ground.
-                    if (!free(level, pos) || dy == 0 && !firm(level, pos.move(Direction.DOWN))) continue;
-                    if (dy == 1 && !level.getBlockState(pos.move(Direction.DOWN)).is(stone)) continue;
-                    pos.set(x + dx, ground[k] + dy, z + dz);
-                    level.setBlock(pos, stone.defaultBlockState(), 2);
+                    if (!free(level, pos) && !(sunk && soil(level, pos)) || dy == 0 && !firm(level, pos.move(Direction.DOWN))) continue;
+                    if (dy == 0) {
+                        base[at] = true;
+                        fit++;
+                    } else if (base[at] && (base[at - 1] ? 1 : 0) + (base[at + 1] ? 1 : 0) + (base[at - 7] ? 1 : 0) + (base[at + 7] ? 1 : 0) >= 2) {
+                        top[over++] = pos.set(x + dx, low + 1, z + dz).immutable();
+                    }
                 }
+            }
+            if (dy == 1) {
+                // (Never a cube by itself.)
+                for (int n = 0; over > 2 && rising && n < over; n++) level.setBlock(top[n], stone.defaultBlockState(), 2);
+                return;
+            }
+            if (fit < 4) return;
+            for (int at = 0; at < 49; at++) {
+                if (!base[at]) continue;
+                // (Grown over in part, or it was a pad of paving stones.)
+                int grown = rising ? 9 : rnd.nextInt(10);
+                if (grown < 3) continue;
+                level.setBlock(pos.set(x + at % 7 - 3, low, z + at / 7 - 3), grown < 5 && spring ? Blocks.MOSS_BLOCK.defaultBlockState() : stone.defaultBlockState(), 2);
+                // (No flower stands on bare stone.)
+                for (int up = 1; up <= 2; up++) if (free(level, pos.setY(low + up)) && !level.getBlockState(pos).isAir()) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
             }
         }
     }

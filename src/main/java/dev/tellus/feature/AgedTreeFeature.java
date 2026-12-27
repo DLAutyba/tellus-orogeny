@@ -101,6 +101,19 @@ public final class AgedTreeFeature extends Feature<TreeConfiguration> {
         };
     }
 
+    /** The same wood with bark on every side. */
+    private static BlockState bark(Kind k) {
+        return switch (k) {
+            case OAK, OLD_OAK, WILLOW, BUSH -> Blocks.OAK_WOOD.defaultBlockState();
+            case BIRCH -> Blocks.BIRCH_WOOD.defaultBlockState();
+            case SPRUCE, PINE, CROOKED_PINE -> Blocks.SPRUCE_WOOD.defaultBlockState();
+            case ACACIA, DEAD -> Blocks.ACACIA_WOOD.defaultBlockState();
+            case DARK_OAK -> Blocks.DARK_OAK_WOOD.defaultBlockState();
+            case JUNGLE -> Blocks.JUNGLE_WOOD.defaultBlockState();
+            case CHERRY -> Blocks.CHERRY_WOOD.defaultBlockState();
+        };
+    }
+
     private static BlockState leaf(Kind k) {
         return switch (k) {
             case OAK, OLD_OAK, WILLOW, DEAD, BUSH -> Blocks.OAK_LEAVES.defaultBlockState();
@@ -202,20 +215,23 @@ public final class AgedTreeFeature extends Feature<TreeConfiguration> {
         if (y0 + s.height() >= level.getMaxBuildHeight()) return false;
         byte[] logs = s.logs(), leaves = s.leaves();
         for (int k = 0; k < logs.length; k += 4) {
+            // (Not half over a drop: there the foot of a thick trunk stood in the air.)
+            if (logs[k + 1] == -2 && !root(s, logs, k) && level.getBlockState(put(at, logs, k, turn, x0, y0, z0)).canBeReplaced()) return false;
             if (logs[k + 1] < 1) continue;
             BlockState there = level.getBlockState(put(at, logs, k, turn, x0, y0, z0));
             if (!there.canBeReplaced() && !there.is(BlockTags.LEAVES) && !(logs[k + 1] < 3 && there.is(BlockTags.DIRT))) return false;
         }
         Set<BlockPos> wood = new HashSet<>(), crown = new HashSet<>();
-        BlockState log = log(kind);
+        BlockState log = log(kind), bark = bark(kind);
         boolean list = !more.isEmpty(), dry = kind == Kind.WILLOW && !BogPoolsFeature.bog(level.getBiome(pos));
         for (int k = 0; k < logs.length; k += 4) {
             put(at, logs, k, turn, x0, y0, z0);
             // (The foot goes down only as far as it must: on flat ground no log shows in the soil.)
             if (logs[k + 1] < 0 && !level.getBlockState(at).canBeReplaced()) continue;
+            if (root(s, logs, k) && level.getBlockState(new BlockPos(at.getX(), y0 - 1, at.getZ())).canBeReplaced()) continue;
             int way = logs[k + 3];
-            if ((turn & 1) == 1 && way > 0) way = 3 - way;
-            level.setBlock(at, log.setValue(RotatedPillarBlock.AXIS, way == 0 ? Direction.Axis.Y : way == 1 ? Direction.Axis.X : Direction.Axis.Z), SET);
+            if ((turn & 1) == 1 && (way == 1 || way == 2)) way = 3 - way;
+            level.setBlock(at, way == 3 ? bark : log.setValue(RotatedPillarBlock.AXIS, way == 0 ? Direction.Axis.Y : way == 1 ? Direction.Axis.X : Direction.Axis.Z), SET);
             if (list) wood.add(at.immutable());
         }
         if (level.getBlockState(at.set(x0, y0 - 1, z0)).is(Blocks.GRASS_BLOCK)) level.setBlock(at, Blocks.DIRT.defaultBlockState(), SET);
@@ -233,6 +249,11 @@ public final class AgedTreeFeature extends Feature<TreeConfiguration> {
             more.forEach(d -> d.place(c));
         }
         return true;
+    }
+
+    /** Whether a log is one of the roots around a thick trunk: they lie on the ground, and where it falls away there are none. */
+    private static boolean root(TreeShapes.Shape s, byte[] logs, int k) {
+        return s.trunk() > 1 && logs[k + 1] < 2 && (logs[k] < 0 || logs[k] >= s.trunk() || logs[k + 2] < 0 || logs[k + 2] >= s.trunk());
     }
 
     private static BlockPos.MutableBlockPos put(BlockPos.MutableBlockPos at, byte[] b, int k, int turn, int x0, int y0, int z0) {

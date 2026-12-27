@@ -8,13 +8,13 @@ public final class DeltaProbe {
         int step = a.length > 3 ? Integer.parseInt(a[3]) : 8;
         TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
         Hydrology h = e.hydrology();
-        int ci = Math.floorDiv(x, Hydrology.G), cj = Math.floorDiv(z, Hydrology.G);
+        int ci = Math.floorDiv(x, RiverNodes.G), cj = Math.floorDiv(z, RiverNodes.G);
         for (int i = ci - 4; i <= ci + 4; i++) {
             for (int j = cj - 4; j <= cj + 4; j++) {
-                Hydrology.Mouth m = h.mouth(h.id(i, j));
+                RiverMouth m = h.mouths.mouth(h.nodes.id(i, j));
                 if (m == null) continue;
                 System.out.printf("mouth at %.0f %.0f dir %.2f %.2f w %.1f reach %.0f coast %.0f delta %s segs %d lobes %d box %.0f..%.0f %.0f..%.0f%n",
-                        m.x, m.z, m.ux, m.uz, m.width, m.reach, m.coast, m.delta, m.seg.length / Hydrology.Mouth.SEG, m.bar.length / 4,
+                        m.x, m.z, m.ux, m.uz, m.width, m.reach, m.coast, m.delta, m.seg.length / RiverMouth.SEG, m.bar.length / 4,
                         m.minX, m.maxX, m.minZ, m.maxZ);
             }
         }

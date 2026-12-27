@@ -6,15 +6,15 @@ public final class DeltaChannels {
         TerrainEngine e = new TerrainEngine(Long.parseLong(a[0]), EngineSettings.defaults());
         double x = Double.parseDouble(a[1]), z = Double.parseDouble(a[2]);
         Hydrology h = e.hydrology();
-        Hydrology.Mouth best = null;
+        RiverMouth best = null;
         for (int i = (int) Math.floor(x / 128) - 6; i <= x / 128 + 6; i++)
             for (int j = (int) Math.floor(z / 128) - 6; j <= z / 128 + 6; j++) {
-                Hydrology.Mouth m = h.mouth(Hydrology.id(i, j));
+                RiverMouth m = h.mouths.mouth(RiverNodes.id(i, j));
                 if (m != null && m.delta && (best == null || Math.hypot(m.apexX - x, m.apexZ - z) < Math.hypot(best.apexX - x, best.apexZ - z))) best = m;
             }
         if (best == null) return;
         TerrainEngine.Column c = new TerrainEngine.Column(), b = new TerrainEngine.Column();
-        int S = Hydrology.Mouth.SEG;
+        int S = RiverMouth.SEG;
         double[] s = best.seg;
         for (int q = 0; q < s.length; q += S) {
             boolean head = s[q + 8] == 0, tail = q + S >= s.length || s[q + S + 8] == 0;

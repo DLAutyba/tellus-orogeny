@@ -9,12 +9,12 @@ public final class PieceProbe {
         Hydrology h = e.hydrology();
         int x = Integer.parseInt(args[1]), z = Integer.parseInt(args[2]);
         int cx = Math.floorDiv(x, 64) * 64, cz = Math.floorDiv(z, 64) * 64;
-        List<Hydrology.Piece> ps = h.collect(cx, cz, cx + 63, cz + 63);
+        List<RiverPiece> ps = h.reaches.collect(cx, cz, cx + 63, cz + 63);
         TerrainEngine.Column c = new TerrainEngine.Column();
         e.sampleBase(x, z, c);
         System.out.printf("column %d,%d base %.1f%n", x, z, c.height);
         int pi = 0;
-        for (Hydrology.Piece p : ps) {
+        for (RiverPiece p : ps) {
             pi++;
             double best = Double.MAX_VALUE;
             StringBuilder sb = new StringBuilder();
@@ -47,7 +47,7 @@ public final class PieceProbe {
                 double flood = MathUtil.clamp(bw * 0.6, 2, 70) / (1 + 2 * p.steep);
                 double tgB = (k + Math.min(t, tRaw)) / p.segs;
                 double bank = p.bank(tgB);
-                if (p.falls() && d > bw / 2) bank = Math.max(bank, p.bank(tgB, Hydrology.Piece.LAG + Math.min(60, (d - bw / 2) * (d - bw / 2) / 40)));
+                if (p.falls() && d > bw / 2) bank = Math.max(bank, p.bank(tgB, RiverPiece.LAG + Math.min(60, (d - bw / 2) * (d - bw / 2) / 40)));
                 double wall = bank + 1 + Math.max(0, d - bw / 2 - flood) * p.steep;
                 sb.append(String.format("    seg %d d %.1f tRaw %.2f surf %.1f bank %.1f wall %.1f%n", k, d, tRaw,
                         p.surface((k + t) / p.segs, d, true), bank, wall));

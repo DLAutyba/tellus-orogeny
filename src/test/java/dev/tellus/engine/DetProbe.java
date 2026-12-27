@@ -9,13 +9,13 @@ public final class DetProbe {
         double[] a = grid(ea, cx, cz, n, true);
         double[] b = grid(eb, cx, cz, n, false);
         Hydrology ha = ea.hydrology(), hb = eb.hydrology();
-        int g = Hydrology.G;
+        int g = RiverNodes.G;
         for (int i = Math.floorDiv(cx, g) - 4; i <= Math.floorDiv(cx, g) + 4; i++) {
             for (int j = Math.floorDiv(cz, g) - 4; j <= Math.floorDiv(cz, g) + 4; j++) {
-                long m = Hydrology.id(i, j);
-                if (ha.ocean(m) || ha.acc(m) < Hydrology.RIVER_MIN_ACC || ha.next(m) == Hydrology.NONE) continue;
-                if (ha.acc(m) != hb.acc(m) || ha.surf(m) != hb.surf(m) || ha.next(m) != hb.next(m)) System.out.println("  node differs " + i + "," + j);
-                Hydrology.Profile pa = ha.profile(m), pb = hb.profile(m);
+                long m = RiverNodes.id(i, j);
+                if (ha.drainage.ocean(m) || ha.levels.acc(m) < RiverNodes.RIVER_MIN_ACC || ha.drainage.next(m) == RiverNodes.NONE) continue;
+                if (ha.levels.acc(m) != hb.levels.acc(m) || ha.levels.surf(m) != hb.levels.surf(m) || ha.drainage.next(m) != hb.drainage.next(m)) System.out.println("  node differs " + i + "," + j);
+                FallProfile pa = ha.falls.profile(m), pb = hb.falls.profile(m);
                 if (pa.top != pb.top || pa.lin != pb.lin || !java.util.Arrays.equals(pa.at, pb.at))
                     System.out.println("  profile differs " + i + "," + j + ": " + java.util.Arrays.toString(pa.at) + " vs " + java.util.Arrays.toString(pb.at) + " lin " + pa.lin + " vs " + pb.lin);
             }
@@ -34,11 +34,11 @@ public final class DetProbe {
             }
         }
         System.out.println(diff + " columns differ");
-        java.util.List<Hydrology.Piece> la = ha.collect(cx - n / 2, cz - n / 2, cx + n / 2, cz + n / 2);
-        java.util.List<Hydrology.Piece> lb = hb.collect(cx - n / 2, cz - n / 2, cx + n / 2, cz + n / 2);
+        java.util.List<RiverPiece> la = ha.reaches.collect(cx - n / 2, cz - n / 2, cx + n / 2, cz + n / 2);
+        java.util.List<RiverPiece> lb = hb.reaches.collect(cx - n / 2, cz - n / 2, cx + n / 2, cz + n / 2);
         System.out.println("pieces " + la.size() + " vs " + lb.size());
         for (int q = 0; q < Math.min(la.size(), lb.size()); q++) {
-            Hydrology.Piece p = la.get(q), r = lb.get(q);
+            RiverPiece p = la.get(q), r = lb.get(q);
             boolean same = java.util.Arrays.equals(p.x, r.x) && java.util.Arrays.equals(p.w, r.w) && p.trib == r.trib
                     && p.steep == r.steep && (p.pa == null) == (r.pa == null) && p.pb.top == r.pb.top
                     && java.util.Arrays.equals(p.pb.at, r.pb.at) && (p.pa == null || java.util.Arrays.equals(p.pa.at, r.pa.at));

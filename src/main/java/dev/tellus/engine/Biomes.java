@@ -46,7 +46,7 @@ public final class Biomes {
     }
 
     /** Water at least this wide has the river biome: a brook has the colour of the river it runs into. */
-    private static final double BROOK_WIDTH = 3;
+    private static final double BROOK_WIDTH = 1.4;
 
     /** Whether this is one of the rivers without ice. */
     public static boolean isRiver(int b) {
@@ -94,6 +94,11 @@ public final class Biomes {
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.
             y = Math.max(y, c.waterTop);
             int land = c.country = land(climate, c, x, z, wobble, t0, Climate.at(t0, y), h, y);
+            if (river && !snowy(land)) {
+                int colour = water;
+                c.country = mingled(climate, c, x, z, Climate.at(t0, y), y, land);
+                return colour;
+            }
             // (The middle of a deep lake stays open, unless the country is very cold.)
             if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(Climate.at(t0, y), climate.variety(x, z)) ? water : FROZEN_RIVER;
             return !river && (land == SWAMP || land == MANGROVE) ? land : water;
@@ -113,8 +118,10 @@ public final class Biomes {
         // belongs to the river, or its edges would be blue.
         // (And so does still water: an old bend beside the river it was cut from.)
         if ((c.beside < 2.9 || !c.offshore && c.waterTop > Math.floor(c.height)) && !c.dryBed && !(c.salt && salty(land)) && land != SWAMP && land != MANGROVE && !snowy(land)) {
-            c.country = land;
-            return water(c, t0, t);
+            // (The ground by the water mingles at a border like the rest of it: there the soil of a swamp ended at a line, or went on alone along the river.)
+            int colour = water(c, t0, t);
+            c.country = mingled(climate, c, x, z, t, y, land);
+            return colour;
         }
         return mingled(climate, c, x, z, t, y, land);
     }
@@ -278,7 +285,7 @@ public final class Biomes {
         double at = Surface.islands(0xB0661L, x, z, 260);
         if (at < MathUtil.lerp(much, 0.86, 0.46) - 0.12) return 0;
         // (Water runs off a slope.)
-        much *= 1 - MathUtil.smoothstep(4, 9, climate.unevenness(x, z));
+        much *= 1 - MathUtil.smoothstep(4, 9, climate.unevenness(x, z, c.map));
         if (much < 0.05) return 0;
         double from = MathUtil.lerp(much, 0.86, 0.46);
         return at > from ? 2 : at > from - 0.12 ? 1 : 0;

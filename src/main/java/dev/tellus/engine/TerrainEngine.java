@@ -9,10 +9,12 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 58;
+    public static final int ALGORITHM_VERSION = 65;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
+        /** Sampled for a map (see {@link #sampleMap}): without rivers. */
+        boolean map;
         /** Ground height: Y of the top solid block. */
         public double height;
         /** Y of the top water block (sea, river or lake), or below the ground when dry. */
@@ -32,6 +34,8 @@ public final class TerrainEngine {
         public double riverWidth;
         /** How strong the current of the river is here or right beside here, 0 hardly moving .. 1 a torrent, and which way it runs (east, south). */
         public double power, flowX, flowZ;
+        /** What a river has with it, 0 (fine mud) to 1 (stones): it decides what lies on its bed. */
+        public double load;
         /** How far the water of the nearest river is, in blocks; 99 where there is none close by. */
         double beside;
         /** True when the water here is a lake. */
@@ -40,6 +44,8 @@ public final class TerrainEngine {
         public boolean delta;
         /** A river channel out in the sea past the coast (made of sea floor, in a sea biome). */
         public boolean offshore;
+        /** The bed of a river near its mouth where already the floor of the sea shows. */
+        public boolean silted;
         /** Low ground beside a river that its water stands on: a marsh, not the channel. */
         public boolean flood;
         /** The bed of a gully or seasonal stream, without water. */
@@ -87,7 +93,7 @@ public final class TerrainEngine {
         public double humidity;
         /** The same without what lakes, rivers and shady slopes add: what the wind alone brings. */
         double rain;
-        /** What the lakes around add to it, and what rivers do through the ground ({@link Hydrology#moisten}). */
+        /** What the lakes around add to it, and what rivers do through the ground ({@link LakeShores#moisten}). */
         double lakeAir, moist;
         /** How well roots reach the water of a river, 0..1. */
         double roots;
@@ -127,14 +133,14 @@ public final class TerrainEngine {
         private double craterFloor;
         private Column inner;
         // River pieces near the last sampled 64-block cell; columns are sampled in runs.
-        final Hydrology.Water water = new Hydrology.Water();
+        final Water water = new Water();
         Hydrology riverOwner;
         long riverCell = Long.MIN_VALUE;
         /** Whether far below sea level there may be a lake or sediment in the cell instead of the sea. */
         private boolean deepFilled;
         private Hydrology deepOwner;
         private long deepCell;
-        java.util.List<Hydrology.Piece> rivers;
+        java.util.List<RiverPiece> rivers;
         /** Lake nodes near that cell: x, z of each. */
         double[] lakes;
     }
@@ -214,14 +220,14 @@ public final class TerrainEngine {
      * it can be worked out again, always the same. {@code old}: how many calls back is long ago. True if all of it went.
      */
     public boolean tidy(int old) {
-        if (hydrology.tidy(old) > 0) return false;
+        if (hydrology.nodes.tidy(old) > 0) return false;
         release();
         return true;
     }
 
     /** Lets go of everything remembered. (Threads of the game keep a world's engine long after the player has left it.) */
     public void release() {
-        hydrology.release();
+        hydrology.nodes.release();
         climate.release();
         macro.release();
         valleys.release();
@@ -273,13 +279,13 @@ public final class TerrainEngine {
     }
 
     /** How high the wind has heaped up sand on a column of a desert (see {@link Dunes}): only in flat dry country, and not by water. */
-    private double sand(int x, int z, Column c, Hydrology.Water w) {
+    private double sand(int x, int z, Column c, Water w) {
         double much = (1 - MathUtil.smoothstep(0.05, 0.25, c.rugged)) * (1 - MathUtil.smoothstep(14, 42, c.hillSize)) * MathUtil.smoothstep(0.05, 0.16, c.continent);
         if (much > 0) much *= dunes.sea(x, z);
         if (much <= 0) return 0;
         climate.sample(x, z, c);
         much *= (1 - MathUtil.smoothstep(0.05, 0.135, c.humidity)) * MathUtil.smoothstep(13.8, 16, temperatureAt(c));
-        if (much > 0) much *= hydrology.hillRoom(x, z, 10, w, c.lakes);
+        if (much > 0) much *= hydrology.shores.hillRoom(x, z, 10, w, c.lakes);
         return much <= 0 ? 0 : much * dunes.at(x, z, climate.wind(x, z));
     }
 
@@ -328,13 +334,14 @@ public final class TerrainEngine {
     public void sampleMap(int x, int z, Column out) {
         macro.single(x, z, out.plates, out.macro);
         shape(x, z, out, MAP);
+        out.map = true;
         out.height += out.hills;
         out.baseHeight = out.height;
-        out.riverWidth = out.power = 0;
+        out.riverWidth = out.power = out.load = 0;
         out.beside = 99;
         out.lake = false;
         out.delta = false;
-        out.offshore = false;
+        out.offshore = out.silted = false;
         out.flood = false;
         out.dryBed = false;
         out.shore = false;
@@ -372,6 +379,7 @@ public final class TerrainEngine {
 
     private void sample(int x, int z, Column out, boolean wear) {
         sampleBase(x, z, out);
+        out.map = false;
         out.face = 0;
         out.lakeAir = out.moist = out.roots = out.floor = 0;
         // Water and frost wear down the mountains only; the plains know nothing of it.
@@ -379,11 +387,11 @@ public final class TerrainEngine {
         out.face = out.worn = 0;
         out.scree = out.ash = out.lava = out.dune = false;
         out.baseHeight = out.height + out.hills + worn;
-        out.riverWidth = out.power = 0;
+        out.riverWidth = out.power = out.load = 0;
         out.beside = 99;
         out.lake = false;
         out.delta = false;
-        out.offshore = false;
+        out.offshore = out.silted = false;
         out.flood = false;
         out.dryBed = false;
         out.shore = false;
@@ -402,7 +410,7 @@ public final class TerrainEngine {
         if (Math.max(out.height, out.baseHeight) < sea - 32) {
             if (out.deepOwner != hydrology || out.deepCell != cell) {
                 int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
-                out.deepFilled = hydrology.filled(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
+                out.deepFilled = hydrology.shores.filled(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
                 out.deepOwner = hydrology;
                 out.deepCell = cell;
             }
@@ -415,19 +423,19 @@ public final class TerrainEngine {
         }
         if (out.riverOwner != hydrology || out.riverCell != cell) {
             int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
-            out.rivers = hydrology.collect(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
-            out.lakes = hydrology.lakesNear(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
+            out.rivers = hydrology.reaches.collect(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
+            out.lakes = hydrology.shores.lakesNear(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
             out.riverOwner = hydrology;
             out.riverCell = cell;
         }
-        out.lakeAir = Math.max(Hydrology.lakeAir(x, z, out.lakes), hydrology.lakeWind(x, z));
-        Hydrology.Water w = out.water;
+        out.lakeAir = Math.max(LakeShores.lakeAir(x, z, out.lakes), hydrology.shores.lakeWind(x, z));
+        Water w = out.water;
         hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
-        hydrology.under(x, z, out.height, out.rivers, w, out);
+        hydrology.reaches.under(x, z, out.height, out.rivers, w, out);
         double ground = w.ground;
         if ((out.hills > 0 || worn != 0) && !w.lake && Double.isNaN(w.surface)) {
             // (Like hills, it stands back from rivers and lakes.)
-            double room = hydrology.hillRoom(x, z, out.hillSize, w, out.lakes);
+            double room = hydrology.shores.hillRoom(x, z, out.hillSize, w, out.lakes);
             // (Down on the foot of a volcano in the sea no more: from there on nothing is known of rivers, see above.)
             if (out.volcano.part > 0) room = MathUtil.lerp(MathUtil.smoothstep(sea - 32, sea - 20, out.baseHeight), 1, room);
             ground += (out.hills + worn) * room;
@@ -458,12 +466,13 @@ public final class TerrainEngine {
         // (Hardly on the flanks of a volcano: they are steep enough without ledges.)
         if (!w.lake) ground += (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, ground, out.continent);
         out.height = Math.max(ground, bottom + 8);
-        Hydrology.moisten(x, z, w, out.height - out.worn);
+        LakeShores.moisten(x, z, w, out.height - out.worn);
         out.moist = w.moist;
         out.roots = w.roots;
         out.floor = w.floor;
         out.riverWidth = w.riverWidth;
         // (In a lake and out in the sea it soon dies away.)
+        out.load = w.load;
         out.power = w.lake ? 0 : w.offshore ? w.power * MathUtil.smoothstep(60, 0, w.seaward) : w.power;
         out.beside = Math.min(w.beside, w.lakeside);
         out.flowX = w.flowX;
@@ -471,6 +480,7 @@ public final class TerrainEngine {
         out.lake = w.lake;
         out.delta = w.delta;
         out.offshore = w.offshore;
+        out.silted = w.silted;
         out.flood = w.flood;
         out.dryBed = w.dryBed;
         out.shore = w.shore;
@@ -483,7 +493,7 @@ public final class TerrainEngine {
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
         out.waterTop = top;
         if (w.slide < 8 && top == (int) Math.floor(w.surface)) out.slide = (byte) w.slide;
-        hydrology.fount(x, z, out.rivers, out);
+        hydrology.springs.fount(x, z, out.rivers, out);
         if (out.continent < 0.06 && out.continent > -0.1 && out.height < sea + 3 && out.height >= sea - 2 && !out.lake) out.beach = beach(x, z, out);
     }
 
@@ -514,7 +524,7 @@ public final class TerrainEngine {
         java.util.List<Grotto> out = java.util.List.of();
         long cell = ((long) Math.floorDiv(x0, RIVER_CELL) << 32) | (Math.floorDiv(z0, RIVER_CELL) & 0xffffffffL);
         if (c.riverOwner != hydrology || c.riverCell != cell) return out;
-        for (Hydrology.Piece p : c.rivers) {
+        for (RiverPiece p : c.rivers) {
             if (p.seep == null) continue;
             double sx = p.x[p.segs / 2], sz = p.z[p.segs / 2];
             if (sx < x0 - Grotto.REACH || sx > x1 + Grotto.REACH || sz < z0 - Grotto.REACH || sz > z1 + Grotto.REACH) continue;
@@ -551,12 +561,12 @@ public final class TerrainEngine {
 
     /** Every waterfall in the block box, for maps and tools. */
     public void forEachFall(int x0, int z0, int x1, int z1, FallSink sink) {
-        hydrology.forEachFall(x0, z0, x1, z1, sink::fall);
+        hydrology.falls.forEachFall(x0, z0, x1, z1, sink::fall);
     }
 
     /** Lake surface over (x, z) at map resolution, or NaN. */
     public double lakeLevel(double x, double z) {
-        Hydrology.Lake l = hydrology.wetLakeAt(hydrology.nearestNode(x, z));
+        RiverNodes.Lake l = hydrology.drainage.wetLakeAt(hydrology.nearestNode(x, z));
         return l == null ? Double.NaN : l.water;
     }
 

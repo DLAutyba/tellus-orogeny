@@ -16,7 +16,7 @@ public final class SeamStats {
         Map<String, Integer> kinds = new ConcurrentHashMap<>();
         List<String> examples = Collections.synchronizedList(new ArrayList<>());
         List<double[]> falls = new ArrayList<>();
-        e.hydrology().forEachFall(-41000, -41000, 41000, 41000, (fx, fz, fh, t, w) -> falls.add(new double[]{fx, fz}));
+        e.hydrology().falls.forEachFall(-41000, -41000, 41000, 41000, (fx, fz, fh, t, w) -> falls.add(new double[]{fx, fz}));
         IntStream.range(0, 2 * 380).parallel().forEach(li -> {
             int axis = li / 380, line = -40_000 + (li % 380) * 211;
             TerrainEngine.Column c = new TerrainEngine.Column();

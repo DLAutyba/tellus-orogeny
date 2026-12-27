@@ -252,32 +252,34 @@ final class Climate {
         return 1;
     }
 
-    private record Spot(int i, int j, double height) {}
+    private record Spot(int i, int j, boolean map, double height) {}
 
     private final java.util.concurrent.atomic.AtomicReferenceArray<Spot> spots = new java.util.concurrent.atomic.AtomicReferenceArray<>(4096);
     private static final double SPOT = 24;
 
     /** How many blocks the land rises and falls within some twenty-four blocks of a place, without the wear of the mountains. */
-    double unevenness(double x, double z) {
+    double unevenness(double x, double z, boolean map) {
         double fx = x / SPOT, fz = z / SPOT;
         int i = (int) Math.floor(fx), j = (int) Math.floor(fz);
         fx -= i;
         fz -= j;
-        return MathUtil.lerp(fz, MathUtil.lerp(fx, uneven(i, j), uneven(i + 1, j)), MathUtil.lerp(fx, uneven(i, j + 1), uneven(i + 1, j + 1)));
+        return MathUtil.lerp(fz, MathUtil.lerp(fx, uneven(i, j, map), uneven(i + 1, j, map)), MathUtil.lerp(fx, uneven(i, j + 1, map), uneven(i + 1, j + 1, map)));
     }
 
-    private double uneven(int i, int j) {
-        double h = spot(i, j), a = spot(i - 1, j), b = spot(i + 1, j), c = spot(i, j - 1), d = spot(i, j + 1);
+    private double uneven(int i, int j, boolean map) {
+        double h = spot(i, j, map), a = spot(i - 1, j, map), b = spot(i + 1, j, map), c = spot(i, j - 1, map), d = spot(i, j + 1, map);
         return Math.max(h, Math.max(Math.max(a, b), Math.max(c, d))) - Math.min(h, Math.min(Math.min(a, b), Math.min(c, d)));
     }
 
-    private double spot(int i, int j) {
+    /** ({@code map}: by the land that a map shows, without its rivers. They are worked out for whole countries, and a map asks all over the world.) */
+    private double spot(int i, int j, boolean map) {
         int slot = (i * 0x9E3779B1 ^ j * 0x85EBCA6B) >>> 20;
         Spot s = spots.get(slot);
-        if (s == null || s.i != i || s.j != j) {
+        if (s == null || s.i != i || s.j != j || s.map != map) {
             TerrainEngine.Column c = new TerrainEngine.Column();
-            engine.sampleFar((int) (i * SPOT), (int) (j * SPOT), c);
-            spots.set(slot, s = new Spot(i, j, c.height));
+            if (map) engine.sampleMap((int) (i * SPOT), (int) (j * SPOT), c);
+            else engine.sampleFar((int) (i * SPOT), (int) (j * SPOT), c);
+            spots.set(slot, s = new Spot(i, j, map, c.height));
         }
         return s.height;
     }

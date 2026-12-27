@@ -10,20 +10,20 @@ public final class LakeProbe {
         TerrainEngine e = new TerrainEngine(seed, EngineSettings.defaults());
         Hydrology h = e.hydrology();
         int r = 160;
-        Map<Hydrology.Lake, double[]> lakes = new IdentityHashMap<>();
+        Map<RiverNodes.Lake, double[]> lakes = new IdentityHashMap<>();
         int land = 0;
         for (int i = -r; i < r; i++) for (int j = -r; j < r; j++) {
-            long n = Hydrology.id(i, j);
-            if (h.ocean(n)) continue;
+            long n = RiverNodes.id(i, j);
+            if (h.drainage.ocean(n)) continue;
             land++;
-            Hydrology.Lake l = h.wetLakeAt(n);
-            if (l != null) lakes.computeIfAbsent(l, k -> new double[]{h.steep(k.pit)});
+            RiverNodes.Lake l = h.drainage.wetLakeAt(n);
+            if (l != null) lakes.computeIfAbsent(l, k -> new double[]{h.nodes.steep(k.pit)});
         }
         int[] byDepth = new int[6];
         int[] byArea = new int[5];
         int mountain = 0, plainRandom = 0;
         for (var en : lakes.entrySet()) {
-            Hydrology.Lake l = en.getKey();
+            RiverNodes.Lake l = en.getKey();
             double d = l.depth;
             byDepth[d < 8 ? 0 : d < 14 ? 1 : d < 20 ? 2 : d < 30 ? 3 : d < 50 ? 4 : 5]++;
             byArea[l.area <= 1 ? 0 : l.area <= 3 ? 1 : l.area <= 10 ? 2 : l.area <= 40 ? 3 : 4]++;

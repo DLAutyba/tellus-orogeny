@@ -16,7 +16,7 @@ class MouthTest {
     private static final long[] SEEDS = {12345, 42, 144290830013914054L};
     private static final int R = 200; // nodes each way: about 51,000 blocks
 
-    private record Found(TerrainEngine engine, Hydrology.Mouth mouth) {}
+    private record Found(TerrainEngine engine, RiverMouth mouth) {}
 
     private static List<Found> mouths(int[] count) {
         List<Found> out = new ArrayList<>();
@@ -25,7 +25,7 @@ class MouthTest {
             Hydrology h = e.hydrology();
             for (int i = -R; i < R; i++) {
                 for (int j = -R; j < R; j++) {
-                    Hydrology.Mouth m = h.mouth(Hydrology.id(i, j));
+                    RiverMouth m = h.mouths.mouth(RiverNodes.id(i, j));
                     if (m == null) continue;
                     count[m.kind]++;
                     out.add(new Found(e, m));
@@ -42,15 +42,15 @@ class MouthTest {
         int total = count[0] + count[1] + count[2];
         System.out.printf("mouths %d: estuaries %d, deltas %d, bar mouths %d%n", total, count[0], count[1], count[2]);
         assertTrue(total >= 60, "too few river mouths to judge: " + total);
-        assertTrue(count[Hydrology.Mouth.DELTA] >= 1, "no delta anywhere");
-        assertTrue(count[Hydrology.Mouth.DELTA] * 10 <= total, "deltas are not rare: " + count[Hydrology.Mouth.DELTA] + " of " + total);
-        assertTrue(count[Hydrology.Mouth.BARS] >= 1 && count[Hydrology.Mouth.ESTUARY] >= 1, "one kind of mouth everywhere");
+        assertTrue(count[RiverMouth.DELTA] >= 1, "no delta anywhere");
+        assertTrue(count[RiverMouth.DELTA] * 10 <= total, "deltas are not rare: " + count[RiverMouth.DELTA] + " of " + total);
+        assertTrue(count[RiverMouth.BARS] >= 1 && count[RiverMouth.ESTUARY] >= 1, "one kind of mouth everywhere");
 
         TerrainEngine.Column c = new TerrainEngine.Column();
-        int S = Hydrology.Mouth.SEG, points = 0, dry = 0, highBars = 0, bars = 0;
+        int S = RiverMouth.SEG, points = 0, dry = 0, highBars = 0, bars = 0;
         List<String> shapes = new ArrayList<>();
         for (Found f : all) {
-            Hydrology.Mouth m = f.mouth();
+            RiverMouth m = f.mouth();
             for (int b = 0; b < m.bar.length; b += 4) {
                 bars++;
                 f.engine().sample((int) Math.floor(m.bar[b]), (int) Math.floor(m.bar[b + 1]), c);
