@@ -196,6 +196,13 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         return c.humidity;
     }
 
+    /** Whether the water there is a lake and no river. */
+    public boolean lake(WorldGenLevel level, int x, int z) {
+        TerrainEngine.Column c = scratch.get();
+        engine(level.getLevel().getChunkSource().randomState()).sample(x, z, c);
+        return c.lake;
+    }
+
     /** Which way the wind blows there (see {@link TerrainEngine#windAngle}). */
     public double wind(WorldGenLevel level, int x, int z) {
         return engine(level.getLevel().getChunkSource().randomState()).windAngle(x, z);

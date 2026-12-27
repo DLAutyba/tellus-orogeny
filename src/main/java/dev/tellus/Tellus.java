@@ -51,6 +51,8 @@ public final class Tellus {
             FEATURES.register("own_trees", OwnTreesFeature::new);
     public static final DeferredHolder<Feature<?>, dev.tellus.feature.SmallThingsFeature> SMALL_THINGS =
             FEATURES.register("small_things", dev.tellus.feature.SmallThingsFeature::new);
+    public static final DeferredHolder<Feature<?>, dev.tellus.feature.SmallBuildingsFeature> SMALL_BUILDINGS =
+            FEATURES.register("small_buildings", dev.tellus.feature.SmallBuildingsFeature::new);
     public static final DeferredHolder<Feature<?>, DryShrubsFeature> DRY_SHRUBS =
             FEATURES.register("dry_shrubs", DryShrubsFeature::new);
 
@@ -75,7 +77,11 @@ public final class Tellus {
             RiverCurrent.addRule();
             PlacePage.addRule();
         }));
-        if (FMLEnvironment.dist.isClient()) mod.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, dev.tellus.client.Palette.SPEC);
+        mod.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON, dev.tellus.world.WorldOptions.SPEC);
+        if (FMLEnvironment.dist.isClient()) {
+            mod.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, dev.tellus.client.Palette.SPEC);
+            dev.tellus.client.Palette.screen(mod);
+        }
         // (Optional: they do not decide who may join. The branch blocks do: since 0.8.16 both sides need the mod.)
         modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1").optional().playToClient(PlacePage.Page.TYPE, PlacePage.Page.CODEC, (page, context) -> {
                     if (FMLEnvironment.dist.isClient()) dev.tellus.client.PageScreen.open(page);

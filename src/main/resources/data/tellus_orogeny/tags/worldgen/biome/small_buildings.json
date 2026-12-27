@@ -1,0 +1,16 @@
+{
+  "values": [
+    "#tellus_orogeny:small_things",
+    "#minecraft:is_savanna",
+    "#minecraft:is_river",
+    "minecraft:desert",
+    "minecraft:snowy_plains",
+    "minecraft:cherry_grove",
+    "minecraft:swamp",
+    "minecraft:stony_peaks",
+    "minecraft:windswept_hills",
+    "tellus_orogeny:semi_desert",
+    "tellus_orogeny:steppe",
+    "tellus_orogeny:tundra"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#tellus_orogeny:small_buildings",
+  "features": [
+    "tellus_orogeny:small_buildings"
+  ],
+  "step": "surface_structures"
+}

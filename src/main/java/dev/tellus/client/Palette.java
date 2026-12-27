@@ -22,6 +22,11 @@ public final class Palette {
     private static final ModConfigSpec.EnumValue<Accent> ACCENT;
     public static final ModConfigSpec SPEC;
 
+    /** The Config button in the list of mods. */
+    public static void screen(net.neoforged.fml.ModContainer mod) {
+        mod.registerExtensionPoint(net.neoforged.neoforge.client.gui.IConfigScreenFactory.class, net.neoforged.neoforge.client.gui.ConfigurationScreen::new);
+    }
+
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         ACCENT = b.comment("The colour of the Tellus screens").defineEnum("accent", Accent.RUST);
