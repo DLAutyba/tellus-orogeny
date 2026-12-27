@@ -23,6 +23,7 @@ final class Channels {
         // two rivers overlap at a confluence, the bigger river's water: the tributary ends at its
         // bank in one clean line, no patchwork of two levels. (Equal rivers: the lower water.)
         out.hollow = 0;
+        out.apron = 0;
         double channel = Double.NaN, channelW = 0, riverW = 0;
         double riverDist = out.riverDist, rag = out.rag, wetDist = out.wetDist, lakeOff = out.lakeOff;
         double bed = Double.POSITIVE_INFINITY, dryTop = Double.POSITIVE_INFINITY;
@@ -98,7 +99,7 @@ final class Channels {
             int segs = p.segs;
             double pool = p.pool ? hub.shores.poolShore(x, z) : 1;
             double pieceDist = Double.MAX_VALUE, pieceWater = Double.NaN, pieceW = 0, pieceBed = Double.POSITIVE_INFINITY, pieceDeep = Double.POSITIVE_INFINITY, pieceSea = -1e9, pieceAcross = 0;
-            int pieceSlide = 8, pieceHollow = 0;
+            int pieceSlide = 8, pieceHollow = 0, pieceApron = 0;
             double crag = falls ? hub.falls.crag(x, z) : 0;
             if (p.boggy) out.loose = 1 - MathUtil.smoothstep(0.2, 0.6, 2.9 * Surface.islands(0x960FEL, x, z, 85) - 0.7); // (see moisten)
             if (falls) out.cleft = MathUtil.clamp(0.5 + 1.2 * bedNoise.sample(x / 22 + 8.2, z / 22 - 44.6), 0, 1);
@@ -178,6 +179,7 @@ final class Channels {
                         pieceAcross = d / half;
                         pieceSlide = out.bedSlide;
             pieceHollow = out.bedHollow;
+                        pieceApron = out.bedApron;
                     }
                     riverW = Math.max(riverW, bw);
                 } else {
@@ -290,6 +292,7 @@ final class Channels {
                     channelW = Math.max(channelW, pieceW);
                     out.slide = pieceSlide;
         out.hollow = pieceHollow;
+                    out.apron = pieceApron;
                     out.seaward = pieceSea;
                     out.across = pieceAcross;
                 }
@@ -448,6 +451,7 @@ final class Channels {
         if (falls && !toLake) bk = Math.max(bk, sill(p, tg, d, lip, off, bs, k));
         out.bedWater = bs;
         out.bedSlide = 8;
+        out.bedApron = 0;
         out.bedHollow = falls && !toLake && d < half ? hollow(p, tg, d, lip, off, bs, k, r, 0.5 + 0.5 * grains(x + 71, z - 53, 9)) : 0;
         if (p.stepAt != null) {
             double sx = p.x[k + 1] - p.x[k], sz = p.z[k + 1] - p.z[k], l = Math.max(1e-9, Math.hypot(sx, sz)), pace = Math.max(Math.abs(sx), Math.abs(sz)) / l;
@@ -460,6 +464,7 @@ final class Channels {
                     out.bedSlide = Math.min(out.bedSlide, RiverPiece.BENT + q);
                     break;
                 }
+                if (falls && d < half && p.slopes()) out.bedApron = apron(p, tg, d, lip, off, bs, k, pace, out.bedSlide < 8);
                 // (Before a step of one block the bed lies under the lower water as well: a strip of its stone looked out between the two.)
                 if ((!falls || brook > 0.5) && out.bedSlide < 8 && bk > y - 1.05 && Math.floor(p.surface(Math.min(1, tg + 1.6 * pace / (l * p.segs)), d, true) + 1e-4) == y - 1) bk = y - 1.05;
             } else if (y >= p.lakeAt) {
@@ -482,6 +487,22 @@ final class Channels {
         int y = (int) Math.floor(here), up = (int) Math.floor(above), down = (int) Math.floor(below);
         if (up - down < 4 || y >= up || y <= down) return here;
         return up - y <= y - down ? above : below;
+    }
+
+    /**
+     * Below a step of a fall that comes down a slope the water runs out over the next few blocks, 4-3-2-1, instead of ending in a sharp edge:
+     * how full the block on top of the still water is. Below a higher step it begins nearly full. Just before the next step only a little lies there.
+     */
+    private static int apron(RiverPiece p, double tg, double d, double lip, double off, double bs, int k, double pace, boolean last) {
+        double way = pace / Math.max(1e-9, Math.hypot(p.x[k + 1] - p.x[k], p.z[k + 1] - p.z[k]) * p.segs);
+        int y = (int) Math.floor(bs);
+        for (int q = 1; q <= 5; q++) {
+            int rise = (int) Math.floor(p.surface(Math.max(0, tg - q * way), d, true, lip, off) + 1e-4) - y;
+            if (rise <= 0) continue;
+            int n = Math.max(2, q);
+            return Math.max(0, last ? rise > 1 ? 4 : 1 : rise > 1 ? 11 - 2 * n : 5 - n);
+        }
+        return 0;
     }
 
     /**

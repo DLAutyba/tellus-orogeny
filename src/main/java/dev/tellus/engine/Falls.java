@@ -192,19 +192,22 @@ final class Falls {
             if (run[i] < 3) run[i] = 0.01;
         }
         // (Low ones come down one smooth slope instead, where there is room for it. High ones on a narrow river were a heap of cubes that
-        // way: those are sheets of water, most of them broken by a ledge or two.)
+        // way: those are part sheet, part water tumbling over rock.)
         if (kind == FallProfile.PLUNGE && tall < 24 && Hash.unit(Hash.mix(hash + 700)) > 0.15) {
             kind = FallProfile.SLOPE;
             for (int i = 0; i < run.length; i++) {
                 double room = i == 0 ? at[0] * len - 3 : (at[i] - at[i - 1]) * len - 4, slope = Math.min(room, Math.min(15, 2 + 1.1 * height[i] + 2 * r7));
-                double r = Hash.unit(Hash.mix(hash + 710 + i)), ledge = height[i] < 7 || r < 0.2 ? 0 : height[i] < 16 ? 1.4 + 2.6 * r : 3.6 + 3.8 * r;
-                run[i] = height[i] <= (w < 8 ? 8.5 : 14) && slope >= Math.max(3, height[i]) ? slope : ledge < 2 || ledge > room ? 0.01 : ledge;
+                double r = Hash.unit(Hash.mix(hash + 710 + i)), ledge = height[i] < 7 || r < 0.12 ? 0 : Math.min(2.5 + 0.28 * height[i] + 1.5 * r, Math.max(2.5, room));
+                run[i] = height[i] <= (w < 8 ? 8.5 : 14) && slope >= Math.max(3, height[i]) ? Math.max(3, STEEPER * slope) : ledge < 2 || ledge > room ? 0.01 : ledge;
             }
         }
         // The lip of a wide river lies back a little in its middle.
         double horseshoe = at.length == 1 ? (0.06 + 0.14 * r6) * w * MathUtil.smoothstep(7, 12, w) : 0;
         return new FallProfile(n, top, drop, len, at, height, w, horseshoe, kind, run, hash);
     }
+
+    /** A smooth slope of water is this much shorter than its first measure: it looked a little too gentle. */
+    private static final double STEEPER = 0.92;
 
     /**
      * How the water comes down a link without a waterfall: it keeps its level while the banks hold

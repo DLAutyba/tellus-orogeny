@@ -39,7 +39,7 @@ public final class Surface {
 
     /** How full the running water of a column is (the lower four bits, see {@link TerrainEngine.Column#slide}) how strong its current (the next four) and how coarse what it carries (the four above). */
     public static short running(TerrainEngine.Column c) {
-        return (short) (c.slide | (int) MathUtil.clamp(c.power * 16, 0, 15) << 4 | (int) MathUtil.clamp(c.load * 16, 0, 15) << 8);
+        return (short) (c.slide | (int) MathUtil.clamp(c.power * 16, 0, 15) << 4 | (int) MathUtil.clamp(c.load * 16, 0, 15) << 8 | c.apron << 12);
     }
 
     /** For {@link TerrainEngine.Column#beach}: grass, forest or rock down to the water. */
@@ -63,6 +63,8 @@ public final class Surface {
         public int edge;
         /** How full the top block of water is, 1..8: see {@link TerrainEngine.Column#slide}. */
         public int slide;
+        /** Running water on top of that, 1..7, or 0: see {@link TerrainEngine.Column#apron}. */
+        public int apron;
         public int topBlock, filler, fillerDepth;
         /** Layers under the filler (see {@link Surface#below}) and how deep they go under the top. */
         int strata, strataDepth;
@@ -455,6 +457,12 @@ public final class Surface {
         // Water plants in patches on soft beds of rivers, lakes and deltas (the sea has its own).
         r.plant = NO_PLANT;
         r.slide = wet && !ice && waterTop == water[k] && slide != null ? slide[k] & 15 : 8;
+        r.apron = wet && !ice && waterTop == water[k] && slide != null && pour <= waterTop ? slide[k] >> 12 & 7 : 0;
+        // (Not where it would run out over a low bank.)
+        for (int q = 0; r.apron > 0 && q < 4; q++) {
+            int m = q == 0 ? k + 1 : q == 1 ? k - 1 : q == 2 ? k + stride : k - stride, t = (int) Math.floor(h[m]);
+            if (water[m] <= t && t <= waterTop) r.apron = 0;
+        }
         // (None in a strong current: weeds stood in the falling water of waterfalls.)
         boolean stream = own == RIVER || own == STREAM;
         if (wet && own != LAND && !stream && power < 0.58 && pour == Integer.MIN_VALUE && r.slide == 8 && waterTop - top >= 2 && top >= sea - 14

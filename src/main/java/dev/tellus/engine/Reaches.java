@@ -805,6 +805,7 @@ final class Reaches {
             w.surface = Double.NaN;
             w.riverWidth = 0;
             w.slide = 8;
+            w.apron = 0;
             w.bank = in < 7 && side < 7 ? Surface.CRAG : Surface.SOFT;
             w.flood = w.damp = w.rush = w.dryBed = false;
         }

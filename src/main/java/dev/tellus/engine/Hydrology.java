@@ -204,6 +204,7 @@ final class Hydrology {
         out.riverWidth = riverW;
         if (lake || Double.isNaN(channel) || surface != channel) {
             out.slide = 8;
+            out.apron = 0;
             out.hollow = 0;
         }
         out.lake = lake;

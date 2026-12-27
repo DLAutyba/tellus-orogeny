@@ -53,7 +53,7 @@ final class FallProfile {
         this.ledges = new double[at.length][];
         // (A sheet of water is preceded by a sill or two, where the river gathers speed.)
         for (int i = 0; i < at.length; i++) {
-            ledges[i] = kind == STAIR ? ledges(height[i], salt + 100 * i) : kind == SLOPE && run[i] >= 2 ? broken(height[i], salt + 100 * i) : height[i] < 9 ? new double[]{0, 1 / height[i]}
+            ledges[i] = kind == STAIR ? ledges(height[i], salt + 100 * i) : kind == SLOPE && run[i] >= 2 ? broken(height[i], run[i], salt + 100 * i) : height[i] < 9 ? new double[]{0, 1 / height[i]}
                     : new double[]{0, 1 / height[i], 0.3 + 0.4 * Hash.unit(Hash.mix(salt + 100 * i)), 2 / height[i]};
         }
         this.salt = salt;
@@ -93,24 +93,53 @@ final class FallProfile {
             // (The noise moves the water along the river only, and less than the river goes on: so it never climbs on its way down.)
             double f = 1 + past / r;
             // (Steep ones get less of it: there it tore the water into columns.)
-            f = MathUtil.clamp(f + 6 * Math.min(1, r / height[i]) * f * (1 - f) * wave(u / 3.2, past / 6, salt + 31 * i) / r, 0, 1);
+            f = MathUtil.clamp(f + 4 * Math.min(1, r / height[i]) * f * (1 - f) * wave(u / 9, past / 8, salt + 31 * i) / r, 0, 1);
+            // (And the rock under it is a little rough, by less than a block on a low fall; the water lies on it and shows that. A twentieth of the height could not be seen.)
+            f = MathUtil.clamp(f + ROUGH * 4 * f * (1 - f) * MathUtil.clamp(2 * wave(u / 3.2, past / 12, salt + 31 * i + 13), -1, 1), 0, 1);
             return MathUtil.lerp(0.5, f, f * f * (3 - 2 * f));
         }
-        double f = 1 + past / r, done = 0;
         double[] l = ledges[i];
+        if (kind == SLOPE && r >= 2) return mixed(l, past, r, u, salt + 31 * i);
+        double f = 1 + past / r, done = 0;
         for (int j = 0; j < l.length && f >= l[j]; j += 2) done = l[j + 1];
         return done;
     }
+
+    private static final double ROUGH = 0.085;
 
     /** Whether a fall runs down one smooth slope: only a low one that is at least as long as it is high. (Steeper, its water was a heap of cubes.) */
     private boolean smooth(int i) {
         return kind == SLOPE && run[i] >= 3 && run[i] >= 0.75 * height[i];
     }
 
-    /** A sheet of water broken by one ledge of the rock, a high one by two: where each begins and what share has fallen by then. */
-    private static double[] broken(double height, long s) {
-        double a = Hash.unit(Hash.mix(s + 61)), b = Hash.unit(Hash.mix(s + 62)), c = Hash.unit(Hash.mix(s + 63));
-        return height < 16 ? new double[]{0, 0.28 + 0.34 * a} : new double[]{0, 0.18 + 0.2 * a, 0.35 + 0.3 * b, 0.5 + 0.22 * c};
+    /**
+     * A steep fall is part sheet, part water tumbling over broken rock: pairs of how far along the run and what share has fallen by
+     * then, two at the same place are a sheer drop. The tumbling part lies in the middle, at the foot or at the lip; some falls have only a ledge.
+     */
+    private static double[] broken(double height, double run, long s) {
+        double a = Hash.unit(Hash.mix(s + 61)), b = Hash.unit(Hash.mix(s + 62)), form = Hash.unit(Hash.mix(s + 63));
+        double rough = form > 0.85 ? 0 : Math.min(0.42, 0.7 * run / height);
+        if (height >= 16) {
+            double one = 0.18 + 0.17 * a, then = 0.35 + 0.3 * b, half = one + rough * then;
+            double two = form < 0.4 ? 1 - rough * (1 - then) : half + 0.2 + 0.1 * a;
+            return new double[]{0, 0, 0, one, then, half, then, two, 1, two + rough * (1 - then), 1, 1};
+        }
+        double first = form < 0.4 || form > 0.85 ? 0.28 + 0.27 * a : form < 0.68 ? 1 - rough : 0;
+        return new double[]{0, 0, 0, first, 1, first + rough, 1, 1};
+    }
+
+    /** The share that has fallen of such a fall. (Its drops are not ruled straight across, and the tumbling water is a little uneven, by broad waves: small ones made single columns stand out.) */
+    private static double mixed(double[] l, double past, double r, double u, long s) {
+        double f = 1 + (past - 0.6 * (1 + wave(u / 7, 0.5, s))) / r, done = 0;
+        for (int j = 0; j + 1 < l.length && f >= l[j]; j += 2) {
+            done = l[j + 1];
+            if (j + 3 >= l.length || l[j + 2] <= l[j] || f >= l[j + 2]) continue;
+            double long_ = (l[j + 2] - l[j]) * r, g = (f - l[j]) * r / long_;
+            // (As on a smooth slope the noise only moves the water along the river, by less than the river goes on.)
+            g = MathUtil.clamp(g + Math.min(1.6, 0.4 * long_) * g * (1 - g) * wave(u / 8, past / 6, s + 7) / long_, 0, 1);
+            return MathUtil.lerp(g, l[j + 1], l[j + 3]);
+        }
+        return done;
     }
 
     /**

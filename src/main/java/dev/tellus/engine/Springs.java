@@ -138,6 +138,7 @@ final class Springs {
                 out.bank = 0;
                 out.flood = out.damp = false;
                 out.slide = 8;
+                out.apron = 0;
             } else if (a <= 2) {
                 // The rock: broken at its edges, and going over into the slope behind and beside it.
                 double beside = Math.max(0, b - wide - 1), top = from + 1.3 + p.fount[6] + 1.1 * bedNoise.sample(x * 0.23 + 5.3, z * 0.23 - 8.1) - 0.85 * beside - 2.4 * Math.max(0, a) - 0.4 * Math.max(0, -a - 2);

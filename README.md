@@ -3,9 +3,9 @@
 [![Build](https://github.com/DLAutyba/tellus-orogeny/actions/workflows/build.yml/badge.svg)](https://github.com/DLAutyba/tellus-orogeny/actions/workflows/build.yml)
 
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
-and rivers with real hydrology. Successor to Orogeny.
+and rivers with real hydrology. Successor to DLAutyba's earlier mod Orogeny.
 
-> Status: early development (0.8.15). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.15.5). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -21,7 +21,7 @@ and rivers with real hydrology. Successor to Orogeny.
 - One world type, **Tellus Orogeny**, with a settings screen (Customize): presets (Standard,
   Tall, Highlands, Archipelago, Supercontinent, Plains), sliders for plate size, land share, coasts and
   relief heights, and a live map of the world for its seed
-- Climate with a map of winds from the seed: wet coasts where the wind comes in, dry land behind ranges and in the middle of continents; about 45 biomes, height belts on mountains, snow that ends in patches
+- Climate with a map of winds from the seed: wet coasts where the wind comes in, dry land behind ranges and in the middle of continents; more than 50 biomes, height belts on mountains, snow that ends in patches
 - Large landforms first: lowlands at the foot of mountain belts, high plains between ranges, broad valleys
   through the mountains, plateaus with cut-up edges
 - Mountain ranges with side ranges, spurs and branching valleys that run out into foothills; every world is
@@ -39,7 +39,8 @@ Only for new worlds. Optional compatibility targets: C2ME, Distant Horizons, Vox
 
 ## Download
 
-Jars are in [Releases](https://github.com/DLAutyba/tellus-orogeny/releases). You need Minecraft 1.21.1 with
+Jars are in [Releases](https://github.com/DLAutyba/tellus-orogeny/releases) and on
+[CurseForge](https://www.curseforge.com/minecraft/mc-mods/tellus-orogeny) (the page opens once its moderators have approved it). You need Minecraft 1.21.1 with
 NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choose the world type
 **Tellus Orogeny**.
 
@@ -141,7 +142,8 @@ gradlew runClient    # start the game with the mod
 
 ## License
 
-[MIT](LICENSE): use, change and share the mod freely, keep the copyright notice. Contains template files from the NeoForge MDK, MIT, see
+Copyright (c) 2026 DLAutyba. [MPL-2.0](LICENSE) since 0.8.15.3: use and share the mod freely, also in modpacks; whoever changes its files and passes them on keeps
+those files open under the same licence. Versions up to 0.8.15.2 were given out under MIT and stay so. Contains template files from the NeoForge MDK, MIT, see
 [TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt). The Gradle wrapper is Apache-2.0.
 
 Minecraft is a trademark of Mojang AB. This project is not affiliated with Mojang or Microsoft.

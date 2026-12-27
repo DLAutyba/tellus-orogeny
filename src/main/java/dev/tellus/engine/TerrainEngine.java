@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 68;
+    public static final int ALGORITHM_VERSION = 73;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -21,6 +21,8 @@ public final class TerrainEngine {
         public int waterTop;
         /** How full the top water block is, 1..8: 8 still water, less where a river comes down to its next level. */
         public byte slide;
+        /** How full a block of running water on top of that is, 1..7, where the water runs out below a step of a fall; 0: none. */
+        public byte apron;
         /** Where a spring comes out of the rock of this column: the block of water in it. Or where that water falls into the pond from, as a negative number. 0: none. */
         public int spout;
         /** Where a river goes through the hill below this column: the top of its bed, the top block of its water (the bed where it is dry), the last block of air, 0 where there is none; how full that water is, and what the bed is made of. */
@@ -352,6 +354,7 @@ public final class TerrainEngine {
         out.bank = 0;
         out.rush = false;
         out.slide = 8;
+        out.apron = 0;
         out.spout = 0;
         out.worn = 0;
         out.lakeAir = out.moist = out.roots = out.floor = 0;
@@ -402,6 +405,7 @@ public final class TerrainEngine {
         out.bank = 0;
         out.rush = false;
         out.slide = 8;
+        out.apron = 0;
         out.spout = out.caveTop = out.hollowFloor = out.hollowTop = 0;
         int sea = EngineSettings.SEA_LEVEL;
         out.beach = Surface.NO_BEACH;
@@ -495,6 +499,7 @@ public final class TerrainEngine {
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
         out.waterTop = top;
         if (w.slide < 8 && top == (int) Math.floor(w.surface)) out.slide = (byte) w.slide;
+        if (w.apron > 0 && top == (int) Math.floor(w.surface)) out.apron = (byte) w.apron;
         if (w.hollow != 0 && top > out.height) {
             out.hollowFloor = Channels.hollowFloor(w.hollow);
             out.hollowTop = Math.min(Channels.hollowTop(w.hollow), (int) Math.floor(out.height) - 2);

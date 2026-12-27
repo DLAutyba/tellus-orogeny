@@ -13,6 +13,7 @@ import dev.tellus.engine.Surface;
 import dev.tellus.engine.TerrainEngine;
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.data.worldgen.placement.MiscOverworldPlacements;
 import net.minecraft.resources.ResourceKey;
@@ -32,9 +33,12 @@ import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.GrowingPlantHeadBlock;
+import net.minecraft.world.level.block.MultifaceBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.SnowyDirtBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -113,6 +117,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final BlockState MOSSY = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
     private static final BlockState BEDROCK = Blocks.BEDROCK.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+    private static final BlockState VINE = Blocks.CAVE_VINES_PLANT.defaultBlockState();
+    private static final BlockState VINE_END = Blocks.CAVE_VINES.defaultBlockState().setValue(BlockStateProperties.BERRIES, true).setValue(GrowingPlantHeadBlock.AGE, 25); // (does not grow on)
     /** Blocks by {@link Surface} material id. */
     private static final BlockState COARSE = Blocks.COARSE_DIRT.defaultBlockState();
     private static final BlockState COBBLE = Blocks.COBBLESTONE.defaultBlockState();
@@ -339,7 +345,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
                     if (col.caveTop != 0) (caves == null ? caves = new int[256][] : caves)[dz * 16 + dx] = new int[]{col.caveFloor, col.caveWater, col.caveTop, col.caveSlide, col.caveSoil, col.caveIn};
                     rush[dz * 16 + dx] = col.rush;
-                    if (col.hollowTop != 0) (hollows == null ? hollows = new java.util.ArrayList<>() : hollows).add(new int[]{dx, dz, col.hollowFloor, col.hollowTop});
+                    if (col.hollowTop != 0) (hollows == null ? hollows = new java.util.ArrayList<>() : hollows).add(new int[]{dx, dz, col.hollowFloor, col.hollowTop, TerrainEngine.temperatureAt(col) > 2 ? 1 : 0});
                     if (col.spout != 0) (spouts == null ? spouts = new java.util.ArrayList<>() : spouts).add(new int[]{dx, dz, col.spout});
                     engine.biome(bx + dx, bz + dz, col);
                     biome[k] = (byte) col.country;
@@ -442,10 +448,15 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     setBlock(chunk, lx, waterTop, lz, SLIDE[res.slide]);
                     if (top + 2 <= waterTop) setBlock(chunk, lx, waterTop - 1, lz, WATER_FALLING);
                 }
+                if (res.apron > 0 && waterTop == res.waterTop && top + 1 <= waterTop) {
+                    setBlock(chunk, lx, waterTop, lz, WATER_FALLING);
+                    setBlock(chunk, lx, waterTop + 1, lz, SLIDE[res.apron]);
+                    surface.update(lx, waterTop + 1, lz, SLIDE[res.apron]);
+                }
                 if (res.plant == Surface.TALL_SEAGRASS && top + 2 <= waterTop) {
                     setBlock(chunk, lx, top + 1, lz, TALL_SEAGRASS_LOW);
                     setBlock(chunk, lx, top + 2, lz, TALL_SEAGRASS_HIGH);
-                } else if (res.plant == Surface.LILY_PAD && top + 1 <= waterTop) {
+                } else if (res.plant == Surface.LILY_PAD && res.apron == 0 && top + 1 <= waterTop) {
                     setBlock(chunk, lx, waterTop + 1, lz, LILY_PAD);
                     surface.update(lx, waterTop + 1, lz, LILY_PAD);
                 } else if (res.plant != Surface.NO_PLANT && top + 1 <= waterTop) {
@@ -463,6 +474,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         }
         if (hollows != null) {
             for (int[] c : hollows) hollow(chunk, h, water, c);
+            for (int[] c : hollows) light(chunk, c, bx + c[0], bz + c[1]);
         }
         if (spouts != null) {
             for (int[] s : spouts) spring(chunk, columns[s[1] * 16 + s[0]], s[0], s[1], s[2], surface);
@@ -493,6 +505,27 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         for (int m : AROUND) if (water[k + m] > c[2] && water[k + m] > Math.floor(h[k + m]) && Math.floor(h[k + m]) <= c[3]) return;
         setBlock(chunk, c[0], c[2], c[1], (c[0] * 7 + c[1] * 3 & 3) == 0 ? MOSSY : STONE);
         for (int y = c[2] + 1; y <= c[3]; y++) setBlock(chunk, c[0], y, c[1], AIR);
+    }
+
+    /** Something that glows behind a waterfall, where it is dark: vines with berries from the roof where it is not too cold, lichen on the rock. */
+    private static void light(ChunkAccess chunk, int[] c, int x, int z) {
+        long s = Hash.mix(x * 341873128712L ^ z * 132897987541L);
+        double r = Hash.unit(s);
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        if (!chunk.getBlockState(at.set(x, c[3], z)).isAir()) return;
+        if (r < 0.4 && c[4] == 1 && c[3] - c[2] >= 4 && chunk.getBlockState(at.set(x, c[3] + 1, z)).is(BlockTags.BASE_STONE_OVERWORLD)) {
+            int end = c[3] - (int) (Hash.unit(Hash.mix(s + 1)) * Math.min(4, c[3] - c[2] - 2.5));
+            for (int y = c[3]; y > end; y--) setBlock(chunk, c[0], y, c[1], VINE.setValue(BlockStateProperties.BERRIES, Hash.unit(Hash.mix(s + y)) < 0.5));
+            setBlock(chunk, c[0], end, c[1], VINE_END);
+        } else if (r < 0.8) {
+            int y = c[2] + 1 + (int) (Hash.unit(Hash.mix(s + 2)) * (c[3] - c[2]));
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int nx = c[0] + d.getStepX(), nz = c[1] + d.getStepZ();
+                if ((nx | nz) < 0 || nx > 15 || nz > 15 || !chunk.getBlockState(at.set(x + d.getStepX(), y, z + d.getStepZ())).is(BlockTags.BASE_STONE_OVERWORLD)) continue;
+                setBlock(chunk, c[0], y, c[1], Blocks.GLOW_LICHEN.defaultBlockState().setValue(MultifaceBlock.getFaceProperty(d), true));
+                return;
+            }
+        }
     }
 
     /** The water of a spring in its rock (y), or on its way from there down to the pond (-y). */

@@ -68,6 +68,8 @@ final class Water {
     double poolFrom, poolTo;
     /** How full the top block of the river's water is here, 1..8: see {@link RiverPiece#slide}. */
     int slide, bedSlide;
+    /** Running water on top of that at the foot of a step, 1..7 (0: none), see {@link Channels#apron}. */
+    int apron, bedApron;
     /** The hollow behind a waterfall under this part of its bed: see {@link Channels#hollowFloor}. */
     int hollow, bedHollow;
     /** River pieces near the column: how many, and for each its distance from the channel's edge, half width, reach, how far outside of its broad valley the column lies (1e9: it has none) and its level. */

@@ -603,6 +603,11 @@ final class RiverPiece {
         return by;
     }
 
+    /** Whether the falls of this piece come down a slope and not as sheets. */
+    boolean slopes() {
+        return (pb.at.length > 0 ? pb.kind : pa.kind) == FallProfile.SLOPE;
+    }
+
     /**
      * How many blocks a waterfall's lip lies back at this offset from the middle line (its sign is the
      * side): an uneven edge. By the offset alone, so that the water never climbs on its way down.
@@ -611,10 +616,11 @@ final class RiverPiece {
         long s = pb.at.length > 0 ? pb.salt : pa.salt;
         double form = Hash.unit(Hash.mix(s + 501)), v = MathUtil.clamp(2 * u / Math.max(1, w), -1.3, 1.3), side = Hash.unit(Hash.mix(s + 502)) < 0.5 ? -1 : 1;
         // (On a brook the middle of the lip lies back by one block, or it lies straight.)
-        if (slim) return w < 5 || form > 0.6 ? 0 : 0.9 * Math.max(0, 1 - v * v);
+        boolean slope = slopes();
+        if (slim) return w < 5 || form > 0.6 || slope ? 0 : 0.9 * Math.max(0, 1 - v * v);
         // One easy line over the whole river: bowed, askew, or bowed one way and then the other. It steps back by a block at most every
-        // third block. (Steeper, single columns of water stood out of the sheet.)
-        double wide = 3 * Math.round(u / 3), most = 0.27 * MathUtil.smoothstep(4, 9, w), half = 0.5 * w;
+        // third block. (Steeper, single columns of water stood out of the sheet. On a slope those steps are what stood out: there it goes on evenly.)
+        double wide = slope ? u : 3 * Math.round(u / 3), most = 0.27 * MathUtil.smoothstep(4, 9, w), half = 0.5 * w;
         if (form < 0.35) return Math.max(0, most * (half - Math.abs(wide)));
         if (form < 0.75) return Math.max(0, most * (half + side * wide));
         return Math.max(0, most * 0.35 * w * (1 + side * StrictMath.sin(2.6 * wide / Math.max(1, half))));
