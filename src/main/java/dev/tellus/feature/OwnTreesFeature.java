@@ -79,13 +79,19 @@ public final class OwnTreesFeature extends Feature<NoneFeatureConfiguration> {
         return any | undergrowth(level, rnd, seed, x0, z0);
     }
 
+    private static boolean open(BlockState s) {
+        return s.canBeReplaced() || s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES);
+    }
+
     /** A pocket of soil in the rock, where a tree found hold: with a little grass around its foot. (On the bare stone it stood as if put down there.) */
     private static void pocket(WorldGenLevel level, RandomSource rnd, BlockPos foot, boolean taiga) {
         for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) {
             if (i * i + j * j > 1 + rnd.nextInt(5)) continue;
-            int x = foot.getX() + i, z = foot.getZ() + j, y = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
+            // (Looked for from the foot, not from the height map: that one shows the crown over it, and the tree stood on bare stone.)
+            int x = foot.getX() + i, z = foot.getZ() + j, y = foot.getY() + 1;
+            while (y > foot.getY() - 2 && open(level.getBlockState(new BlockPos(x, y - 1, z)))) y--;
             BlockPos top = new BlockPos(x, y - 1, z);
-            if (Math.abs(y - foot.getY()) > 1 || !level.getBlockState(top).is(BlockTags.BASE_STONE_OVERWORLD) && !level.getBlockState(top).is(Blocks.GRAVEL)) continue;
+            if (!open(level.getBlockState(top.above())) || !level.getBlockState(top).is(BlockTags.BASE_STONE_OVERWORLD) && !level.getBlockState(top).is(Blocks.GRAVEL)) continue;
             int roll = rnd.nextInt(10);
             boolean green = level.getBlockState(top.above()).isAir() && roll > 2;
             level.setBlock(top, (green ? taiga && roll < 6 ? Blocks.PODZOL : Blocks.GRASS_BLOCK : roll < 2 ? Blocks.ROOTED_DIRT : Blocks.COARSE_DIRT).defaultBlockState(), 2);

@@ -1,0 +1,6 @@
+{
+ "parent": "tellus_orogeny:block/branch/side_1",
+ "textures": {
+  "bark": "minecraft:block/spruce_log"
+ }
+}

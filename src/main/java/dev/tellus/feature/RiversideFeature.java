@@ -70,6 +70,14 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         WorldGenLevel level = ctx.level();
         RandomSource rnd = ctx.random();
         int x0 = ctx.origin().getX() - REACH, z0 = ctx.origin().getZ() - REACH;
+        // (The kind of country first: at sea each column was looked through from the bottom up to the surface, for nothing.)
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int mid = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x0 + SIZE / 2, z0 + SIZE / 2);
+        Holder<Biome> biome = level.getBiome(pos.set(x0 + SIZE / 2, mid, z0 + SIZE / 2));
+        if (biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_BEACH)) return false;
+        if (biome.is(BiomeTags.IS_RIVER)) biome = countryOf(level, pos, biome);
+        Land land = landOf(biome);
+        if (land == null) return false;
         // The first free block over the ground, and over the water (0 where there is none).
         int[] ground = new int[SIZE * SIZE], water = new int[SIZE * SIZE];
         boolean any = false;
@@ -83,12 +91,6 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 }
             }
         }
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        Holder<Biome> biome = level.getBiome(pos.set(x0 + SIZE / 2, ground[SIZE * SIZE / 2 + SIZE / 2], z0 + SIZE / 2));
-        if (biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_BEACH)) return false;
-        if (biome.is(BiomeTags.IS_RIVER)) biome = countryOf(level, pos, biome);
-        Land land = landOf(biome);
-        if (land == null) return false;
         if (!any) return land == Land.DESERT && dryBed(level, rnd, x0, z0, ground, pos);
 
         Block leaves = leavesOf(biome), log = logOf(biome);

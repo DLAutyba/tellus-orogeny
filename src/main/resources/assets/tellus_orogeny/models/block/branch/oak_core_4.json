@@ -1,0 +1,6 @@
+{
+ "parent": "tellus_orogeny:block/branch/core_4",
+ "textures": {
+  "bark": "minecraft:block/oak_log"
+ }
+}

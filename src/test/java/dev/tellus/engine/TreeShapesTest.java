@@ -43,6 +43,7 @@ class TreeShapesTest {
                     high += s.height();
                     boolean foot = false;
                     for (int i = 0; i < s.logs().length; i += 4) {
+                        assertTrue(age > TreeShapes.HALF || kind == TreeShapes.Kind.BUSH || s.logs()[i + 3] >> 2 > TreeShapes.FULL, what + ": a whole block in a young tree");
                         foot |= s.logs()[i] == 0 && s.logs()[i + 1] == 0 && s.logs()[i + 2] == 0;
                         assertTrue(Math.max(Math.abs(s.logs()[i]), Math.abs(s.logs()[i + 2])) <= TreeShapes.WIDEST, what);
                     }

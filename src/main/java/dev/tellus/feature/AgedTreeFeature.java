@@ -1,10 +1,13 @@
 package dev.tellus.feature;
 
 import dev.tellus.Tellus;
+import dev.tellus.block.BranchBlock;
+import dev.tellus.block.Branches;
 import dev.tellus.engine.Hash;
 import dev.tellus.engine.TreeShapes;
 import dev.tellus.engine.TreeShapes.Kind;
 import dev.tellus.world.TellusBiomeSource;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -222,6 +225,7 @@ public final class AgedTreeFeature extends Feature<TreeConfiguration> {
             if (!there.canBeReplaced() && !there.is(BlockTags.LEAVES) && !(logs[k + 1] < 3 && there.is(BlockTags.DIRT))) return false;
         }
         Set<BlockPos> wood = new HashSet<>(), crown = new HashSet<>();
+        List<BlockPos> branches = new ArrayList<>();
         BlockState log = log(kind), bark = bark(kind);
         boolean list = !more.isEmpty(), dry = kind == Kind.WILLOW && !BogPoolsFeature.bog(level.getBiome(pos));
         for (int k = 0; k < logs.length; k += 4) {
@@ -229,7 +233,13 @@ public final class AgedTreeFeature extends Feature<TreeConfiguration> {
             // (The foot goes down only as far as it must: on flat ground no log shows in the soil.)
             if (logs[k + 1] < 0 && !level.getBlockState(at).canBeReplaced()) continue;
             if (root(s, logs, k) && level.getBlockState(new BlockPos(at.getX(), y0 - 1, at.getZ())).canBeReplaced()) continue;
-            int way = logs[k + 3];
+            int way = logs[k + 3] & 3, thin = logs[k + 3] >> 2;
+            // (In water a whole log: around a thin stem there would be a hole in it.)
+            if (thin > 0 && level.getFluidState(at).isEmpty()) {
+                level.setBlock(at, Branches.of(log.getBlock(), thin), SET);
+                branches.add(at.immutable());
+                continue;
+            }
             if ((turn & 1) == 1 && (way == 1 || way == 2)) way = 3 - way;
             level.setBlock(at, way == 3 ? bark : log.setValue(RotatedPillarBlock.AXIS, way == 0 ? Direction.Axis.Y : way == 1 ? Direction.Axis.X : Direction.Axis.Z), SET);
             if (list) wood.add(at.immutable());
@@ -243,6 +253,12 @@ public final class AgedTreeFeature extends Feature<TreeConfiguration> {
             if (!there.canBeReplaced() || !there.getFluidState().isEmpty()) continue;
             level.setBlock(at, leaf.setValue(LeavesBlock.DISTANCE, (int) leaves[k + 3]), SET);
             if (list) crown.add(at.immutable());
+        }
+        // (Once the whole tree stands, each branch reaches out to the wood beside it and into its leaves.)
+        // (A chunk already finished takes no more blocks, as after a power cut: there the branch is missing.)
+        for (BlockPos p : branches) {
+            BlockState branch = level.getBlockState(p);
+            if (branch.getBlock() instanceof BranchBlock) level.setBlock(p, BranchBlock.joined(branch, level, p), SET);
         }
         if (list && !wood.isEmpty()) {
             TreeDecorator.Context c = new TreeDecorator.Context(level, (p, b) -> level.setBlock(p, b, SET), rnd, wood, crown, new HashSet<>());

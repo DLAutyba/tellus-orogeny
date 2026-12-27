@@ -1,0 +1,37 @@
+{
+ "textures": {
+  "particle": "#bark"
+ },
+ "elements": [
+  {
+   "from": [
+    2,
+    14,
+    2
+   ],
+   "to": [
+    14,
+    16,
+    14
+   ],
+   "faces": {
+    "up": {
+     "texture": "#bark",
+     "cullface": "up"
+    },
+    "north": {
+     "texture": "#bark"
+    },
+    "south": {
+     "texture": "#bark"
+    },
+    "west": {
+     "texture": "#bark"
+    },
+    "east": {
+     "texture": "#bark"
+    }
+   }
+  }
+ ]
+}

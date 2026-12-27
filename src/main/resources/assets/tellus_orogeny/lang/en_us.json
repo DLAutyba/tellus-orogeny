@@ -207,5 +207,12 @@
   "gamerule.tellusPlaceNames": "Show the names of places",
   "gamerule.tellusPlaceNames.description": "Whoever comes to another range, river or lake reads its name for a moment above the item bar.",
   "key.tellus_orogeny.page": "Geographer's page",
-  "key.categories.tellus_orogeny": "Tellus Orogeny"
+  "key.categories.tellus_orogeny": "Tellus Orogeny",
+  "block.tellus_orogeny.oak_branch": "Oak Branch",
+  "block.tellus_orogeny.birch_branch": "Birch Branch",
+  "block.tellus_orogeny.spruce_branch": "Spruce Branch",
+  "block.tellus_orogeny.acacia_branch": "Acacia Branch",
+  "block.tellus_orogeny.dark_oak_branch": "Dark Oak Branch",
+  "block.tellus_orogeny.jungle_branch": "Jungle Branch",
+  "block.tellus_orogeny.cherry_branch": "Cherry Branch"
 }

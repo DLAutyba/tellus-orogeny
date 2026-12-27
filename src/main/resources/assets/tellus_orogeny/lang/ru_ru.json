@@ -207,5 +207,12 @@
   "gamerule.tellusPlaceNames": "Показывать названия мест",
   "gamerule.tellusPlaceNames.description": "Когда игрок приходит к новому хребту, реке или озеру, над панелью предметов ненадолго появляется название.",
   "key.tellus_orogeny.page": "Страница географа",
-  "key.categories.tellus_orogeny": "Tellus Orogeny"
+  "key.categories.tellus_orogeny": "Tellus Orogeny",
+  "block.tellus_orogeny.oak_branch": "Ветка дуба",
+  "block.tellus_orogeny.birch_branch": "Ветка берёзы",
+  "block.tellus_orogeny.spruce_branch": "Ветка ели",
+  "block.tellus_orogeny.acacia_branch": "Ветка акации",
+  "block.tellus_orogeny.dark_oak_branch": "Ветка тёмного дуба",
+  "block.tellus_orogeny.jungle_branch": "Ветка тропического дерева",
+  "block.tellus_orogeny.cherry_branch": "Ветка вишни"
 }

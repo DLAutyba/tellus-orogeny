@@ -605,22 +605,35 @@ final class Mouths {
         return Math.min(MathUtil.clamp(w * 0.6, 2, 70) * (1 + 1.6 * damp) + 3 * damp, Math.min(70, 10 + 0.7 * w)) / (1 + 2 * steep);
     }
 
+    /** Whether all of block b of a piece lies further away than the piece reaches (by a little more, for rounding). */
+    static boolean beyond(RiverPiece p, int b, double x, double z) {
+        double ex = Math.max(0, Math.max(p.bx0[b] - x, x - p.bx1[b])), ez = Math.max(0, Math.max(p.bz0[b] - z, z - p.bz1[b]));
+        return ex * ex + ez * ez > (p.reach + 0.01) * (p.reach + 0.01);
+    }
+
     /**
      * The lowest valley wall any segment of block b of piece p could give the column at x, z
      * (land level {@code land}), or minus infinity where the block may reach the channel.
      * Mirrors the valley wall in {@link Channels#valleySide} with each term at its most favourable.
      */
-    static double wallBound(RiverPiece p, int b, double x, double z, double land, double spur, double fray, double broad) {
+    static double wallBound(RiverPiece p, int b, double x, double z, double land, double spur, double fray, double broad, double cap, double free) {
         double ex = Math.max(0, Math.max(p.bx0[b] - x, x - p.bx1[b])), ez = Math.max(0, Math.max(p.bz0[b] - z, z - p.bz1[b]));
         double dm = Math.sqrt(ex * ex + ez * ez), half = p.bw[b] * 0.5 + LakeShores.ragSize(p.bw[b] * 0.5) + (p.bw[b] < 9 ? 1.1 : 0);
         if (dm < half) return Double.NEGATIVE_INFINITY;
         if (dm >= p.reach) return Double.POSITIVE_INFINITY;
         double floodMax = floodplain(p.bw[b], p.steep, p.bDamp[b]) * 1.8 * Math.max(broad, broadness(broad, p.bw[b])) + (p.seep == null ? 0 : LakeShores.SEEP * (1 + p.niche));
         double climbMin = Math.max(p.steep, (land - p.bankTop - 1) / (VALLEY_CLIMB + 3 * p.bw[b]));
+        // (By falls only so far out that their rock no longer has a say: see broken and close there. The banks may lie a little over the top there.)
+        boolean falls = p.falls();
+        if (falls) {
+            if (dm - half < 31) return Double.NEGATIVE_INFINITY;
+            climbMin = Math.max(p.steep, (land - p.bankTop - 5) / (VALLEY_CLIMB + 3 * p.bw[b]));
+        }
         double edgeMin = Math.max(0, dm - (p.reach - p.rim));
         double foot = Math.max(0, dm - half - floodMax + (p.seep == null ? spur * p.spurs + fray : Math.min(0, spur) * p.spurs + Math.min(0, fray)));
-        double low = p.bBank[b] + p.bRise[b] + Channels.upFrom(foot) * climbMin + 0.03 * edgeMin * edgeMin;
+        double least = falls ? Math.min(p.bBank[b], p.bEven[b]) - 1 : LakeShores.atMost(p.bBank[b], cap, free);
+        double low = least + p.bRise[b] + Channels.upFrom(foot) * climbMin + 0.03 * edgeMin * edgeMin;
         // (The slipped turf beside a brook: see slumped.)
-        return p.bw[b] < 9 && dm - half < 14 ? Math.min(low, p.bBank[b] - 1.8 + 0.75 * Math.max(0, dm - half - 3)) : low;
+        return p.bw[b] < 9 && dm - half < 14 ? Math.min(low, least - 1.8 + 0.75 * Math.max(0, dm - half - 3)) : low;
     }
 }

@@ -63,6 +63,7 @@ public final class Tellus {
             BIOME_SOURCES.register("engine", () -> TellusBiomeSource.CODEC);
 
     public Tellus(IEventBus modBus, net.neoforged.fml.ModContainer mod) {
+        dev.tellus.block.Branches.BLOCKS.register(modBus);
         FEATURES.register(modBus);
         CHUNK_GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);

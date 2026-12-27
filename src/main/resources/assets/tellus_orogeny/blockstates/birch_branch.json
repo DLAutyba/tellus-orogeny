@@ -1,0 +1,424 @@
+{
+ "multipart": [
+  {
+   "when": {
+    "size": "1"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_core_1"
+   }
+  },
+  {
+   "when": {
+    "size": "1",
+    "up": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_1"
+   }
+  },
+  {
+   "when": {
+    "size": "1",
+    "down": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_1",
+    "x": 180
+   }
+  },
+  {
+   "when": {
+    "size": "1",
+    "north": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_1",
+    "x": 90
+   }
+  },
+  {
+   "when": {
+    "size": "1",
+    "east": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_1",
+    "x": 90,
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "size": "1",
+    "south": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_1",
+    "x": 90,
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "size": "1",
+    "west": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_1",
+    "x": 90,
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "size": "2"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_core_2"
+   }
+  },
+  {
+   "when": {
+    "size": "2",
+    "up": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_2"
+   }
+  },
+  {
+   "when": {
+    "size": "2",
+    "down": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_2",
+    "x": 180
+   }
+  },
+  {
+   "when": {
+    "size": "2",
+    "north": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_2",
+    "x": 90
+   }
+  },
+  {
+   "when": {
+    "size": "2",
+    "east": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_2",
+    "x": 90,
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "size": "2",
+    "south": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_2",
+    "x": 90,
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "size": "2",
+    "west": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_2",
+    "x": 90,
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "size": "3"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_core_3"
+   }
+  },
+  {
+   "when": {
+    "size": "3",
+    "up": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_3"
+   }
+  },
+  {
+   "when": {
+    "size": "3",
+    "down": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_3",
+    "x": 180
+   }
+  },
+  {
+   "when": {
+    "size": "3",
+    "north": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_3",
+    "x": 90
+   }
+  },
+  {
+   "when": {
+    "size": "3",
+    "east": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_3",
+    "x": 90,
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "size": "3",
+    "south": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_3",
+    "x": 90,
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "size": "3",
+    "west": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_3",
+    "x": 90,
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "size": "4"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_core_4"
+   }
+  },
+  {
+   "when": {
+    "size": "4",
+    "up": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_4"
+   }
+  },
+  {
+   "when": {
+    "size": "4",
+    "down": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_4",
+    "x": 180
+   }
+  },
+  {
+   "when": {
+    "size": "4",
+    "north": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_4",
+    "x": 90
+   }
+  },
+  {
+   "when": {
+    "size": "4",
+    "east": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_4",
+    "x": 90,
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "size": "4",
+    "south": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_4",
+    "x": 90,
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "size": "4",
+    "west": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_4",
+    "x": 90,
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "size": "5"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_core_5"
+   }
+  },
+  {
+   "when": {
+    "size": "5",
+    "up": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_5"
+   }
+  },
+  {
+   "when": {
+    "size": "5",
+    "down": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_5",
+    "x": 180
+   }
+  },
+  {
+   "when": {
+    "size": "5",
+    "north": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_5",
+    "x": 90
+   }
+  },
+  {
+   "when": {
+    "size": "5",
+    "east": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_5",
+    "x": 90,
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "size": "5",
+    "south": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_5",
+    "x": 90,
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "size": "5",
+    "west": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_5",
+    "x": 90,
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "size": "6"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_core_6"
+   }
+  },
+  {
+   "when": {
+    "size": "6",
+    "up": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_6"
+   }
+  },
+  {
+   "when": {
+    "size": "6",
+    "down": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_6",
+    "x": 180
+   }
+  },
+  {
+   "when": {
+    "size": "6",
+    "north": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_6",
+    "x": 90
+   }
+  },
+  {
+   "when": {
+    "size": "6",
+    "east": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_6",
+    "x": 90,
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "size": "6",
+    "south": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_6",
+    "x": 90,
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "size": "6",
+    "west": "true"
+   },
+   "apply": {
+    "model": "tellus_orogeny:block/branch/birch_side_6",
+    "x": 90,
+    "y": 270
+   }
+  }
+ ]
+}

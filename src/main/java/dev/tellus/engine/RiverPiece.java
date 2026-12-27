@@ -382,6 +382,8 @@ final class RiverPiece {
     static final int B = 8;
     /** Per block of B segments: bounding box, widest point, lowest bank level it can have. */
     double[] bx0, bz0, bx1, bz1, bw, bBank;
+    /** Per block of a piece with falls: the lowest level of the even slope its valley sides follow. */
+    double[] bEven;
     /** Per block: how wet it is at most, and the least height of the land over its bank level. */
     double[] bDamp, bRise;
     /** Highest bank level anywhere along the piece (also looking back past its start). */
@@ -399,6 +401,7 @@ final class RiverPiece {
         bz1 = new double[nb];
         bw = new double[nb];
         bBank = new double[nb];
+        bEven = falls() ? new double[nb] : null;
         bDamp = new double[nb];
         bRise = new double[nb];
         // The bank falls downstream within each half, so a block's lowest bank is at its end
@@ -423,6 +426,7 @@ final class RiverPiece {
             double low = bank((double) k1 / segs);
             if (2 * k0 < segs && 2 * k1 >= segs) low = Math.min(low, beforeNode);
             bBank[b] = low;
+            if (bEven != null) bEven[b] = 2 * k0 < segs && 2 * k1 >= segs ? Math.min(even((double) k1 / segs), even(0.4999999)) : even((double) k1 / segs);
         }
         bankTop = Math.max(pb.top, pa == null ? pb.top : pa.top);
         bankAt = new double[segs + 1];

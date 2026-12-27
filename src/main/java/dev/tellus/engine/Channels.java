@@ -118,7 +118,12 @@ final class Channels {
                     k = it;
                     int b = k / RiverPiece.B;
                     if (b == first) continue;
-                    if (k % RiverPiece.B == 0 && !falls && lakeCap == Double.POSITIVE_INFINITY && pieceWallMin < Double.POSITIVE_INFINITY && Mouths.wallBound(p, b, x, z, h - detail, spur, out.fray, broad) >= pieceWallMin) {
+                    // (All of it further away than the river reaches: each of its segments would be passed over below.)
+                    if (k % RiverPiece.B == 0 && Mouths.beyond(p, b, x, z)) {
+                        it += RiverPiece.B - 1;
+                        continue;
+                    }
+                    if (k % RiverPiece.B == 0 && pieceWallMin < Double.POSITIVE_INFINITY && Mouths.wallBound(p, b, x, z, h - detail, spur, out.fray, broad, bankCap, bankFree) >= pieceWallMin) {
                         it += RiverPiece.B - 1;
                         continue;
                     }
