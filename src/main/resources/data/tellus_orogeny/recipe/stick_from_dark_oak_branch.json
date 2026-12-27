@@ -1,0 +1,14 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "misc",
+ "group": "sticks",
+ "ingredients": [
+  {
+   "item": "tellus_orogeny:dark_oak_branch"
+  }
+ ],
+ "result": {
+  "id": "minecraft:stick",
+  "count": 2
+ }
+}

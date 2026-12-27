@@ -5,10 +5,9 @@ import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -31,12 +30,10 @@ public final class BranchBlock extends Block {
     private static final Direction[] ALL = Direction.values();
     private static final VoxelShape[] SHAPES = shapes();
 
-    private final Block log;
+    private static final MapCodec<BranchBlock> CODEC = simpleCodec(BranchBlock::new);
 
-    /** {@code log} is the wood of the game it belongs to. */
-    public BranchBlock(Block log, Properties properties) {
+    public BranchBlock(Properties properties) {
         super(properties);
-        this.log = log;
         BlockState s = stateDefinition.any().setValue(SIZE, 3);
         for (var side : SIDES.values()) s = s.setValue(side, false);
         registerDefaultState(s);
@@ -60,7 +57,7 @@ public final class BranchBlock extends Block {
 
     @Override
     protected MapCodec<BranchBlock> codec() {
-        return simpleCodec(p -> new BranchBlock(log, p));
+        return CODEC;
     }
 
     @Override
@@ -73,6 +70,11 @@ public final class BranchBlock extends Block {
         int k = (state.getValue(SIZE) - 1) * 64;
         for (Direction d : ALL) if (state.getValue(SIDES.get(d))) k |= 1 << d.ordinal();
         return SHAPES[k];
+    }
+
+    @Override
+    public BlockState getStateForPlacement(BlockPlaceContext context) {
+        return joined(defaultBlockState(), context.getLevel(), context.getClickedPos());
     }
 
     @Override
@@ -100,12 +102,6 @@ public final class BranchBlock extends Block {
     @Override
     protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
         return true;
-    }
-
-    /** There is no item of it: whoever picks it gets the log. */
-    @Override
-    public ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state) {
-        return new ItemStack(log);
     }
 
     @Override

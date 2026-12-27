@@ -1,0 +1,8 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#tellus_orogeny:small_things",
+  "features": [
+    "tellus_orogeny:small_things"
+  ],
+  "step": "vegetal_decoration"
+}

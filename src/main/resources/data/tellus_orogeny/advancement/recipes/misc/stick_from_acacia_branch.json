@@ -1,0 +1,32 @@
+{
+ "parent": "minecraft:recipes/root",
+ "criteria": {
+  "has_it": {
+   "trigger": "minecraft:inventory_changed",
+   "conditions": {
+    "items": [
+     {
+      "items": "tellus_orogeny:acacia_branch"
+     }
+    ]
+   }
+  },
+  "has_the_recipe": {
+   "trigger": "minecraft:recipe_unlocked",
+   "conditions": {
+    "recipe": "tellus_orogeny:stick_from_acacia_branch"
+   }
+  }
+ },
+ "requirements": [
+  [
+   "has_the_recipe",
+   "has_it"
+  ]
+ ],
+ "rewards": {
+  "recipes": [
+   "tellus_orogeny:stick_from_acacia_branch"
+  ]
+ }
+}

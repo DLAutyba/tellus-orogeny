@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to DLAutyba's earlier mod Orogeny.
 
-> Status: early development (0.8.16). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.17.2). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. There are no caves yet, only small grottoes at some springs. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -41,7 +41,7 @@ Only for new worlds. Optional compatibility targets: C2ME, Distant Horizons, Vox
 
 Jars are in [Releases](https://github.com/DLAutyba/tellus-orogeny/releases) and on
 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/tellus-orogeny) (the page opens once its moderators have approved it). You need Minecraft 1.21.1 with
-NeoForge 21.1.268 or newer: put the jar into `mods`, create a new world and choose the world type
+NeoForge 21.1.72 or newer: put the jar into `mods`, create a new world and choose the world type
 **Tellus Orogeny**.
 
 | | Minimum | Better |

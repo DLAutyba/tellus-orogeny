@@ -1,0 +1,9 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.tellus.mixin",
+  "plugin": "dev.tellus.Mixins",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ChunkGeneratorMixin", "ChunkMapMixin", "StructureStartMixin", "StructureTemplateMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

@@ -254,6 +254,14 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             // (A pool of lava hung on a green slope, and pockets of soil were brown blots in bare cliffs.)
             net.minecraft.data.worldgen.placement.OrePlacements.ORE_DIRT);
 
+    /** The game's own feature behind one that is altered here, which has no name. */
+    static PlacedFeature original(PlacedFeature made) {
+        synchronized (MADE) {
+            for (Map.Entry<PlacedFeature, Holder<PlacedFeature>> e : MADE.entrySet()) if (e.getValue().value() == made) return e.getKey();
+        }
+        return made;
+    }
+
     /**
      * What a biome grows, without the game's round patches of sand, gravel and clay: they are made
      * for wide rivers, and around a brook they lay on the meadow. Tellus makes its own river and
@@ -262,6 +270,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
      */
     private static BiomeGenerationSettings features(Holder<Biome> biome) {
         BiomeGenerationSettings own = biome.value().getGenerationSettings();
+        BiomeGenerationSettings made = FEATURES.get(own);
+        if (made != null) return made;
         boolean ocean = biome.is(BiomeTags.IS_OCEAN), swamp = biome.is(net.minecraft.world.level.biome.Biomes.SWAMP) || biome.is(ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, dev.tellus.Tellus.id("wet_meadow"))) || biome.is(net.minecraft.world.level.biome.Biomes.MANGROVE_SWAMP);
         return FEATURES.computeIfAbsent(own, all -> {
             BiomeGenerationSettings.PlainBuilder b = new BiomeGenerationSettings.PlainBuilder();
@@ -663,7 +673,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         SPAWN_LOCK.lock();
         try {
             NaturalSpawner.spawnMobsForChunkGeneration(level, biome, chunkPos, rnd);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             if (spawnFailures++ < 5) {
                 Tellus.LOGGER.warn("Some animals of chunk {} were skipped: another mod failed while they were spawned", chunkPos, e);
             }

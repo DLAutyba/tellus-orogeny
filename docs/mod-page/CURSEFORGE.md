@@ -38,7 +38,7 @@ Choose the world type **Tellus Orogeny** and press **Customize**. There is a liv
 
 ## Needs
 
-- Minecraft 1.21.1, NeoForge 21.1.268 or newer, Java 21
+- Minecraft 1.21.1, NeoForge 21.1.72 or newer, Java 21
 - 4 processor cores and 2 GB for the game; 6 GB for a view distance of 32 chunks
 
 ## Good to know

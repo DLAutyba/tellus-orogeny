@@ -1,0 +1,18 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "building",
+ "group": "tellus_orogeny:branch",
+ "pattern": [
+  "L ",
+  " L"
+ ],
+ "key": {
+  "L": {
+   "item": "minecraft:acacia_log"
+  }
+ },
+ "result": {
+  "id": "tellus_orogeny:acacia_branch",
+  "count": 8
+ }
+}

@@ -1,5 +1,7 @@
 {
   "values": [
-    "tellus_orogeny:tundra"
+    "tellus_orogeny:tundra",
+    "tellus_orogeny:mountain_river",
+    "tellus_orogeny:taiga_river"
   ]
 }

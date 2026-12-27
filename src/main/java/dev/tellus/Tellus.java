@@ -49,6 +49,8 @@ public final class Tellus {
             FEATURES.register("bog_pools", dev.tellus.feature.BogPoolsFeature::new);
     public static final DeferredHolder<Feature<?>, OwnTreesFeature> OWN_TREES =
             FEATURES.register("own_trees", OwnTreesFeature::new);
+    public static final DeferredHolder<Feature<?>, dev.tellus.feature.SmallThingsFeature> SMALL_THINGS =
+            FEATURES.register("small_things", dev.tellus.feature.SmallThingsFeature::new);
     public static final DeferredHolder<Feature<?>, DryShrubsFeature> DRY_SHRUBS =
             FEATURES.register("dry_shrubs", DryShrubsFeature::new);
 
@@ -64,6 +66,8 @@ public final class Tellus {
 
     public Tellus(IEventBus modBus, net.neoforged.fml.ModContainer mod) {
         dev.tellus.block.Branches.BLOCKS.register(modBus);
+        dev.tellus.block.Branches.ITEMS.register(modBus);
+        modBus.addListener(dev.tellus.block.Branches::show);
         FEATURES.register(modBus);
         CHUNK_GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);
@@ -72,7 +76,7 @@ public final class Tellus {
             PlacePage.addRule();
         }));
         if (FMLEnvironment.dist.isClient()) mod.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, dev.tellus.client.Palette.SPEC);
-        // (Optional: a player without the mod can join, and the other way round.)
+        // (Optional: they do not decide who may join. The branch blocks do: since 0.8.16 both sides need the mod.)
         modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1").optional().playToClient(PlacePage.Page.TYPE, PlacePage.Page.CODEC, (page, context) -> {
                     if (FMLEnvironment.dist.isClient()) dev.tellus.client.PageScreen.open(page);
                 }).playToClient(RiverCurrent.Push.TYPE, RiverCurrent.Push.CODEC,

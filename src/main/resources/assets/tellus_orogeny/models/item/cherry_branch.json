@@ -1,0 +1,6 @@
+{
+ "parent": "tellus_orogeny:block/branch/inventory",
+ "textures": {
+  "bark": "minecraft:block/cherry_log"
+ }
+}

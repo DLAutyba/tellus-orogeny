@@ -13,6 +13,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
 import net.minecraft.world.level.levelgen.placement.BiomeFilter;
@@ -45,14 +46,14 @@ final class OreReach extends PlacementFilter {
         return p.feature().value().feature() == Feature.ORE && p.feature().value().config() instanceof OreConfiguration;
     }
 
-    /** The same ore with the filter before its biome check. */
+    /** The same ore with the filter before its biome check, and set by {@link QuickOre}. */
     static Holder<PlacedFeature> on(PlacedFeature p) {
         OreConfiguration ore = (OreConfiguration) p.feature().value().config();
         List<PlacementModifier> steps = new ArrayList<>(p.placement());
         int at = steps.size();
         while (at > 0 && steps.get(at - 1) instanceof BiomeFilter) at--;
         steps.add(at, new OreReach(ore.size));
-        return Holder.direct(new PlacedFeature(p.feature(), List.copyOf(steps)));
+        return Holder.direct(new PlacedFeature(Holder.direct(new ConfiguredFeature<>(QuickOre.ORE, ore)), List.copyOf(steps)));
     }
 
     @Override

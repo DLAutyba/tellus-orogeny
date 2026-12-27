@@ -1,0 +1,18 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "building",
+ "group": "tellus_orogeny:branch",
+ "pattern": [
+  "L ",
+  " L"
+ ],
+ "key": {
+  "L": {
+   "item": "minecraft:oak_log"
+  }
+ },
+ "result": {
+  "id": "tellus_orogeny:oak_branch",
+  "count": 8
+ }
+}

@@ -187,7 +187,14 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 : b.is(Biomes.DARK_FOREST) ? Blocks.DARK_OAK_LEAVES : b.is(Biomes.MANGROVE_SWAMP) ? Blocks.MANGROVE_LEAVES : Blocks.OAK_LEAVES;
     }
 
-    private static Block logOf(Holder<Biome> b) {
+    /** The bark of a log on all sides: no sawn end shows. */
+    static BlockState barkOf(Block log) {
+        return (log == Blocks.SPRUCE_LOG ? Blocks.SPRUCE_WOOD : log == Blocks.ACACIA_LOG ? Blocks.ACACIA_WOOD : log == Blocks.JUNGLE_LOG ? Blocks.JUNGLE_WOOD
+                : log == Blocks.BIRCH_LOG ? Blocks.BIRCH_WOOD : log == Blocks.DARK_OAK_LOG ? Blocks.DARK_OAK_WOOD : log == Blocks.MANGROVE_LOG ? Blocks.MANGROVE_WOOD
+                : log == Blocks.CHERRY_LOG ? Blocks.CHERRY_WOOD : Blocks.OAK_WOOD).defaultBlockState();
+    }
+
+    static Block logOf(Holder<Biome> b) {
         return b.is(BiomeTags.IS_TAIGA) || b.is(BiomeTags.IS_MOUNTAIN) ? Blocks.SPRUCE_LOG : b.is(BiomeTags.IS_SAVANNA) || b.is(Biomes.DESERT) ? Blocks.ACACIA_LOG
                 : b.is(BiomeTags.IS_JUNGLE) ? Blocks.JUNGLE_LOG : b.is(Biomes.BIRCH_FOREST) || b.is(Biomes.OLD_GROWTH_BIRCH_FOREST) ? Blocks.BIRCH_LOG
                 : b.is(Biomes.DARK_FOREST) ? Blocks.DARK_OAK_LOG : b.is(Biomes.MANGROVE_SWAMP) ? Blocks.MANGROVE_LOG
@@ -315,19 +322,19 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
     }
 
     /** Ground that carries a trunk: no plant, leaves or water. */
-    private static boolean firm(WorldGenLevel level, BlockPos p) {
+    static boolean firm(WorldGenLevel level, BlockPos p) {
         BlockState s = level.getBlockState(p);
         return s.blocksMotion() && !s.is(BlockTags.LEAVES);
     }
 
     /** Earth that a stone can sink into. */
-    private static boolean soil(WorldGenLevel level, BlockPos p) {
+    static boolean soil(WorldGenLevel level, BlockPos p) {
         BlockState s = level.getBlockState(p);
         return s.is(BlockTags.DIRT) || s.is(Blocks.MOSS_BLOCK);
     }
 
     /** Air, or a plant that a stone or a trunk may lie on. */
-    private static boolean free(WorldGenLevel level, BlockPos p) {
+    static boolean free(WorldGenLevel level, BlockPos p) {
         BlockState s = level.getBlockState(p);
         return s.isAir() || s.canBeReplaced() && s.getFluidState().isEmpty();
     }

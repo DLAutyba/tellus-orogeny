@@ -1,0 +1,14 @@
+{
+  "values": [
+    "#minecraft:is_forest",
+    "#minecraft:is_taiga",
+    "#minecraft:is_jungle",
+    "minecraft:plains",
+    "minecraft:sunflower_plains",
+    "minecraft:meadow",
+    "tellus_orogeny:meadow_steppe",
+    "tellus_orogeny:alpine_meadow",
+    "tellus_orogeny:wet_meadow",
+    "tellus_orogeny:montane_forest"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "building",
+ "group": "tellus_orogeny:branch",
+ "pattern": [
+  "L ",
+  " L"
+ ],
+ "key": {
+  "L": {
+   "item": "minecraft:jungle_log"
+  }
+ },
+ "result": {
+  "id": "tellus_orogeny:jungle_branch",
+  "count": 8
+ }
+}

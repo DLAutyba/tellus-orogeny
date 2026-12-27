@@ -1,0 +1,18 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "building",
+ "group": "tellus_orogeny:log_from_branches",
+ "pattern": [
+  "BB",
+  "BB"
+ ],
+ "key": {
+  "B": {
+   "item": "tellus_orogeny:birch_branch"
+  }
+ },
+ "result": {
+  "id": "minecraft:birch_log",
+  "count": 1
+ }
+}
