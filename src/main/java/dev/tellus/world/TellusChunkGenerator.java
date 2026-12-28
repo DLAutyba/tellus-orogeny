@@ -298,6 +298,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 for (Holder<PlacedFeature> f : all.features().get(step)) {
                     if (ocean || f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) {
                         b.addFeature(step, OreReach.isOre(f.value()) ? MADE.computeIfAbsent(f.value(), OreReach::on)
+                                : SeaLight.isPlant(f.value()) ? MADE.computeIfAbsent(f.value(), SeaLight::on)
                                 : DeepGeode.isGeode(f.value()) ? MADE.computeIfAbsent(f.value(), DeepGeode::on)
                                 : ShoreRoom.isCane(f) ? MADE.computeIfAbsent(f.value(), ShoreRoom::cane)
                                 : ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), swamp ? ShoreRoom::swampTree : ShoreRoom::tree) : f);

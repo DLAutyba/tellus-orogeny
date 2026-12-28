@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 82;
+    public static final int ALGORITHM_VERSION = 83;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -212,6 +212,7 @@ public final class TerrainEngine {
         this.dunes = new Dunes(Hash.derive(seed, 55));
         this.hydrology = new Hydrology(seed, this);
         this.gorges = new Gorges(seed, this);
+        this.seaFloor = new SeaFloor(Hash.derive(seed, 59), macro);
         this.fjords = new Fjords(Hash.derive(seed, 58), this);
     }
 
@@ -254,6 +255,7 @@ public final class TerrainEngine {
         hydrology.nodes.release();
         gorges.release();
         fjords.release();
+        seaFloor.release();
         climate.release();
         macro.release();
         valleys.release();
@@ -391,6 +393,7 @@ public final class TerrainEngine {
     private final Hydrology hydrology;
     private final Gorges gorges;
     private final Fjords fjords;
+    private final SeaFloor seaFloor;
 
     Fjords fjords() {
         return fjords;
@@ -453,7 +456,7 @@ public final class TerrainEngine {
                 out.deepCell = cell;
             }
             if (!out.deepFilled) {
-                out.height = Math.max(out.baseHeight + (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, out.baseHeight, out.continent), bottom + 8);
+                out.height = Math.max(out.baseHeight + (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, out.baseHeight, out), bottom + 8);
                 out.worn = worn;
                 out.waterTop = sea - 1;
                 return;
@@ -510,7 +513,7 @@ public final class TerrainEngine {
         }
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
         // (Hardly on the flanks of a volcano: they are steep enough without ledges.)
-        if (!w.lake) ground += (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, ground, out.continent);
+        if (!w.lake) ground += (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, ground, out);
         if (out.gorges != null && !w.lake && Double.isNaN(w.surface)) ground = gorges.cut(x, z, ground, out.gorges, out);
         out.height = Math.max(ground, bottom + 8);
         LakeShores.moisten(x, z, w, out.height - out.worn);
@@ -1005,7 +1008,9 @@ public final class TerrainEngine {
         double valley = v[Macro.VALLEY], old = v[Macro.OLD], tableland = v[Macro.TABLELAND], steepCoast = v[Macro.STEEP_COAST];
         double mx = x + v[Macro.WARP_X], mz = z + v[Macro.WARP_Z], mountain = v[Macro.MOUNTAIN];
         if (Math.abs(c) < 0.05 && how != ROUGH) c += MathUtil.smoothstep(0.05, 0.025, Math.abs(c)) * Math.min(0.002, macro.slope(Macro.CONTINENT, x, z, out.macro)) * shoreLine(x, z, uplift);
-        double base = c < 0 && c > -0.25 ? shoreFloor(x, z, c) : MathUtil.curve(c, CONT_X, CONT_Y);
+        double base = MathUtil.curve(c, CONT_X, CONT_Y);
+        // (Into each other over a stretch: at its outer end the floor by the shore lay a block or two off, which the slope of the sea made a wall.)
+        if (c < 0 && c > -0.25) base = MathUtil.lerp(MathUtil.smoothstep(-0.2, -0.25, c), shoreFloor(x, z, c), base);
         double land = MathUtil.smoothstep(-0.04, 0.2, c);
         base += UPLAND * high * (1 - 0.7 * valley);
         double up = MathUtil.smoothstep(0, 1, uplift);
@@ -1298,15 +1303,18 @@ public final class TerrainEngine {
      * Hollows, ribs and ledges on the floor of the sea, none by the shore itself. (Where the side of a hill goes on below the
      * water it came down in even steps along the whole coast, like a staircase.)
      */
-    private double seaBed(int x, int z, double y, double c) {
+    private double seaBed(int x, int z, double y, Column out) {
+        double c = out.continent, was = y;
+        if (c < -0.03 && out.fjord > 40) y = MathUtil.lerp(MathUtil.smoothstep(40, 240, out.fjord), y, seaFloor.at(x, z, y, c));
         double deep = EngineSettings.SEA_LEVEL - 1 - y;
-        if (deep <= 0.8 || c >= 0.02) return 0;
-        double much = MathUtil.smoothstep(0.8, 8, deep) * MathUtil.smoothstep(0.02, -0.06, c);
+        if (deep <= 0.8 || c >= 0.02) return y - was;
+        // (Plains of mud far out are smooth.)
+        double much = MathUtil.smoothstep(0.8, 8, deep) * MathUtil.smoothstep(0.02, -0.06, c) * (y < 0 ? 1 - 0.8 * MathUtil.smoothstep(0, -20, y) * seaFloor.plain(x, z) : 1);
         double ribs = 8 * shore.fbm(x + 830, z - 1270, 1.0 / 105, 3) + 1.8 * detail.sample(x / 19.0 + 3.7, z / 19.0 - 12.9);
         // Ledges some seven blocks high, level on top and steep in front.
         double ledge = (y + ribs) / 7 + 1.2 * shore.sample(x / 230.0 - 14.2, z / 230.0 + 5.8), k = Math.floor(ledge);
         // (Never up to the surface: no islets.)
-        return Math.min(0.6 * (deep - 0.8), much * (ribs + 7 * 0.6 * (k + MathUtil.smoothstep(0.25, 1, ledge - k) - ledge + 0.1)));
+        return y - was + Math.min(0.6 * (deep - 0.8), much * (ribs + 7 * 0.6 * (k + MathUtil.smoothstep(0.25, 1, ledge - k) - ledge + 0.1)));
     }
 
     /** How quickly the coast here drops into deep water: 0 gently, 1 at once. */

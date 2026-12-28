@@ -91,9 +91,14 @@ final class Fjords {
     private double promise(double x, double z, double a, double length, boolean first, TerrainEngine.Column c) {
         double vx = StrictMath.cos(a), vz = StrictMath.sin(a), sum = 0;
         int n = 4;
-        for (int k = 1; k <= n; k++) {
-            double px = x + vx * length * k / n, pz = z + vz * length * k / n, on = land(px, pz, c);
+        // (All of the middle first: most ways end in the sea, and the land beside them need not be known.)
+        double[] ground = new double[n + 1];
+        for (int k = n; k > 0; k--) {
+            ground[k] = land(x + vx * length * k / n, z + vz * length * k / n, c);
             if (c.continent < (first && k < 3 ? -0.05 : 0.02)) return -1e9;
+        }
+        for (int k = 1; k <= n; k++) {
+            double px = x + vx * length * k / n, pz = z + vz * length * k / n, on = ground[k];
             double left = land(px - vz * 280, pz + vx * 280, c), right = land(px + vz * 280, pz - vx * 280, c);
             sum += Math.min(160, Math.min(left, right)) + 0.35 * Math.min(220, Math.max(left, right)) - 0.45 * Math.max(0, on - 60) - 1.2 * Math.max(0, on - 260);
         }

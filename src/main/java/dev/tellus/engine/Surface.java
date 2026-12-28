@@ -415,6 +415,14 @@ public final class Surface {
                 // (Broad lenses of the other kind: in patches of a few blocks the floor of cold seas was checkered.)
                 double lens = islands(0x5EF1L, x, z, 40);
                 topBlock = top >= sea && (rnd & 6) != 0 || (cold ? lens < 0.62 : lens > 0.7) ? GRAVEL : SAND;
+                // Steep flanks out at sea are bare rock; on level ground in the deep lie clay and mud, in broad fields.
+                if (top < sea - 14 && slope > 1.45 + 0.5 * (soft - 0.5)) {
+                    topBlock = rock(x, z, top, Strata.fold(x, z) + r.family);
+                } else if (top < sea - 62 && slope < 1) {
+                    double field = islands(0x5EF2L, x, z, 110);
+                    if (field > 0.62) topBlock = CLAY;
+                    else if (field < 0.34) topBlock = MUD;
+                }
             }
             filler = topBlock == STONE ? STONE : topBlock == CLAY || topBlock == MOSSY || topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
         } else if (own == STREAM && top <= nextWet + 1 || own == RIVER && (top <= nextWet + 1 || slope < 1.5 && top >= sea - 1)) {
