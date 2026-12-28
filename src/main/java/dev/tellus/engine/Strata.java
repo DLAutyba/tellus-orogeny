@@ -41,7 +41,39 @@ public final class Strata {
         }
     }
 
+    /** How far a wall leans back from the foot of the first layer up to each block: hard rock stands upright, soft rock lies as a slope. */
+    private static final double[] BACK = new double[PERIOD + 1];
+    /** The block where {@link #BACK} passes every STEP of the way back. (Looked up column by column: a search took a third of all the time in canyons.) */
+    private static final double STEP = 0.125;
+    private static final short[] AT;
+
+    static {
+        // (On top of a hard layer lies a bench, broad on a thick one.)
+        for (int y = 0, up = 0; y < PERIOD; y++) {
+            boolean hard = HARD[y] > 0.5, last = hard && HARD[(y + 1) % PERIOD] <= 0.5;
+            up = hard ? up + 1 : 0;
+            BACK[y + 1] = BACK[y] + (last ? 1.2 + 0.25 * up : hard ? 0.14 : 0.85);
+        }
+        AT = new short[(int) (BACK[PERIOD] / STEP) + 2];
+        for (int q = 0, y = 0; q < AT.length; q++) {
+            while (y < PERIOD - 1 && BACK[y + 1] <= q * STEP) y++;
+            AT[q] = (short) y;
+        }
+    }
+
     private Strata() {}
+
+    /** How high the side of a canyon stands so many blocks back from its foot, which lies at the place {@code at} in the layers. */
+    static double terraces(double at, double back) {
+        if (back <= 0) return 0;
+        int from = (int) Math.floor(at), y = Math.floorMod(from, PERIOD);
+        double part = at - from, left = back + BACK[y] + part * (BACK[y + 1] - BACK[y]);
+        int turns = (int) (left / BACK[PERIOD]);
+        left -= turns * BACK[PERIOD];
+        int k = AT[(int) (left / STEP)];
+        while (k < PERIOD - 1 && BACK[k + 1] <= left) k++;
+        return turns * (double) PERIOD + k + (left - BACK[k]) / (BACK[k + 1] - BACK[k]) - y - part;
+    }
 
     /** How much higher the layers lie at (x, z) than elsewhere: add it to a height to get the place in the layers. */
     public static double fold(double x, double z) {

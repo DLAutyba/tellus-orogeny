@@ -131,6 +131,9 @@ final class RiverLevels {
         double r = Hash.unit(Hash.mix(n ^ seed ^ 0x9A71D5L)), calm = 1 - MathUtil.smoothstep(0.32, 0.8, hub.nodes.steep(n));
         double least = MathUtil.lerp(calm, 0, Math.min(cut, Math.max(0, shallowest(cut(n)) - bankCut(w))));
         double level = MathUtil.lerp(calm, Math.max(top - cut, MathUtil.lerp(Math.min(1, 0.45 + 0.9 * r), below, top)), MathUtil.lerp(0.15 + 0.55 * r, top - cut, top - least));
+        // (Into a plateau it has cut as deep as it could, all the way.)
+        double canyon = Math.min(1, 2 * canyon(n, w));
+        if (canyon > 0) level = MathUtil.lerp(canyon, level, top - cut);
         // In calm country half a block above a whole level: far from flickering between two.
         if (calm > 0.5) {
             level = Math.floor(level) + 0.5;
@@ -293,7 +296,23 @@ final class RiverLevels {
         // (A brook has no strength for a deep cut: that would be a crack in the plain.)
         double strong = MathUtil.smoothstep(1.8, 4, w);
         // (A big river goes on cutting where it breaks through a range of hills: that is how it drains the land behind.)
-        return MathUtil.lerp(Math.max(calm, MathUtil.smoothstep(8, 20, w)), 2, Math.max(0.7, deepest(cut(n)) - bankCut(w))) + 9 * t.plateau[k] * (0.3 + 0.7 * strong);
+        return MathUtil.lerp(Math.max(calm, MathUtil.smoothstep(8, 20, w)), 2, Math.max(0.7, deepest(cut(n)) - bankCut(w))) + 9 * t.plateau[k] * (0.3 + 0.7 * strong) + CANYON * canyon(n, w);
+    }
+
+    /** How deep a river cuts into a plateau where the country is one of canyons. */
+    private static final double CANYON = 78;
+
+    /** How much of a canyon a river of width w has made at node n, 0..1: on plateaus, not on all of them, and rather in dry country. A brook has cut no deep one. */
+    double canyon(long n, double w) {
+        Tile t = hub.nodes.tile(n);
+        int k = idx(n);
+        double often = hub.engine.settings().country().canyons();
+        if (t.plateau[k] <= 0.1 || often <= 0 || w < 0.9) return 0;
+        // (By a lake the river lies at the lake's level, or it would drain it.)
+        for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) if (hub.drainage.wetLakeAt(id(ni(n) + i, nj(n) + j)) != null) return 0;
+        double x = hub.nodes.nodeX(n), z = hub.nodes.nodeZ(n);
+        double where = courseNoise.sample(x / 5200 - 41.7, z / 5200 + 17.3) + 0.3 * (0.45 - wetness(n)) + 0.35 * (often - 1);
+        return Math.min(1.4, 0.4 + 0.6 * often) * MathUtil.smoothstep(-0.12, 0.2, where) * MathUtil.smoothstep(0.1, 0.55, t.plateau[k]) * MathUtil.clamp((w - 0.6) / 4.2, 0, 1);
     }
 
     /** Known {acc, surface} of a node: from its tile, or from this solve if the tile was evicted. */

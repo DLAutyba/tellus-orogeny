@@ -14,12 +14,15 @@ class SettingsTest {
     private static final EngineSettings[] CASES = {
             EngineSettings.defaults(),
             new EngineSettings(7000, 0.3, 1600, 220, 120, 50, 60, 0.85), // archipelago
+            EngineSettings.continents(),
             new EngineSettings(20000, 0.72, 2800, 320, 230, 60, 100, 0.45), // supercontinent
             EngineSettings.highlands(),
             EngineSettings.tall(),
             new EngineSettings(14000, 0.55, 1500, 150, 50, 30, 40, 0.5), // plains
-            new EngineSettings(6000, 0.2, 1000, 80, 0, 0, 0, 0, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(0.5, 0.3, 0, 0.5)), // every slider at its low end
-            new EngineSettings(24000, 0.8, 4000, 600, 350, 140, 180, 1, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(2, 2.5, 2.5, 2.5)), // and at its high end
+            new EngineSettings(6000, 0.2, 1000, 80, 0, 0, 0, 0, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(0.5, 0.3, 0, 0.5), new EngineSettings.Country(0, 0, 0.5)), // every slider at its low end
+            new EngineSettings(24000, 0.8, 4000, 600, 350, 140, 180, 1, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(2, 2.5, 2.5, 2.5), new EngineSettings.Country(0, 2, 2)), // and at its high end
+            // (Joined continents apart from that: with four fifths of land in groups of huge plates there is no sea for 100 000 blocks.)
+            new EngineSettings(6000, 0.5, 2300, 390, 220, 60, 90, 0.55, EngineSettings.Room.STANDARD, EngineSettings.Rivers.USUAL, new EngineSettings.Country(1, 1)),
     };
 
     @Test

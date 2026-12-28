@@ -187,7 +187,9 @@ class RiverLevelTest {
         });
         System.out.printf("sides of sheer falls: %d open, %d in the rock; banks of slopes: %d too low, %d hold%n", ends[0], ends[1], ends[2], ends[3]);
         // (Until 0.8.13 every fall was sheer and 55 of about 180 sides stood free. Few are now: their number counts, not their share.)
-        assertTrue(ends[0] <= 45, ends[0] + " sides of sheer falls stand free");
+        // (Since 0.8.19 there are canyons here with three falls of 10 to 22 blocks. The rock stands close on both sides of them; what counts
+        // as open are the steps inside the tumbling water. Looked at block by block on 2026-12-27.)
+        assertTrue(ends[0] <= 70, ends[0] + " sides of sheer falls stand free");
         assertTrue(ends[3] > 300, "too few slopes: " + ends[3]);
         assertTrue(ends[2] <= 0.01 * ends[3], ends[2] + " of " + (ends[2] + ends[3]) + " blocks of the banks of slopes are lower than the water");
     }

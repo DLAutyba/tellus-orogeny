@@ -244,11 +244,24 @@ final class Mouths {
                     double shelfRun = 0;
                     while (shelfRun < 330 && hub.falls.groundAt(cx + ux * (shelfRun + 8), cz + uz * (shelfRun + 8), c) > EngineSettings.SEA_LEVEL - 20) shelfRun += 8;
                     m = new RiverMouth(nx, nz, ux, uz, w, kind, funnel, hash, coast, sed, flatShelf * (1 - drop), wet, lowBack, shelfRun);
+                    // (A headland beside the river leaves no room for a fan: its channels would end at that land, and begin again behind it.)
+                    if (m.delta && blocked(m, c)) m = new RiverMouth(nx, nz, ux, uz, w, RiverMouth.ESTUARY, (1.6 + 1.4 * Hash.unit(Hash.mix(hash + 1))) * (1 - 0.3 * drop), hash, coast, sed, flatShelf * (1 - drop), wet, lowBack, shelfRun);
                 }
             }
             t.mouth[k] = m; // final fields: safe to publish without a barrier
         }
         return m == NO_MOUTH ? null : m;
+    }
+
+    /** Whether land that no channel is cut into (see {@link Hydrology#apply}) lies across the channels of a delta. */
+    private boolean blocked(RiverMouth m, TerrainEngine.Column c) {
+        int points = 0, high = 0;
+        for (int q = 0; q < m.seg.length; q += RiverMouth.SEG) {
+            if (m.seg[q + 10] > 0) continue;
+            points++;
+            if (hub.falls.groundAt(m.seg[q + 2], m.seg[q + 3], c) > EngineSettings.SEA_LEVEL + 3.5) high++;
+        }
+        return high * 25 > points;
     }
 
     /** Highest node along the river's main stem upstream of n (up to 30 nodes): the relief it drains. */
@@ -569,13 +582,14 @@ final class Mouths {
         double e = Math.abs(across - middle) / Math.sqrt(1 + lean * lean) - b[3] * (1 + 0.3 * other + 0.15 * wave);
         if (along <= b[0] || along >= b[0] + b[1]) e = Math.hypot(Math.max(0, e), Math.min(Math.abs(along - b[0]), Math.abs(along - b[0] - b[1])));
         boolean island = Math.abs(across) < Math.abs(middle) && across * middle > 0;
-        return b[4] + (e < 0 ? Math.max(-0.9 - 0.35 * b[3], 0.6 * e - 0.15) : 0.15 + 0.14 * Math.min(e, 3) + (island ? 0.08 : 0.4) * Math.max(0, e - 3));
+        return b[4] + (e < 0 ? Math.max(-0.9 - 0.35 * b[3], 0.6 * e - 0.15) : 0.15 + 0.14 * Math.min(e, 3) + (island ? 0.08 : 0.4) * Math.max(0, e - 3)) + towards(far - Math.sqrt(best));
     }
 
     /** How high the land stands at a column by an old arm (see {@link #leaveArm}): its bed, its edge, then a gentle side. */
     double besideArm(double[] arm, double x, double z) {
         double dx = x - arm[0], dz = z - arm[1], r = arm[2], open = arm[4];
-        if (Math.hypot(dx, dz) > 2.4 * r + 45) return Double.POSITIVE_INFINITY;
+        double left = 2.4 * r + 45 - Math.hypot(dx, dz);
+        if (left < 0) return Double.POSITIVE_INFINITY;
         // (Every loop is long or short, leans to one side and wavers: drawn with compasses they looked made.)
         double size = 2.6 * r, wave = bedNoise.sample(x / size + 14.6, z / size - 88.1), other = bedNoise.sample(x / size - 41.3, z / size + 27.9);
         dx += 0.3 * r * wave;
@@ -587,7 +601,13 @@ final class Mouths {
         } else {
             e = Math.hypot(a - r * Math.cos(end), b - r * Math.sin(end));
         }
-        return arm[7] + (e < 0 ? Math.max(-1.4, 0.45 * e - 0.15) : 0.15 + 0.12 * Math.min(e, 3) + (l < r ? 0.1 : 0.42) * Math.max(0, e - 3)); // (Low and level inside.)
+        return arm[7] + (e < 0 ? Math.max(-1.4, 0.45 * e - 0.15) : 0.15 + 0.12 * Math.min(e, 3) + (l < r ? 0.1 : 0.42) * Math.max(0, e - 3)) + towards(left); // (Low and level inside.)
+    }
+
+    /** What comes on top of such a side in the last blocks before it is no longer looked at: into high land it ended there with a wall drawn with compasses. */
+    private static double towards(double left) {
+        double near = Math.max(0, 32 - left);
+        return 0.07 * near * near;
     }
 
     /** How far a river of width w may run in a hollow with sides of grass (see {@link #rounded}), 0..1: small and middle ones in green, gentle country. */

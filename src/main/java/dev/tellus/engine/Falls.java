@@ -201,6 +201,13 @@ final class Falls {
                 run[i] = height[i] <= (w < 8 ? 8.5 : 14) && slope >= Math.max(3, height[i]) ? Math.max(3, STEEPER * slope) : ledge < 2 || ledge > room ? 0.01 : ledge;
             }
         }
+        // (A high sheet strikes a ledge somewhat below its middle and leaves it a step further out, and a little above the pool once more.)
+        if (kind == FallProfile.PLUNGE) {
+            for (int i = 0; i < run.length; i++) {
+                double room = (i == 0 ? at[0] : at[i] - at[i - 1]) * len - 5;
+                if (height[i] >= FallProfile.HIGH && room >= FallProfile.OUT && (height[i] >= 34 || Hash.unit(Hash.mix(hash + 720 + i)) > 0.3)) run[i] = Math.max(run[i], FallProfile.OUT);
+            }
+        }
         // The lip of a wide river lies back a little in its middle.
         double horseshoe = at.length == 1 ? (0.06 + 0.14 * r6) * w * MathUtil.smoothstep(7, 12, w) : 0;
         return new FallProfile(n, top, drop, len, at, height, w, horseshoe, kind, run, hash);

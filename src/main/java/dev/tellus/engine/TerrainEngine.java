@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 75;
+    public static final int ALGORITHM_VERSION = 78;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -139,6 +139,9 @@ public final class TerrainEngine {
         // River pieces near the last sampled 64-block cell; columns are sampled in runs.
         final Water water = new Water();
         Hydrology riverOwner;
+        java.util.List<Gorges.Gorge> gorges;
+        /** Whether this is in a canyon or a gorge or right by it: each has a rock of its own, see {@link Surface#family}. */
+        public boolean canyon;
         long riverCell = Long.MIN_VALUE;
         /** Whether far below sea level there may be a lake or sediment in the cell instead of the sea. */
         private boolean deepFilled;
@@ -205,6 +208,7 @@ public final class TerrainEngine {
         this.climate = new Climate(seed, this);
         this.dunes = new Dunes(Hash.derive(seed, 55));
         this.hydrology = new Hydrology(seed, this);
+        this.gorges = new Gorges(seed, this);
     }
 
     private final Climate climate;
@@ -232,6 +236,7 @@ public final class TerrainEngine {
     /** Lets go of everything remembered. (Threads of the game keep a world's engine long after the player has left it.) */
     public void release() {
         hydrology.nodes.release();
+        gorges.release();
         climate.release();
         macro.release();
         valleys.release();
@@ -272,6 +277,9 @@ public final class TerrainEngine {
         if (v[Macro.MOUNTAIN] > 20) rise += (macro.value(Macro.MOUNTAIN, x, z + 60, c.macro) - macro.value(Macro.MOUNTAIN, x, z - 60, c.macro)) / 120;
         return MathUtil.clamp(rise / 0.2, -1, 1);
     }
+
+    /** How much smaller the small unevenness of hills is in high country. */
+    private static final double CALM = 0.2;
 
     /** The shape of the hills, 0..1; {@code large}: how much they are of the large kind. */
     private double hills(double x, double z, double mx, double mz, double large, int fine) {
@@ -364,6 +372,7 @@ public final class TerrainEngine {
     }
 
     private final Hydrology hydrology;
+    private final Gorges gorges;
 
     Hydrology hydrology() {
         return hydrology;
@@ -409,6 +418,7 @@ public final class TerrainEngine {
         out.spout = out.caveTop = out.hollowFloor = out.hollowTop = 0;
         int sea = EngineSettings.SEA_LEVEL;
         out.beach = Surface.NO_BEACH;
+        out.canyon = false;
         long cell = ((long) Math.floorDiv(x, RIVER_CELL) << 32) | (Math.floorDiv(z, RIVER_CELL) & 0xffffffffL);
         // Deep sea needs no rivers; shallow sea may hold a river mouth or a delta. (A deep hollow
         // in the land is no sea: a lake stands there, or sediment has filled it up.)
@@ -431,6 +441,7 @@ public final class TerrainEngine {
             int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
             out.rivers = hydrology.reaches.collect(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
             out.lakes = hydrology.shores.lakesNear(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
+            out.gorges = gorges.near(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
             out.riverOwner = hydrology;
             out.riverCell = cell;
         }
@@ -463,6 +474,8 @@ public final class TerrainEngine {
             ground = Strata.top(ground, out.face, out.fold);
             out.worn += ground - out.plain;
         }
+        out.canyon = w.inCanyon;
+        if (w.fallen > ground - 0.5 && w.inCanyon && !w.lake && Double.isNaN(w.surface)) out.scree = true;
         if (!w.lake && Double.isNaN(w.surface)) {
             double sand = sand(x, z, out, w);
             ground += sand;
@@ -471,6 +484,7 @@ public final class TerrainEngine {
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
         // (Hardly on the flanks of a volcano: they are steep enough without ledges.)
         if (!w.lake) ground += (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, ground, out.continent);
+        if (out.gorges != null && !w.lake && Double.isNaN(w.surface)) ground = gorges.cut(x, z, ground, out.gorges, out);
         out.height = Math.max(ground, bottom + 8);
         LakeShores.moisten(x, z, w, out.height - out.worn);
         out.moist = w.moist;
@@ -976,7 +990,7 @@ public final class TerrainEngine {
         double swell = (5 + 10 * high) * MathUtil.smoothstep(0.1, 0.6, c) * (1 - rugged) * v[Macro.SWELL];
 
         // Rifts: long valleys where plates pull apart; under the sea they become ridges.
-        double riftH = rift * MathUtil.lerp(land, 25, -45);
+        double riftH = (rift > 0.02 && land > 0 ? MathUtil.lerp(land, rift, sunken(x, z, rift)) : rift) * MathUtil.lerp(land, 25, -45);
         double noRift = 1 - MathUtil.smoothstep(0, 0.5, rift * land);
 
         // (The sides of a range are the steeper the higher it stands: see ranges.)
@@ -1067,8 +1081,10 @@ public final class TerrainEngine {
         if (size > 0.5 && how != ROUGH && how != NODE) {
             // Low hills are also smaller and closer together, or they would read as flat ground.
             // (Moved a few blocks here and there: on their smooth sides the steps ran side by side like a staircase. Level ground stays level that way.)
+            // (High up they are calmer: every meadow there was a field of lumps.)
+            double calm = 1 - CALM * MathUtil.smoothstep(45, 100, h - EngineSettings.SEA_LEVEL);
             double sx = 4.4 * detail.sample(x / 23.0 + 5.3, z / 23.0 - 9.7) + 1.7 * detail.sample(x / 9.0 - 2.4, z / 9.0 + 7.1), sz = 4.4 * detail.sample(x / 23.0 - 13.8, z / 23.0 + 1.9) + 1.7 * detail.sample(x / 9.0 + 8.8, z / 9.0 - 4.6);
-            out.hills = size * v[Macro.HILL_TOPS] * hills(x, z, mx + sx, mz + sz, MathUtil.smoothstep(26, 64, size), 4);
+            out.hills = size * v[Macro.HILL_TOPS] * hills(x, z, mx + calm * sx, mz + calm * sz, MathUtil.smoothstep(26, 64, size), 4);
         } else {
             out.hills = 0;
         }
@@ -1145,6 +1161,21 @@ public final class TerrainEngine {
 
     /** Height of a wall with the bench on it, in blocks, and the share of the old slope that the wall takes. */
     private static final double STOREY = 140, WALL = 0.08;
+
+    /**
+     * How far the floor of a rift has sunk at (x, z), 0..1, where it would be {@code rift} if it bent down evenly: the land broke
+     * into long blocks that slid down one below the other, each leaning back a little, with a scarp between two of them. In
+     * places the scarps die out and the side goes down as a slope.
+     */
+    private double sunken(double x, double z, double rift) {
+        double broken = MathUtil.smoothstep(-0.3, 0.05, plateaus.sample(x / 2100.0 - 15.3, z / 2100.0 + 63.9));
+        if (broken == 0) return rift;
+        double u = 3.2 * rift + 0.16 * plateaus.sample(x / 310.0 + 5.1, z / 310.0 - 8.8) * MathUtil.smoothstep(0.02, 0.15, rift);
+        double k = Math.floor(u), part = u - k;
+        // (Each block leans back: its surface rises a little towards the next scarp.)
+        double step = k + MathUtil.smoothstep(0.44, 0.52, part) - 0.1 * StrictMath.sin(2 * Math.PI * part);
+        return MathUtil.lerp(broken, rift, MathUtil.clamp(step / 3.2, 0, 1));
+    }
 
     /** Where the ground first begins to rise towards a plateau, in units of the plateau noise. */
     private static final double FOOT = 0.09;

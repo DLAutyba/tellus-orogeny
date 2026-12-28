@@ -75,22 +75,28 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             Codec.DOUBLE.optionalFieldOf("falls", 1.0).forGetter(EngineSettings.Rivers::falls),
             Codec.DOUBLE.optionalFieldOf("fall_height", 1.0).forGetter(EngineSettings.Rivers::fallHeight)
     ).apply(i, EngineSettings.Rivers::new));
+    private static final Codec<EngineSettings.Country> COUNTRY_CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.DOUBLE.optionalFieldOf("merge", 0.0).forGetter(EngineSettings.Country::merge),
+            Codec.DOUBLE.optionalFieldOf("canyons", 1.0).forGetter(EngineSettings.Country::canyons),
+            Codec.DOUBLE.optionalFieldOf("scale", 1.0).forGetter(EngineSettings.Country::scale)
+    ).apply(i, EngineSettings.Country::new));
     public static final Codec<EngineSettings> SETTINGS_CODEC = RecordCodecBuilder.create(i -> i.group(
-            Codec.DOUBLE.optionalFieldOf("plate_size", EngineSettings.defaults().plateSize()).forGetter(EngineSettings::plateSize),
-            Codec.DOUBLE.optionalFieldOf("land_fraction", EngineSettings.defaults().landFraction()).forGetter(EngineSettings::landFraction),
-            Codec.DOUBLE.optionalFieldOf("belt_width", EngineSettings.defaults().beltWidth()).forGetter(EngineSettings::beltWidth),
-            Codec.DOUBLE.optionalFieldOf("mountain_height", EngineSettings.defaults().mountainHeight()).forGetter(EngineSettings::mountainHeight),
-            Codec.DOUBLE.optionalFieldOf("titan_height", EngineSettings.defaults().titanHeight()).forGetter(EngineSettings::titanHeight),
-            Codec.DOUBLE.optionalFieldOf("hill_height", EngineSettings.defaults().hillHeight()).forGetter(EngineSettings::hillHeight),
-            Codec.DOUBLE.optionalFieldOf("plateau_height", EngineSettings.defaults().plateauHeight()).forGetter(EngineSettings::plateauHeight),
-            Codec.DOUBLE.optionalFieldOf("coast_noise", EngineSettings.defaults().coastNoise()).forGetter(EngineSettings::coastNoise),
+            Codec.DOUBLE.optionalFieldOf("plate_size", EngineSettings.unwritten().plateSize()).forGetter(EngineSettings::plateSize),
+            Codec.DOUBLE.optionalFieldOf("land_fraction", EngineSettings.unwritten().landFraction()).forGetter(EngineSettings::landFraction),
+            Codec.DOUBLE.optionalFieldOf("belt_width", EngineSettings.unwritten().beltWidth()).forGetter(EngineSettings::beltWidth),
+            Codec.DOUBLE.optionalFieldOf("mountain_height", EngineSettings.unwritten().mountainHeight()).forGetter(EngineSettings::mountainHeight),
+            Codec.DOUBLE.optionalFieldOf("titan_height", EngineSettings.unwritten().titanHeight()).forGetter(EngineSettings::titanHeight),
+            Codec.DOUBLE.optionalFieldOf("hill_height", EngineSettings.unwritten().hillHeight()).forGetter(EngineSettings::hillHeight),
+            Codec.DOUBLE.optionalFieldOf("plateau_height", EngineSettings.unwritten().plateauHeight()).forGetter(EngineSettings::plateauHeight),
+            Codec.DOUBLE.optionalFieldOf("coast_noise", EngineSettings.unwritten().coastNoise()).forGetter(EngineSettings::coastNoise),
             Codec.STRING.xmap(EngineSettings.Room::of, EngineSettings.Room::id).optionalFieldOf("room", EngineSettings.Room.STANDARD).forGetter(EngineSettings::room),
-            RIVERS_CODEC.optionalFieldOf("rivers", EngineSettings.Rivers.USUAL).forGetter(EngineSettings::rivers)
+            RIVERS_CODEC.optionalFieldOf("rivers", EngineSettings.Rivers.USUAL).forGetter(EngineSettings::rivers),
+            COUNTRY_CODEC.optionalFieldOf("country", EngineSettings.Country.USUAL).forGetter(EngineSettings::country)
     ).apply(i, EngineSettings::new));
 
     public static final MapCodec<TellusChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource),
-            SETTINGS_CODEC.optionalFieldOf("settings", EngineSettings.defaults()).forGetter(g -> g.settings),
+            SETTINGS_CODEC.optionalFieldOf("settings", EngineSettings.unwritten()).forGetter(g -> g.settings),
             Codec.INT.optionalFieldOf("algorithm_version", TerrainEngine.ALGORITHM_VERSION).forGetter(g -> g.algorithmVersion),
             Codec.intRange(0, MAX_PREGEN_RADIUS).optionalFieldOf("pregen_radius", 0).forGetter(g -> g.pregenRadius)
     ).apply(i, i.stable(TellusChunkGenerator::new)));

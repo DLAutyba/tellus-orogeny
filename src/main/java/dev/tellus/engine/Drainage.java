@@ -312,9 +312,11 @@ final class Drainage {
     private Lake fill(long pit) {
         Basin b = decided(pit);
         boolean wet = b.wet == 2;
-        double depth = b.level - hub.nodes.h(pit), sediment = Double.NaN, base = Double.NEGATIVE_INFINITY;
+        double depth = b.level - hub.nodes.h(pit), sediment = Double.NaN, base = Double.NEGATIVE_INFINITY, water = b.water;
         if (wet) {
-            base = Math.floor(b.water) - 0.01;
+            // (Where its shore has a low gap, but a lake further down its river stands higher than that gap, the water backs up to that lake's level.)
+            if (b.outlet != NONE) water = Math.max(water, Math.min(b.level, Math.max(base(b.outlet), onWayOut(pit, b)) + 0.02));
+            base = Math.floor(water) - 0.01;
         } else if (b.outlet != NONE) {
             if (depth > maxCut(pit)) sediment = b.level - maxCut(pit);
             // The lakes this basin's river runs through on its way out, and the first one after that.
@@ -332,17 +334,7 @@ final class Drainage {
                 if (in.outlet == NONE) break;
                 into = sinkOf(in.outlet);
             }
-            for (long m : b.path) {
-                double need = hub.nodes.h(m);
-                long p = sinkOf(m);
-                for (int guard = 0; guard < 32 && p != pit && p != SINK_OCEAN; guard++) {
-                    Basin in = basin(p);
-                    if (in.level >= need && wet(p)) base = Math.max(base, Math.floor(water(p)) - 0.01);
-                    need = Math.max(need, in.level);
-                    if (in.outlet == NONE) break;
-                    p = sinkOf(in.outlet);
-                }
-            }
+            base = Math.max(base, onWayOut(pit, b));
         }
         // A river cannot cut its way to a lake deeper than that lake's water: the basin above it
         // fills up with sediment to the lake's level. (Otherwise the river would cross the lake in
@@ -355,7 +347,39 @@ final class Drainage {
             sediment += Math.max(0, Math.min(since, b.level - 1.5 - sediment));
         }
         double rough = wet ? Math.max(MathUtil.smoothstep(0.25, 0.7, hub.nodes.steep(pit)), MathUtil.smoothstep(10, 30, depth)) : 0;
-        return new Lake(pit, b.level, wet ? b.water : b.level, b.outlet, b.path, b.area, depth, wet, sediment, base, rough);
+        return new Lake(pit, b.level, wet ? water : b.level, b.outlet, b.path, b.area, depth, wet, sediment, base, rough);
+    }
+
+    /** Level of the highest lake that the river of a pit's basin passes before it is out of that basin, with what backs up those lakes themselves. */
+    private double onWayOut(long pit, Basin b) {
+        double base = Double.NEGATIVE_INFINITY;
+        List<Long> pits = new ArrayList<>(4);
+        List<Double> caps = new ArrayList<>(4);
+        pits.add(pit);
+        caps.add(Double.POSITIVE_INFINITY);
+        // (Each lake once: they lie within each other, and going through them again and again took minutes.)
+        for (int q = 0; q < pits.size() && q < 32; q++) {
+            long from = pits.get(q);
+            double cap = caps.get(q);
+            for (long m : q == 0 ? b.path : basin(from).path) {
+                double need = hub.nodes.h(m);
+                long p = sinkOf(m);
+                for (int guard = 0; guard < 32 && p != from && p != SINK_OCEAN; guard++) {
+                    Basin in = basin(p);
+                    if (in.level >= need && !pits.contains(p) && wet(p)) {
+                        base = Math.max(base, Math.min(cap, Math.floor(water(p)) - 0.01));
+                        if (in.outlet != NONE) {
+                            pits.add(p);
+                            caps.add(Math.min(cap, Math.floor(in.level) - 0.01));
+                        }
+                    }
+                    need = Math.max(need, in.level);
+                    if (in.outlet == NONE) break;
+                    p = sinkOf(in.outlet);
+                }
+            }
+        }
+        return base;
     }
 
     /**

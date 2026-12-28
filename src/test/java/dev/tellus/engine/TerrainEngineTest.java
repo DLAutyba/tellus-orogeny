@@ -59,6 +59,13 @@ class TerrainEngineTest {
      * (plateau edge, mountain face) changes gradually and is fine. Walls are bounded too. The ledges
      * of bare rock ({@link Strata}) are steps on purpose and do not count.
      */
+    /** Whether a dry gorge runs within so many blocks as its walls stand from its line. */
+    private static boolean byGorge(TerrainEngine.Column c, int x, int z) {
+        if (c.gorges == null) return false;
+        for (Gorges.Gorge g : c.gorges) for (int k = 0; k < g.x().length; k++) if (Math.hypot(g.x()[k] - x, g.z()[k] - z) < 45) return true;
+        return false;
+    }
+
     @Test
     void noSeamsBetweenNeighbouringColumns() {
         // Lines run in parallel; each has its own column scratch, as chunk threads do in game.
@@ -88,6 +95,9 @@ class TerrainEngineTest {
             // So do the rock with a spring in it and the arches where a river goes through a hill.
             engine.hydrology().forEachRiver(x0, z0, x0 + 8200, z0 + 8200, p -> {
                 if (p.fount != null) falls.add(new double[]{p.fount[0], p.fount[1], 10});
+                // And the walls of canyons, where a hard layer of rock is a cliff of five to ten blocks. (0.8.19: all of the 21 jumps
+                // that came with them stood 3 to 36 blocks from such a river.)
+                for (int k = 0; k <= p.segs; k++) if (p.canyon[k] > 0.05) falls.add(new double[]{p.x[k], p.z[k], 40});
                 if (p.arch != null) for (int k = (int) p.arch[0]; k <= p.arch[1]; k++) falls.add(new double[]{p.x[k], p.z[k], 30});
             });
         });
@@ -106,7 +116,7 @@ class TerrainEngineTest {
                 if (!Double.isNaN(h0)) {
                     double a = Math.abs(h1 - h0), mid = Math.abs(h2 - h1), b = Math.abs(h3 - h2);
                     if (mid > 4 && !ledge1 && !ledge2) {
-                        boolean atFall = false;
+                        boolean atFall = byGorge(c, x, z);
                         for (double[] f : falls) atFall |= Math.abs(f[0] - x) < f[2] && Math.abs(f[1] - z) < f[2];
                         if (!atFall) {
                             worst = Math.max(worst, mid);
@@ -136,6 +146,7 @@ class TerrainEngineTest {
         }).max().orElse(0);
         // A few lake edges and steep stream junctions remain; the waterfall stage turns those
         // junctions into cascades. Anything more means something broke.
+        seams.stream().limit(8).forEach(s -> System.out.println("  seam: " + s));
         assertTrue(seams.size() <= 3, seams.size() + " seams, first: " + (seams.isEmpty() ? "" : seams.get(0)));
         // (Counted per crossed channel edge, many thousands here: a stream above a lower valley
         // keeps its bank right by the water, so a few such edges are steep.)

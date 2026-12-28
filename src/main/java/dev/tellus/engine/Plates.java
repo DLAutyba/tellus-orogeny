@@ -94,7 +94,7 @@ final class Plates {
     }
 
     void sample(double x, double z, Sample out) {
-        double p = s.plateSize();
+        double p = s.plateSize() * s.country().scale();
         // Large-scale warp bends straight Voronoi edges into natural curves. Kept gentle so the
         // warp never folds over itself (that would create loops and detached slivers).
         double wf = 1.0 / (p * 1.25);
@@ -138,7 +138,7 @@ final class Plates {
         double wSum = 0, cSum = 0;
         for (int i = 0; i < count; i++) {
             double excess = out.dist[i] - d1;
-            double type = out.type[i] = type(out.hash[i]);
+            double type = out.type[i] = type(out.hash[i], out.cx[i], out.cz[i]);
             out.vx[i] = Double.NaN;
             // Exactly zero well before a plate can drop out of the nearest-N list.
             if (excess >= 0.35) continue;
@@ -150,7 +150,7 @@ final class Plates {
 
         // Boundaries: every pair of nearby plates is a potential boundary. A pair counts fully
         // only where both plates are the nearest ones, and fades out near a third plate.
-        double belt = s.beltWidth() / p;
+        double belt = s.beltWidth() / s.plateSize();
         // Belts are broad in some places and pinched in others along their length, like the Andes.
         double broad = MathUtil.smoothstep(-0.45, 0.5, breadth.fbm(x, z, 1.0 / 9500, 2));
         double half = belt * (0.62 + 0.55 * broad);
@@ -283,8 +283,31 @@ final class Plates {
         return MathUtil.smoothstep(-0.38, 0, t) * (1 - MathUtil.smoothstep(0.55, 1.35, t));
     }
 
-    private double type(long h) {
-        return Hash.unit(Hash.mix(h + 2)) < s.landFraction() ? 1.0 : -1.0;
+    /** Whether a plate with its centre at (px, pz), in plate units, is land (1) or sea (-1). */
+    private double type(long h, double px, double pz) {
+        double u = Hash.unit(Hash.mix(h + 2)), merge = s.country().merge();
+        if (merge > 0 && Hash.unit(Hash.mix(h + 5)) < merge) u = group(px, pz);
+        return u < s.landFraction() ? 1.0 : -1.0;
+    }
+
+    /** Distance between groups of plates that are land or sea together, in plate units. */
+    private static final double GROUP = 2.7;
+
+    /** The lot (0..1) that all plates of a group share: that of the nearest centre of a group. */
+    private double group(double px, double pz) {
+        double gx = px / GROUP, gz = pz / GROUP, best = Double.MAX_VALUE;
+        int ci = (int) Math.floor(gx), cj = (int) Math.floor(gz);
+        long lot = 0;
+        for (int i = ci - 1; i <= ci + 1; i++) {
+            for (int j = cj - 1; j <= cj + 1; j++) {
+                long h = Hash.cell(seed ^ 0x6C0A7L, i, j);
+                double dx = i + 0.15 + 0.7 * Hash.unit(h) - gx, dz = j + 0.15 + 0.7 * Hash.unit(Hash.mix(h + 1)) - gz, d = dx * dx + dz * dz;
+                if (d >= best) continue;
+                best = d;
+                lot = h;
+            }
+        }
+        return Hash.unit(Hash.mix(lot + 2));
     }
 
     /** Which way plate i of the sample drifts, unless that is known already. */

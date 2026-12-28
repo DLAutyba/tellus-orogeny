@@ -31,6 +31,7 @@ final class RiverPiece {
         green = new double[segs + 1];
         vale = new double[segs + 1];
         slot = new double[segs + 1];
+        canyon = new double[segs + 1];
         power = new double[segs + 1];
         load = new double[segs + 1];
     }
@@ -70,6 +71,8 @@ final class RiverPiece {
     final double[] vale;
     /** How much the valley is but the river's own cut, 0..1: without a broad floor, its sides close to the water and following every bend. */
     final double[] slot;
+    /** How much its valley is a canyon, see {@link RiverLevels#canyon}. */
+    final double[] canyon;
     /** How strong the current is at each point (see {@link Hydrology#strength}). */
     final double[] power;
     /** What the river has with it, 0 (fine mud) to 1 (stones), in each point: see {@link #load}. */

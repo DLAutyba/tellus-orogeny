@@ -37,9 +37,9 @@ public final class Surface {
                 : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? c.bank : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 && c.bank != EARTH ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.ash ? ASH : c.scree ? SCREE : c.dune ? DUNE : c.bank;
     }
 
-    /** How full the running water of a column is (the lower four bits, see {@link TerrainEngine.Column#slide}) how strong its current (the next four) and how coarse what it carries (the four above). */
+    /** How full the running water of a column is (the lower four bits, see {@link TerrainEngine.Column#slide}) how strong its current (the next four) and how coarse what it carries (the four above); below 0 in a canyon. */
     public static short running(TerrainEngine.Column c) {
-        return (short) (c.slide | (int) MathUtil.clamp(c.power * 16, 0, 15) << 4 | (int) MathUtil.clamp(c.load * 16, 0, 15) << 8 | c.apron << 12);
+        return (short) (c.slide | (int) MathUtil.clamp(c.power * 16, 0, 15) << 4 | (int) MathUtil.clamp(c.load * 16, 0, 15) << 8 | c.apron << 12 | (c.canyon ? 0x8000 : 0));
     }
 
     /** For {@link TerrainEngine.Column#beach}: grass, forest or rock down to the water. */
@@ -80,6 +80,8 @@ public final class Surface {
 
         /** How the layers of rock lie here (see {@link Strata#fold}); only where there is rock. */
         double fold;
+        /** What is added to that in a canyon: see {@link Surface#family}. */
+        double family;
         /** Per-column random bits (also used for bedrock). */
         public long rnd;
         /** A water plant standing on the bed: NO_PLANT, SEAGRASS or TALL_SEAGRASS. */
@@ -163,6 +165,8 @@ public final class Surface {
      * the region; the harder layers are the lighter ones, so that ledges stand out in colour, too.
      */
     static int rock(int x, int z, int y, double fold) {
+        int family = (int) Math.floor(fold / FAMILY + 0.5);
+        if (family > 0) return canyonRock(x, z, y, fold, family);
         // (The faces of the layers are uneven, and there one rock mixes into the other for a block or two.)
         double at = y + 0.5 + fold + 3.2 * (blob(0x20C8L, x / 7.0, z / 7.0) - 0.5) + 1.7 * (Hash.unit(Hash.cell(0x20C9L + y, x, z)) - 0.5), hard = Strata.hard(at);
         long own = Hash.cell(0x20C5L, Strata.layer(at), 0);
@@ -186,6 +190,35 @@ public final class Surface {
         else if (region < 0.64) m = hard > 0.75 ? u < 0.25 ? STONE : u < 0.4 ? CALCITE : u < 0.65 ? DIORITE : ANDESITE : hard > 0.5 && u < 0.5 ? ANDESITE : STONE;
         else m = hard > 0.88 && u > 0.6 ? DIORITE : hard > 0.55 ? ANDESITE : STONE;
         return m == STONE ? worn(x, z, y, at) : m;
+    }
+
+    /** So far apart lie the layers of one kind of canyon from those of the next (a multiple of what {@link Strata} repeats after). */
+    private static final double FAMILY = 16384;
+
+    /**
+     * What to add to the fold of the layers at a place in a canyon, so that {@link #rock} gives the rock that suits its biome: sandstone in dry
+     * country, dark slate in cold and wet woods, pale rock under high meadows and light woods, and else the grey of the mountains (0).
+     * (Deserts and badlands have layers of their own.)
+     */
+    static double family(int biome) {
+        return FAMILY * switch (biome) {
+            case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA, Biomes.SEMI_DESERT, Biomes.STEPPE, Biomes.DRY_RIVER -> 3;
+            case Biomes.TAIGA, Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.SNOWY_TAIGA, Biomes.DARK_FOREST, Biomes.SWAMP, Biomes.MANGROVE, Biomes.JUNGLE,
+                 Biomes.SPARSE_JUNGLE, Biomes.BAMBOO, Biomes.TAIGA_RIVER, Biomes.DARK_RIVER, Biomes.JUNGLE_RIVER -> 1;
+            case Biomes.ALPINE_MEADOW, Biomes.MEADOW_STEPPE, Biomes.WET_MEADOW, Biomes.CHERRY, Biomes.BIRCH_FOREST, Biomes.OLD_BIRCH, Biomes.FLOWER_FOREST -> 2;
+            default -> 0;
+        };
+    }
+
+    /** The rock of such a canyon: two or three tones close to each other, the harder layers the lighter ones. */
+    private static int canyonRock(int x, int z, int y, double fold, int family) {
+        double at = y + 0.5 + fold + 2.4 * (blob(0x20C8L, x / 7.0, z / 7.0) - 0.5) + 1.2 * (Hash.unit(Hash.cell(0x20C9L + y, x, z)) - 0.5), hard = Strata.hard(at);
+        double u = Hash.unit(Hash.cell(0x60A3L, Strata.layer(at), family)), spot = blob(0x60A4L, (x + 0.5 * y) / 9.0, (z - 0.4 * y) / 9.0);
+        if (family == 1) return hard > 0.5 ? spot > 0.7 ? STONE : TUFF : spot > 0.62 ? TUFF : SLATE;
+        // (Nothing but sandstone: with red rock in it it was a cake.)
+        if (family == 3) return SANDSTONE;
+        // (White only in spots of a hard layer here and there.)
+        return hard > 0.5 ? spot > 0.72 && u < 0.35 ? CALCITE : spot > 0.55 ? DIORITE : ANDESITE : spot > 0.6 ? ANDESITE : STONE;
     }
 
     /**
@@ -329,9 +362,10 @@ public final class Surface {
         }
 
         boolean sandy = power < 0.62 && blob(0x5ECDL, x / 160.0 + 0.3, z / 160.0) < 0.4;
+        r.family = slide != null && slide[k] < 0 ? family(biome[k]) : 0;
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
         int b = biome[k], soaked = wet || slope > 1.6 && own != ROCKS && own != CRAG && own != FACE && own != ASH ? -1 : own == ASH ? ash(b, slope, v, soft, x, z, top) : own == CRATER ? lavaLake(x, z) : own == BAR ? slope > 1.2 ? riverside(b, style, high, STRIP) : bar(b, style, high, power, sandy) // (no sand stays on the steep bank of a torrent)
-                : own == CUT ? cutSoil(b, high, soft) : own == ROCKS ? fallRock(b, x, z, top, slope, rnd) : own == FACE ? !face(h, water, k, stride, top) ? -1 : sandy(b) ? rock(x, z, top, Strata.fold(x, z)) : ground(b, Math.min(slope, 0.6), v, x, z, top, r) : own == CRAG && !sandy(b) ? ledge(b, x, z, top, slope, v, r) : own == SCAR ? scarSoil(b, soft)
+                : own == CUT ? cutSoil(b, high, soft) : own == ROCKS ? fallRock(b, x, z, top, slope, rnd, r.family) : own == FACE ? !face(h, water, k, stride, top) ? -1 : sandy(b) ? rock(x, z, top, Strata.fold(x, z)) : ground(b, Math.min(slope, 0.6), v, x, z, top, r) : own == CRAG && !sandy(b) ? ledge(b, x, z, top, slope, v, r) : own == SCAR ? scarSoil(b, soft)
                 : own == SCREE ? scree(b, x, z, slope, top - sea, soft) : own == EDGE ? rim(b, style, high, power, kind, k, stride, x, z, sandy) : own == HIGH_EDGE || own == VERGE ? verge(b, style, high, x, z) : own == WASH && slope < 1.6 && !brink(h, water, k, stride, top) ? wash(b, high, x, z) : own == SOIL && slope < 1.6 && !brink(h, water, k, stride, top) ? soil(b, high, x, z) : own == OOZE && slope < 1.3 && !brink(h, water, k, stride, top) ? ooze(b, x, z) : own == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = own == DRY_BED || own == DRY_SIDE || own == DRY_BIG;
         int dry = -1;
@@ -363,7 +397,10 @@ public final class Surface {
                 // Lake floors go down in belts: what lies on the shore, then the bed, then fine mud and clay.
                 topBlock = lakeBed(b, style, top >= sea + 45, depth, x, z);
             } else if (own == RIVER || own == STREAM || own == BROOK) {
-                topBlock = pour > waterTop + 2 ? underFall(x, z, top, soft) : bed(b, top, depth, power, load, soft, own == BROOK ? 2.4 : own == STREAM ? 4 : 5, x, z);
+                // (At the lip of a fall the water has long swept the bed bare: sand and gravel stood there four blocks thick on top of the wall.)
+                boolean lip = Math.min(Math.min(h[k + 1], h[k - 1]), Math.min(h[k + stride], h[k - stride])) < top - 3;
+                if (lip) fillerDepth = 0;
+                topBlock = lip ? rock(x, z, top, Strata.fold(x, z)) : pour > waterTop + 2 ? underFall(x, z, top, soft) : bed(b, top, depth, power, load, soft, own == BROOK ? 2.4 : own == STREAM ? 4 : 5, x, z);
             } else if (own == MARSH) {
                     // Flooded grassland: mud and drowned soil.
                 // (Elsewhere the mud thins out into the ground of the country: it went on far into the next one.)
@@ -495,6 +532,12 @@ public final class Surface {
         r.topBlock = topBlock;
         r.filler = filler;
         r.fillerDepth = fillerDepth;
+        // (Under soil on a ledge of a canyon as well, or its side is a grey stripe in the wall.)
+        if (r.family != 0 && r.strata == PLAIN) {
+            r.strata = ROCK;
+            r.fold = Strata.fold(x, z) + r.family;
+            r.strataDepth = 24;
+        }
         r.rnd = rnd;
     }
 
@@ -680,11 +723,11 @@ public final class Surface {
     }
 
     /** Wet rock right by a waterfall, mossy in places. */
-    private static int fallRock(int b, int x, int z, int top, double slope, long rnd) {
+    private static int fallRock(int b, int x, int z, int top, double slope, long rnd, double family) {
         // (In patches: moss where the spray keeps it wet, and else the rock of the layer that lies there. Mixed block by block it looked like noise.)
         double green = blob(0xFA11L, x / 5.5, z / 5.5) + 0.2 * (Hash.unit(Hash.mix(rnd + 9)) - 0.5);
         if (green > 0.5 && !Biomes.snowy(b) && !sandy(b)) return green > 0.6 && slope < 0.55 ? MOSS : MOSSY; // (on a wall a bright cube of moss stood by itself)
-        return (rnd >>> 9 & 15) < 2 ? COBBLE : rock(x, z, top, Strata.fold(x, z));
+        return (rnd >>> 9 & 15) < 2 ? COBBLE : rock(x, z, top, Strata.fold(x, z) + family);
     }
 
     /** A ledge in the cliff beside a waterfall: grass and moss of the country on most of them, bare rock on the others. */
@@ -942,7 +985,7 @@ public final class Surface {
                 : MathUtil.lerp(MathUtil.smoothstep(55, 110, top - EngineSettings.SEA_LEVEL), 1.45, 1.12);
         if (steep > limit) {
             r.strata = ROCK;
-            r.fold = Strata.fold(x, z);
+            r.fold = Strata.fold(x, z) + r.family;
             r.strataDepth = 6 + (int) Math.min(60, 3 * slope);
             // Loose stones on the gentler of the bare slopes.
             if (b == Biomes.STONY_PEAKS && steep < 0.8 && v > 0.62) return GRAVEL;

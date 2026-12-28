@@ -12,6 +12,7 @@ package dev.tellus.engine;
  * @param plateauHeight  height of plateaus above the lowland
  * @param coastNoise     how much noise bends coastlines and makes inland seas and islands
  * @param room           how deep and how high the world reaches
+ * @param country        how plates join into continents, and how much of the plateaus is canyon country
  */
 public record EngineSettings(
         double plateSize,
@@ -23,11 +24,25 @@ public record EngineSettings(
         double plateauHeight,
         double coastNoise,
         Room room,
-        Rivers rivers) {
+        Rivers rivers,
+        Country country) {
 
     /** Rivers against the usual ones, 1 each: how broad they are, how many brooks begin, how often there are waterfalls and how high those are. */
     public record Rivers(double width, double brooks, double falls, double fallHeight) {
         public static final Rivers USUAL = new Rivers(1, 1, 1, 1);
+    }
+
+    /**
+     * @param merge   0: every plate is land or sea by itself .. 1: whole groups of plates are, which makes few and big continents
+     * @param canyons how often and how deep rivers cut canyons into plateaus, against the usual: 0 never
+     * @param scale   size of the plates and of the mountains between them, against what the other numbers say
+     */
+    public record Country(double merge, double canyons, double scale) {
+        public static final Country USUAL = new Country(0, 1, 1);
+
+        public Country(double merge, double canyons) {
+            this(merge, canyons, 1);
+        }
     }
 
     /** From the lowest to the highest block of a world. Each has a dimension type of the same name. */
@@ -61,13 +76,26 @@ public record EngineSettings(
 
     public EngineSettings(double plateSize, double landFraction, double beltWidth, double mountainHeight, double titanHeight,
                           double hillHeight, double plateauHeight, double coastNoise, Room room) {
-        this(plateSize, landFraction, beltWidth, mountainHeight, titanHeight, hillHeight, plateauHeight, coastNoise, room, Rivers.USUAL);
+        this(plateSize, landFraction, beltWidth, mountainHeight, titanHeight, hillHeight, plateauHeight, coastNoise, room, Rivers.USUAL, Country.USUAL);
     }
 
     public static final int SEA_LEVEL = 63;
 
     public static EngineSettings defaults() {
+        return new EngineSettings(16200, 0.5, 2300, 390, 220, 60, 90, 0.55);
+    }
+
+    /**
+     * What a number means that is not written in the save of a world. NEVER change these: only what differs from them is written,
+     * and every world made before would become another one. (Up to 0.8.18 they were the defaults as well.)
+     */
+    public static EngineSettings unwritten() {
         return new EngineSettings(15000, 0.5, 2300, 390, 220, 60, 90, 0.55);
+    }
+
+    /** Few and big continents with wide oceans between them. */
+    public static EngineSettings continents() {
+        return new EngineSettings(17000, 0.5, 2500, 400, 230, 60, 95, 0.55, Room.STANDARD, Rivers.USUAL, new Country(0.85, 1));
     }
 
     /** Mountains as high as the game allows, on belts broad enough to carry them. */

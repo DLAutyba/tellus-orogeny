@@ -61,6 +61,13 @@ final class Water {
     double seaward, across;
     /** How much of the ground is sand and gravel here, 0..1; only by the rivers of swamps. */
     double loose;
+    /** The column looked at. */
+    double atX, atZ;
+    /** For the sides of canyons there: how the layers of rock lie, and buttresses and alcoves. NaN until somebody asks. */
+    double layers, alcove;
+    /** Whether the side of a canyon is near, and how high fallen rock lies at its foot (no height where there is none). */
+    boolean inCanyon;
+    double fallen;
     double evenOut, lie, spur, fray, broad, open, bedWater, sideWater, rise, calm, beyond;
     /** How far the bank beside is that of a small brook (see {@link Channels#slumped}), 0..1. */
     double small;

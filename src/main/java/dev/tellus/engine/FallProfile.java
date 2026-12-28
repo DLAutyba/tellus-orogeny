@@ -53,7 +53,7 @@ final class FallProfile {
         this.ledges = new double[at.length][];
         // (A sheet of water is preceded by a sill or two, where the river gathers speed.)
         for (int i = 0; i < at.length; i++) {
-            ledges[i] = kind == STAIR ? ledges(height[i], salt + 100 * i) : kind == SLOPE && run[i] >= 2 ? broken(height[i], run[i], salt + 100 * i) : height[i] < 9 ? new double[]{0, 1 / height[i]}
+            ledges[i] = kind == PLUNGE && height[i] >= HIGH && run[i] >= OUT ? sheets(height[i], run[i], salt + 100 * i) : kind == STAIR ? ledges(height[i], salt + 100 * i) : kind == SLOPE && run[i] >= 2 ? broken(height[i], run[i], salt + 100 * i) : height[i] < 9 ? new double[]{0, 1 / height[i]}
                     : new double[]{0, 1 / height[i], 0.3 + 0.4 * Hash.unit(Hash.mix(salt + 100 * i)), 2 / height[i]};
         }
         this.salt = salt;
@@ -74,6 +74,16 @@ final class FallProfile {
         this.horseshoe = horseshoe;
         this.horseHalf = width * 0.5;
         this.levels = null;
+    }
+
+    /** From this height on a sheet of water may strike ledges on its way, which stand out so many blocks in all. */
+    static final double HIGH = 24, OUT = 3;
+
+    /** The same as {@link #ledges} for a high fall: one ledge about two fifths up, and one a dozen blocks above the pool, each hardly deeper than a block. */
+    private static double[] sheets(double height, double run, long s) {
+        double upper = 0.54 + 0.12 * Hash.unit(Hash.mix(s + 81)), lower = Math.max(upper + 0.13, 1 - (7 + 6 * Hash.unit(Hash.mix(s + 82))) / height), from = 1 - OUT / run;
+        // (Where the river has room it comes to the lip over a sill or two.)
+        return from < 0.3 ? new double[]{from, upper, 1 - 0.5 * OUT / run, lower} : new double[]{0, 1 / height, 0.5 * from, 2 / height, from, upper, 1 - 0.5 * OUT / run, lower};
     }
 
     /** Smooth noise, -1..1. */

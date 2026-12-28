@@ -346,6 +346,9 @@ final class Reaches {
                 // Only when the stream really ends in the sea: one that crosses a low hollow and
                 // climbs back onto land to its river keeps its own water.
                 found &= hub.falls.groundAt(p.x[p.segs], p.z[p.segs], c) < EngineSettings.SEA_LEVEL - 0.5;
+                // (Nor does one that goes on for long: in the floor of a rift lower than the sea a river lay a block deep in its own water, and climbed out of it.)
+                long on = hub.drainage.next(down);
+                found &= on != NONE && (hub.drainage.ocean(on) || hub.drainage.next(on) != NONE && hub.drainage.ocean(hub.drainage.next(on)));
                 p.coastal = found;
                 if (found && p.coastTg > 0.5) p.tribToSea = Math.max(0, p.surface(1, 0, true) - (EngineSettings.SEA_LEVEL - 0.95));
             }
@@ -386,6 +389,8 @@ final class Reaches {
         double vN = hub.levels.vale(n, hub.streams.wide(hub.levels.acc(n))), vA = main == NONE ? vN : 0.5 * (vN + hub.levels.vale(main, hub.streams.wide(hub.levels.acc(main)))), vB = down == NONE ? vN : 0.5 * (vN + hub.levels.vale(down, hub.streams.wide(hub.levels.acc(down))));
         for (int k = 0; k <= p.segs; k++) p.vale[k] = p.dry ? 0.5 : along(t[k], vA, vN, vB);
         double lN = hub.levels.floor(n, true), rN = hub.levels.floor(n, false);
+        double gN = hub.levels.canyon(n, hub.streams.wide(hub.levels.acc(n))), gA = main == NONE ? gN : 0.5 * (gN + hub.levels.canyon(main, hub.streams.wide(hub.levels.acc(main)))), gB = down == NONE ? gN : 0.5 * (gN + hub.levels.canyon(down, hub.streams.wide(hub.levels.acc(down))));
+        for (int k = 0; k <= p.segs; k++) p.canyon[k] = along(t[k], gA, gN, gB);
         if (!p.dry && !p.falls()) {
             double cN = slot(n, vN), cA = main == NONE ? cN : 0.5 * (cN + slot(main, hub.levels.vale(main, hub.streams.wide(hub.levels.acc(main))))), cB = down == NONE ? cN : 0.5 * (cN + slot(down, hub.levels.vale(down, hub.streams.wide(hub.levels.acc(down)))));
             for (int k = 0; k <= p.segs; k++) p.slot[k] = along(t[k], cA, cN, cB);

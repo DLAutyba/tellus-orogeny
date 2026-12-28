@@ -63,6 +63,11 @@ final class Channels {
         }
         out.evenOut = evenOut;
         out.lie = lie;
+        out.atX = x;
+        out.atZ = z;
+        out.layers = Double.NaN;
+        out.inCanyon = false;
+        out.fallen = Double.NEGATIVE_INFINITY;
         // (And on every side small folds, steep or not: without them it came down in even steps, like a staircase.)
         out.fray = riverDist >= 300 ? 0 : (4.6 * bedNoise.sample(x / 24 + 8.8, z / 24 - 37.3) + 1.8 * bedNoise.sample(x / 9.5 - 4.4, z / 9.5 + 27.9))
                 * MathUtil.smoothstep(300, 240, riverDist) * MathUtil.smoothstep(1, 9, riverDist);
@@ -627,6 +632,19 @@ final class Channels {
         rise = MathUtil.lerp(calm, rapids, Math.min(rise, 4 - 3.7 * seep));
         double foot = Math.max(0, d - half - flood + spur * p.spurs * (1 - seep) + out.fray * (1 - 0.5 * seep) + broken);
         double wall = MathUtil.lerp(calm, bank, water) + rise + (falls ? foot : upFrom(foot)) * climb + 0.03 * edge * edge;
+        // (A canyon often ends at a high fall: there it is one from the lip on.)
+        double canyon = Math.min(1, (falls ? 9 : 1.6) * MathUtil.lerp(t, p.canyon[k], p.canyon[k + 1]));
+        if (canyon > 0) {
+            // (Its head is a horseshoe about the fall: with sides as wide right up to there it ended in a wall drawn with a ruler.)
+            double past = falls ? p.past(tgBack) : 1e9, head = past >= 34 ? 1 : 0.36 + 0.64 * Math.sqrt(MathUtil.clamp(past / 34, 0, 1));
+            // (Below its lip the water has hollowed out a bowl, wider than the canyon after it.)
+            double round = falls ? 9 + Math.min(9, bw) : 0, in = MathUtil.clamp(past / (2.4 * round), 0, 1), bowl = falls ? round * Math.sqrt(4 * in * (1 - in)) : 0;
+            double side = canyonSide(out, d - half + spur * p.spurs - bowl, d - half, bw, head, MathUtil.lerp(calm, bank, water) + rise, h, canyon) + 0.03 * edge * edge;
+            double close = falls ? MathUtil.smoothstep(18, 5, past) : 0;
+            if (d - half < 70) out.inCanyon = true;
+            // (By the water the rock stands as close as elsewhere: a floor cut back below a fall left the water coming down in the open.)
+            wall = MathUtil.lerp(canyon, wall, MathUtil.lerp(MathUtil.smoothstep(falls ? MathUtil.lerp(close, 3, 14) : 9, falls ? MathUtil.lerp(close, 9, 34) : 24, d - half), Math.max(wall, side), side));
+        }
         // (Where it comes down block by block that ledge goes by the water beside it: by the water further up it stood two over it.)
         if (small > 0) {
             double beside = p.stand == null && (!falls || Math.abs(p.past(tgBack)) > 16) ? Math.min(bank, p.bank(tgBack, 1.9)) : bank;
@@ -639,7 +657,8 @@ final class Channels {
         // (Lower over an undercut bank, which is steep as it is.)
         if (hollow > 0) wall += hollow * (1 - 0.6 * Math.max(0, across)) * Mouths.rounded(foot, h - detail - water - 1.5);
         // (Beside a fall the rock leans back from the water: between two upright walls the river came down as a dark even band, seen from afar a crack in the mountain.)
-        double close = falls ? MathUtil.smoothstep(30, 20, d - half) : 0, by = close > 0 ? close * MathUtil.smoothstep(34, 16, Math.abs(p.past(tgBack))) : 0;
+        // (Not in a canyon, whose sides lean back by themselves: cut into such high ones it left two wings with a straight edge.)
+        double close = falls ? (1 - canyon) * MathUtil.smoothstep(30, 20, d - half) : 0, by = close > 0 ? close * MathUtil.smoothstep(34, 16, Math.abs(p.past(tgBack))) : 0;
         if (by > 0) {
             double level = p.surface(tgBack, 0, true), lean = level + 1.6 + (0.8 + 1.5 * crag) * Math.max(0, d - half);
             if (lean < wall) {
@@ -664,6 +683,29 @@ final class Channels {
         // (Inside a bend the turf lies level with the water for some blocks.)
         double inner = MathUtil.smoothstep(0, 0.22, -across), ledge = MathUtil.clamp(1.2 - 1.2 * tuft + nook + 2.8 * inner, 0.2, 4.4);
         return Math.floor(bank + 1e-4) + 0.2 + MathUtil.smoothstep(-0.45, 0.1, tuft + 2 * across - inner) + (0.55 + 0.6 * Math.max(0, tuft)) * Math.max(0, gap - ledge) + 2.6 * Math.max(0, across - 0.2);
+    }
+
+    /** The side of a canyon so far from the water: walls and slopes by turns, as the layers of rock are hard or soft.. */
+    private double canyonSide(Water out, double gap, double room, double bw, double head, double foot, double land, double canyon) {
+        if (Double.isNaN(out.layers)) {
+            double x = out.atX, z = out.atZ;
+            out.layers = Strata.fold(x, z);
+            // (A floor of a few blocks here and there.)
+            out.alcove = 3 + 7 * bedNoise.sample(x / 74 + 7.7, z / 74 - 3.1) + 3.5 * bedNoise.sample(x / 23 - 9.4, z / 23 + 5.8);
+            // (Cracks from top to bottom, where the rock has come away along a joint.)
+            out.alcove += 3.4 * MathUtil.smoothstep(0.13, 0.03, Math.abs(bedNoise.sample(x / 15 + 31.1, z / 15 + 2.6)));
+        }
+        double wide = head * MathUtil.clamp((bw - 0.8) / 5, 0.18, 1.15);
+        double back = gap - wide * out.alcove;
+        double wall = back <= 0 ? foot : foot + Strata.terraces(foot + out.layers, back / wide);
+        if (canyon > 0.5 && land - foot > 18) {
+            double fallen = foot + Gorges.cone(bedNoise, out.atX, out.atZ, back, room);
+            if (fallen > wall) {
+                wall = fallen;
+                if (fallen > foot + 0.6) out.fallen = Math.max(out.fallen, fallen);
+            }
+        }
+        return Gorges.rim(bedNoise, out.atX, out.atZ, wall, land, foot, 1);
     }
 
     /** How far up the slope of a valley's side a column counts, so many blocks past its foot: it rises out of the level ground by degrees, not as a wall. */
