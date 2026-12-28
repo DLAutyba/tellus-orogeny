@@ -96,8 +96,8 @@ class TerrainEngineTest {
             engine.hydrology().forEachRiver(x0, z0, x0 + 8200, z0 + 8200, p -> {
                 if (p.fount != null) falls.add(new double[]{p.fount[0], p.fount[1], 10});
                 // And the walls of canyons, where a hard layer of rock is a cliff of five to ten blocks. (0.8.19: all of the 21 jumps
-                // that came with them stood 3 to 36 blocks from such a river.)
-                for (int k = 0; k <= p.segs; k++) if (p.canyon[k] > 0.05) falls.add(new double[]{p.x[k], p.z[k], 40});
+                // that came with them stood 3 to 36 blocks from such a river; 0.8.23: the clefts in their sides reach up to 63.)
+                for (int k = 0; k <= p.segs; k++) if (p.canyon[k] > 0.05) falls.add(new double[]{p.x[k], p.z[k], 66});
                 if (p.arch != null) for (int k = (int) p.arch[0]; k <= p.arch[1]; k++) falls.add(new double[]{p.x[k], p.z[k], 30});
             });
         });
@@ -120,7 +120,8 @@ class TerrainEngineTest {
                         for (double[] f : falls) atFall |= Math.abs(f[0] - x) < f[2] && Math.abs(f[1] - z) < f[2];
                         if (!atFall) {
                             worst = Math.max(worst, mid);
-                            if (mid > 3 * Math.max(a, b) + 1) {
+                            // (The walls of a fjord have shelves with cliffs between them, on purpose; how high at once is still checked below.)
+                            if (mid > 3 * Math.max(a, b) + 1 && c.fjord > 430) {
                                 String s = "jump of " + mid + " (around: " + a + ", " + b + ") at " + x + "," + z;
                                 // A river may cut a bank of up to three blocks over its water.
                                 int over = (int) Math.floor(Math.max(h1, h2)) - Math.max(h1 < h2 ? w1 : w2, (int) Math.floor(Math.min(h1, h2)));

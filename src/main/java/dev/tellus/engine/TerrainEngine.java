@@ -9,10 +9,12 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 81;
+    public static final int ALGORITHM_VERSION = 82;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
+        /** How far from the water of the nearest fjord, in blocks: negative on it, 999 far from all. See {@link Fjords}. */
+        double fjord = 999;
         /** Sampled for a map (see {@link #sampleMap}): without rivers. */
         boolean map;
         /** Ground height: Y of the top solid block. */
@@ -210,6 +212,7 @@ public final class TerrainEngine {
         this.dunes = new Dunes(Hash.derive(seed, 55));
         this.hydrology = new Hydrology(seed, this);
         this.gorges = new Gorges(seed, this);
+        this.fjords = new Fjords(Hash.derive(seed, 58), this);
     }
 
     private final Climate climate;
@@ -250,6 +253,7 @@ public final class TerrainEngine {
     public void release() {
         hydrology.nodes.release();
         gorges.release();
+        fjords.release();
         climate.release();
         macro.release();
         valleys.release();
@@ -386,6 +390,11 @@ public final class TerrainEngine {
 
     private final Hydrology hydrology;
     private final Gorges gorges;
+    private final Fjords fjords;
+
+    Fjords fjords() {
+        return fjords;
+    }
 
     Hydrology hydrology() {
         return hydrology;
@@ -463,6 +472,11 @@ public final class TerrainEngine {
         hydrology.apply(x, z, out.height, out.detail, out.rivers, w);
         hydrology.reaches.under(x, z, out.height, out.rivers, w, out);
         double ground = w.ground;
+        // (Low ground beside a river lies under its water only where no hill stands on it: the water ended at a step of five blocks.)
+        if (w.flood && out.hills + worn > 0 && ground + (out.hills + worn) * hydrology.shores.hillRoom(x, z, out.hillSize, w, out.lakes) > w.surface) {
+            w.flood = false;
+            w.surface = Double.NaN;
+        }
         if ((out.hills > 0 || worn != 0) && !w.lake && Double.isNaN(w.surface)) {
             // (Like hills, it stands back from rivers and lakes.)
             double room = hydrology.shores.hillRoom(x, z, out.hillSize, w, out.lakes);
@@ -1075,6 +1089,12 @@ public final class TerrainEngine {
         out.detail = fine;
 
         h = MathUtil.softCap(h, this.top - 83, this.top - 12);
+        // Fjords. (Not for the climate and for looking where one could be, see Fjords.)
+        out.fjord = 999;
+        if (how != ROUGH) {
+            Fjords.Line[] near = fjords.near(x, z);
+            if (near.length > 0) h = fjords.cut(x, z, h, near, out);
+        }
         h = Math.max(h, bottom + 8);
         if (how == BARE) {
             out.height = h;
@@ -1135,6 +1155,11 @@ public final class TerrainEngine {
             double end = (v[Macro.ICE] + 0.09 * out.valleys.deep - 0.4 + 0.03 * detail.sample(x / 83.0 + 6.6, z / 83.0)) / 0.05;
             if (Math.abs(end) < 1) out.hills += (6 + 4 * detail.sample(x / 41.0, z / 41.0 - 3.5)) * MathUtil.bump(end) * MathUtil.smoothstep(0.4, 0.7, out.valleys.deep)
                     * MathUtil.smoothstep(Valleys.LEAST, 0.045, steep);
+        }
+        if (out.fjord < 160) {
+            // (No hills in the water or on the foot of the walls; the water there is the sea.)
+            out.hills *= MathUtil.smoothstep(0, 160, out.fjord);
+            c = Math.min(c, out.fjord < 0 ? Math.max(-0.12, 0.002 * out.fjord) : 0.0016 * out.fjord);
         }
         out.rolling = size;
         out.hillSize = size + 100 * steep + 0.4 * alone;

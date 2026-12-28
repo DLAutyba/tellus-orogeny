@@ -16,7 +16,7 @@
           "hill_height": 120,
           "plateau_height": 180,
           "coast_noise": 0.55,
-          "country": { "canyons": 1.6 }
+          "country": { "canyons": 1.6, "fjords": 1.0 }
         }
       }
     },

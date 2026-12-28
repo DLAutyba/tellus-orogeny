@@ -22,6 +22,8 @@
   "tellus_orogeny.settings.merge.about": "Neighbouring plates more often become land or ocean together. 0 %: many smaller continents. The share of land stays the same.",
   "tellus_orogeny.settings.scale": "Scale of the plates: %s",
   "tellus_orogeny.settings.scale.about": "Stretches the plates together with the mountains between them: 200 % makes all of it twice as big. Rivers, woods and hills stay as they are.",
+  "tellus_orogeny.settings.fjords": "Fjords: %s",
+  "tellus_orogeny.settings.fjords.about": "Narrow deep bays between mountains on cold coasts. 0 %: none, 200 %: also where the mountains by the coast are low.",
   "tellus_orogeny.settings.canyons": "Canyons: %s",
   "tellus_orogeny.settings.canyons.about": "How often and how deep plateaus are cut: canyons with a river and dry gorges. 0 %: none.",
   "tellus_orogeny.settings.river_falls": "Waterfalls: %s",

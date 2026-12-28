@@ -63,6 +63,7 @@ public final class TellusSettingsScreen extends Screen {
             new Param("merge", 0, 1, 0.05, true),
             new Param("canyons", 0, 2, 0.1, true),
             new Param("scale", 0.5, 2, 0.05, true),
+            new Param("fjords", 0, 2, 0.1, true),
     };
     private static final String[] PRESETS = {"standard", "tall", "highlands", "archipelago", "continents", "plains"};
     private static final EngineSettings[] PRESET_VALUES = {
@@ -134,7 +135,7 @@ public final class TellusSettingsScreen extends Screen {
 
     /** The pages of the panel and which numbers of {@link #PARAMS} are on them. */
     private static final String[] TABS = {"presets", "plates", "mountains", "lowlands", "rivers", "start"};
-    private static final int[][] ON_TAB = {{}, {0, 14, 1, 12, 2}, {3, 4, 5}, {6, 7, 13}, {8, 9, 10, 11}, {}};
+    private static final int[][] ON_TAB = {{}, {0, 14, 1, 12, 2}, {3, 4, 5, 15}, {6, 7, 13}, {8, 9, 10, 11}, {}};
     private int tab;
 
     /** The land on the cards of the presets: heights of its profile, 5 is the sea. */
@@ -160,14 +161,14 @@ public final class TellusSettingsScreen extends Screen {
     private void load(EngineSettings s) {
         double[] v = {s.plateSize(), s.landFraction(), s.coastNoise(), s.beltWidth(), s.mountainHeight(), s.titanHeight(),
                 s.hillHeight(), s.plateauHeight(), s.rivers().width(), s.rivers().brooks(), s.rivers().falls(), s.rivers().fallHeight(),
-                s.country().merge(), s.country().canyons(), s.country().scale()};
+                s.country().merge(), s.country().canyons(), s.country().scale(), s.country().fjords()};
         System.arraycopy(v, 0, values, 0, v.length);
         room = s.room();
     }
 
     private EngineSettings settings() {
         return new EngineSettings(values[0], values[1], values[3], values[4], values[5], values[6], values[7], values[2], room,
-                new EngineSettings.Rivers(values[8], values[9], values[10], values[11]), new EngineSettings.Country(values[12], values[13], values[14]));
+                new EngineSettings.Rivers(values[8], values[9], values[10], values[11]), new EngineSettings.Country(values[12], values[13], values[14], values[15]));
     }
 
     /** The high end of a slider: in a tall world there is room for higher mountains. */

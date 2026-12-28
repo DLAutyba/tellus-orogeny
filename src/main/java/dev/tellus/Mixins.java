@@ -33,6 +33,8 @@ public final class Mixins implements IMixinConfigPlugin {
         WHAT.put("StructureTemplateMixin", "Very large buildings of other mods no longer slow down new chunks.");
         WHAT.put("ChunkGeneratorMixin", "A broken plant, ore or building of any mod is logged and left out in Tellus worlds, instead of closing the world.");
         WHAT.put("StructureStartMixin", "The same for the parts of a building.");
+        WHAT.put("MonumentMixin", "Ocean monuments stand on the floor of the deep sea in Tellus worlds, not on legs of seventy blocks.");
+        WHAT.put("MonumentLoadMixin", "The same after the world was closed and opened again. Switch both off or none.");
         WHAT.put("LevelMixin", "Rain by country in Tellus worlds: waters crops and wets whoever stands in it.");
         WHAT.put("FireBlockMixin", "The same for fire, which it puts out.");
         WHAT.put("MonsterMixin", "The same for monsters, which come out by day in a thunderstorm.");

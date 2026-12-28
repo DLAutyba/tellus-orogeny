@@ -22,6 +22,8 @@
   "tellus_orogeny.settings.merge.about": "Соседние плиты чаще становятся сушей или океаном все вместе. 0 %: материки мельче и их много. Доля суши не меняется.",
   "tellus_orogeny.settings.scale": "Масштаб плит: %s",
   "tellus_orogeny.settings.scale.about": "Растягивает плиты вместе с горами между ними: 200 % — всё вдвое больше. Реки, леса и холмы остаются прежними.",
+  "tellus_orogeny.settings.fjords": "Фьорды: %s",
+  "tellus_orogeny.settings.fjords.about": "Узкие глубокие заливы между горами на холодных берегах. 0 %: их нет, 200 %: и там, где горы у берега невысокие.",
   "tellus_orogeny.settings.canyons": "Каньоны: %s",
   "tellus_orogeny.settings.canyons.about": "Как часто и как глубоко прорезаны плато: каньоны с рекой и сухие ущелья. 0 %: их нет.",
   "tellus_orogeny.settings.river_falls": "Водопады: %s",

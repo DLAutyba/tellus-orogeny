@@ -473,6 +473,16 @@ final class RiverNodes {
         return Math.floorMod(ni(n), TILE) * TILE + Math.floorMod(nj(n), TILE);
     }
 
+    /** Whether a node lies on the water of a fjord. (Those are narrow: here and there no two nodes in one lie side by side.) */
+    boolean fjord(long n) {
+        int x = (int) Math.round(nodeX(n)), z = (int) Math.round(nodeZ(n));
+        Fjords.Line[] near = engine.fjords().near(x, z);
+        if (near.length == 0) return false;
+        TerrainEngine.Column c = new TerrainEngine.Column();
+        engine.fjords().cut(x, z, 1000, near, c);
+        return c.fjord < 0;
+    }
+
     double h(long n) {
         return tile(n).h[idx(n)];
     }

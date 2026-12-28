@@ -36,12 +36,15 @@ public record EngineSettings(
      * @param merge   0: every plate is land or sea by itself .. 1: whole groups of plates are, which makes few and big continents
      * @param canyons how often and how deep rivers cut canyons into plateaus, against the usual: 0 never
      * @param scale   size of the plates and of the mountains between them, against what the other numbers say
+     * @param fjords  how many of the cold mountainous coasts that suit have a fjord: 0 none, 1 the usual, 2 even where the heights beside it are low
      */
-    public record Country(double merge, double canyons, double scale) {
-        public static final Country USUAL = new Country(0, 1, 1);
+    public record Country(double merge, double canyons, double scale, double fjords) {
+        public static final Country USUAL = new Country(0, 1, 1, 1);
+        /** What a save without a word about it means: never to be changed, see {@link #unwritten}. */
+        public static final Country UNWRITTEN = new Country(0, 1, 1, 0);
 
         public Country(double merge, double canyons) {
-            this(merge, canyons, 1);
+            this(merge, canyons, 1, 1);
         }
     }
 
@@ -90,7 +93,7 @@ public record EngineSettings(
      * and every world made before would become another one. (Up to 0.8.18 they were the defaults as well.)
      */
     public static EngineSettings unwritten() {
-        return new EngineSettings(15000, 0.5, 2300, 390, 220, 60, 90, 0.55);
+        return new EngineSettings(15000, 0.5, 2300, 390, 220, 60, 90, 0.55, Room.STANDARD, Rivers.USUAL, Country.UNWRITTEN);
     }
 
     /** Few and big continents with wide oceans between them. */

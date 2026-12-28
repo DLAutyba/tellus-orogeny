@@ -67,7 +67,9 @@ final class Falls {
         double len = Math.sqrt(dx * dx + dz * dz);
         double drop = Math.max(0, sN - sD);
         // (The gullies of dry country come down in steps, without cliffs.)
-        if (drop < 5 || intoSea || hub.streams.stream(n) == DRY || hub.drainage.wetLakeAt(n) != null || hub.drainage.wetLakeAt(down) != null) return NO_FALL;
+        // (None into the sea, but over the walls of a fjord: there a side valley ends high above the water.)
+        boolean fjord = intoSea && drop > 14 && hub.nodes.fjord(down);
+        if (drop < 5 || intoSea && !fjord || hub.streams.stream(n) == DRY || hub.drainage.wetLakeAt(n) != null || hub.drainage.wetLakeAt(down) != null) return NO_FALL;
 
         long hash = Hash.mix(n ^ seed ^ 0x5EEDFA11L);
         double r1 = Hash.unit(hash), r2 = Hash.unit(Hash.mix(hash + 1)), r3 = Hash.unit(Hash.mix(hash + 2));
@@ -77,10 +79,11 @@ final class Falls {
         // Most steep links stay rapids; the bigger the drop, the likelier a fall. Plateau edges
         // (resistant caprock) and big rivers fall more often.
         // Where ice lay the side valleys hang above the main one.
-        boolean trib = !hub.courses.isMainUpstream(n, down, a);
+        boolean trib = !fjord && !hub.courses.isMainUpstream(n, down, a);
         double chance = 0.14 + 0.6 * MathUtil.clamp((drop - 6) / 40, 0, 1) + 0.3 * plat + 0.1 * MathUtil.clamp((w - 8) / 40, 0, 1)
                 + (trib ? 0.3 : 0.12) * hub.nodes.wise(n).ice[idx(n)];
         if (w < 3) chance *= 0.6; // brooks mostly tumble down over stones
+        if (fjord) chance = 1.5;
         chance *= hub.rivers.falls();
         if (r1 >= 1.5 * chance || Boolean.getBoolean("tellus.noFalls")) return NO_FALL;
 

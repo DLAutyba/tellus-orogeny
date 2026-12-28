@@ -33,6 +33,10 @@ final class Drainage {
         if (t.h[k] >= EngineSettings.SEA_LEVEL) return false;
         byte c = t.sea[k];
         if (c != UNKNOWN) return c == WATER;
+        if (hub.nodes.fjord(n)) {
+            t.sea[k] = WATER;
+            return true;
+        }
         // How far low ground goes from here. (The same answer for all of it, whoever asks first.)
         ArrayList<Long> seen = new ArrayList<>();
         HashSet<Long> known = new HashSet<>();
@@ -44,7 +48,7 @@ final class Drainage {
                 long m = step(seen.get(q), d);
                 if (hub.nodes.h(m) >= EngineSettings.SEA_LEVEL || !known.add(m)) continue;
                 seen.add(m);
-                sea = seen.size() >= SEA_NODES || hub.nodes.tile(m).sea[idx(m)] == WATER;
+                sea = seen.size() >= SEA_NODES || hub.nodes.tile(m).sea[idx(m)] == WATER || hub.nodes.fjord(m);
             }
         }
         c = sea ? WATER : NOTHING;

@@ -78,7 +78,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final Codec<EngineSettings.Country> COUNTRY_CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.DOUBLE.optionalFieldOf("merge", 0.0).forGetter(EngineSettings.Country::merge),
             Codec.DOUBLE.optionalFieldOf("canyons", 1.0).forGetter(EngineSettings.Country::canyons),
-            Codec.DOUBLE.optionalFieldOf("scale", 1.0).forGetter(EngineSettings.Country::scale)
+            Codec.DOUBLE.optionalFieldOf("scale", 1.0).forGetter(EngineSettings.Country::scale),
+            Codec.DOUBLE.optionalFieldOf("fjords", 0.0).forGetter(EngineSettings.Country::fjords)
     ).apply(i, EngineSettings.Country::new));
     public static final Codec<EngineSettings> SETTINGS_CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.DOUBLE.optionalFieldOf("plate_size", EngineSettings.unwritten().plateSize()).forGetter(EngineSettings::plateSize),
@@ -91,7 +92,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             Codec.DOUBLE.optionalFieldOf("coast_noise", EngineSettings.unwritten().coastNoise()).forGetter(EngineSettings::coastNoise),
             Codec.STRING.xmap(EngineSettings.Room::of, EngineSettings.Room::id).optionalFieldOf("room", EngineSettings.Room.STANDARD).forGetter(EngineSettings::room),
             RIVERS_CODEC.optionalFieldOf("rivers", EngineSettings.Rivers.USUAL).forGetter(EngineSettings::rivers),
-            COUNTRY_CODEC.optionalFieldOf("country", EngineSettings.Country.USUAL).forGetter(EngineSettings::country)
+            COUNTRY_CODEC.optionalFieldOf("country", EngineSettings.Country.UNWRITTEN).forGetter(EngineSettings::country)
     ).apply(i, EngineSettings::new));
 
     public static final MapCodec<TellusChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -297,6 +298,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 for (Holder<PlacedFeature> f : all.features().get(step)) {
                     if (ocean || f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) {
                         b.addFeature(step, OreReach.isOre(f.value()) ? MADE.computeIfAbsent(f.value(), OreReach::on)
+                                : DeepGeode.isGeode(f.value()) ? MADE.computeIfAbsent(f.value(), DeepGeode::on)
                                 : ShoreRoom.isCane(f) ? MADE.computeIfAbsent(f.value(), ShoreRoom::cane)
                                 : ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), swamp ? ShoreRoom::swampTree : ShoreRoom::tree) : f);
                     }

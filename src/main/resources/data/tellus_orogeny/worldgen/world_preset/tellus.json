@@ -8,6 +8,7 @@
           "type": "tellus_orogeny:engine"
         },
         "settings": {
+          "country": {"fjords": 1.0},
           "plate_size": 16200
         }
       }

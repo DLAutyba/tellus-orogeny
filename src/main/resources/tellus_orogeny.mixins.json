@@ -4,6 +4,6 @@
   "package": "dev.tellus.mixin",
   "plugin": "dev.tellus.Mixins",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["BeeMixin", "BeehiveMixin", "ChunkGeneratorMixin", "ChunkMapMixin", "FireBlockMixin", "LevelMixin", "MonsterMixin", "ServerLevelMixin", "StructureStartMixin", "StructureTemplateMixin", "WeatherCheckMixin"],
+  "mixins": ["BeeMixin", "BeehiveMixin", "ChunkGeneratorMixin", "ChunkMapMixin", "FireBlockMixin", "LevelMixin", "MonsterMixin", "MonumentLoadMixin", "MonumentMixin", "ServerLevelMixin", "StructureStartMixin", "StructureTemplateMixin", "WeatherCheckMixin"],
   "injectors": { "defaultRequire": 0 }
 }

@@ -17,6 +17,7 @@ import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.StructureType;
 import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
 import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
@@ -42,6 +43,9 @@ final class StructureGround {
     private static final double WET = 0.3;
     /** A ruin of the sea goes when less of it than this lies under the sea. */
     private static final double SUNK = 0.8;
+
+    /** So much rock stays over halls under the ground. */
+    private static final int COVER = 8;
 
     /** Level ground of one house: its box seen from above and the height of the ground under it. */
     private record Pad(int x0, int z0, int x1, int z1, double ground) {}
@@ -107,7 +111,8 @@ final class StructureGround {
     /**
      * Takes back the buildings of a chunk that would stand in a lake or river: single houses of a
      * village, or the whole structure when its middle is in the water. Structures that may be in
-     * rivers, swamps or the sea anyway are left alone.
+     * rivers, swamps or the sea anyway are left alone. Halls under the ground and monuments of the sea
+     * are brought down to where the floor of the sea is.
      */
     static void keepDry(ChunkAccess chunk, TerrainEngine engine) {
         Map<Structure, StructureStart> starts = chunk.getAllStarts(), kept = null;
@@ -116,10 +121,18 @@ final class StructureGround {
         for (Map.Entry<Structure, StructureStart> e : starts.entrySet()) {
             Structure s = e.getKey();
             StructureStart start = e.getValue();
+            if (start.isValid() && (halls(s) || start.getPieces().get(0) instanceof Sinks)) {
+                StructureStart lower = halls(s) ? bury(s, start, chunk.getMinBuildHeight(), engine, c) : settle(s, start, engine, c);
+                if (lower == start) continue;
+                if (kept == null) kept = new HashMap<>(starts);
+                if (lower == null) kept.remove(s);
+                else kept.put(s, lower);
+                continue;
+            }
             boolean sea = start.isValid() && s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES && onlyInSea(s);
             if (!start.isValid() || s.step() != GenerationStep.Decoration.SURFACE_STRUCTURES || likesWater(s) && !sea) continue;
             List<StructurePiece> pieces = start.getPieces(), dry = new ArrayList<>();
-            boolean gone = sea ? underSea(pieces.get(0), engine, c) < SUNK : inWater(pieces.get(0), engine, c) > WET;
+            boolean gone = sea ? underSea(pieces.get(0), engine, c) < SUNK : inWater(pieces.get(0), pieces.size() > 1, engine, c) > WET;
             for (StructurePiece piece : pieces) {
                 if (gone) break;
                 if (sea) {
@@ -128,7 +141,9 @@ final class StructureGround {
                 }
                 boolean street = piece instanceof PoolElementStructurePiece p
                         && p.getElement().getProjection() != StructureTemplatePool.Projection.RIGID;
-                if (street || inWater(piece, engine, c) <= WET) dry.add(piece);
+                if (street || inWater(piece, true, engine, c) <= WET) dry.add(piece);
+                // (Only houses of a village stand each for itself: a mansion without some of its rooms was cut in two.)
+                else if (!(piece instanceof PoolElementStructurePiece)) gone = true;
             }
             if (!gone && dry.size() == pieces.size()) continue;
             if (kept == null) kept = new HashMap<>(starts);
@@ -136,6 +151,46 @@ final class StructureGround {
             else kept.put(s, new StructureStart(s, start.getChunkPos(), start.getReferences(), new PiecesContainer(dry)));
         }
         if (kept != null) chunk.setAllStarts(kept);
+    }
+
+    /** Trial chambers, strongholds and ancient cities, which the game puts at a height of their own whatever the ground is. */
+    private static boolean halls(Structure s) {
+        return s.terrainAdaptation() == TerrainAdjustment.ENCAPSULATE || s.type() == StructureType.STRONGHOLD
+                || s.step() == GenerationStep.Decoration.UNDERGROUND_DECORATION && s.terrainAdaptation() == TerrainAdjustment.BEARD_BOX;
+    }
+
+    /** Brings halls down until all of them lie in the rock: under the deep sea they stood open on its floor. Null where there is no room for them. */
+    private static StructureStart bury(Structure s, StructureStart start, int bottom, TerrainEngine engine, TerrainEngine.Column c) {
+        int down = 0, low = Integer.MAX_VALUE;
+        for (StructurePiece piece : start.getPieces()) {
+            BoundingBox b = piece.getBoundingBox();
+            low = Math.min(low, b.minY());
+            double ground = Double.POSITIVE_INFINITY;
+            for (int i = 0; i < 9; i++) {
+                engine.sample(b.minX() + (b.maxX() - b.minX()) * (i % 3) / 2, b.minZ() + (b.maxZ() - b.minZ()) * (i / 3) / 2, c);
+                ground = Math.min(ground, c.height);
+            }
+            down = Math.max(down, b.maxY() + COVER - (int) Math.floor(ground));
+        }
+        if (down <= 0) return start;
+        if (low - down < bottom + 6) return null;
+        for (StructurePiece piece : start.getPieces()) piece.move(0, -down, 0);
+        return new StructureStart(s, start.getChunkPos(), start.getReferences(), new PiecesContainer(start.getPieces()));
+    }
+
+    /** Puts a monument on the floor of the sea. (It clears its square down to its base, so that lies rather high on uneven ground.) */
+    private static StructureStart settle(Structure s, StructureStart start, TerrainEngine engine, TerrainEngine.Column c) {
+        BoundingBox b = start.getPieces().get(0).getBoundingBox();
+        double[] floor = new double[49];
+        for (int i = 0; i < 49; i++) {
+            engine.sample(b.minX() + (b.maxX() - b.minX()) * (i % 7) / 6, b.minZ() + (b.maxZ() - b.minZ()) * (i / 7) / 6, c);
+            floor[i] = c.height;
+        }
+        java.util.Arrays.sort(floor);
+        int down = b.minY() - 2 - (int) Math.floor(floor[40]);
+        if (down <= 0) return start;
+        ((Sinks) start.getPieces().get(0)).tellus$sink(down);
+        return new StructureStart(s, start.getChunkPos(), start.getReferences(), new PiecesContainer(start.getPieces()));
     }
 
     /** Ruins of the ocean and wrecks: by its mouth the biome of the sea reaches into a river, and a ruin of sandstone stood on its bank. */
@@ -165,8 +220,8 @@ final class StructureGround {
         return false;
     }
 
-    /** Which part of a building's ground is under the water of a lake or river, 0..1. */
-    private static double inWater(StructurePiece piece, TerrainEngine engine, TerrainEngine.Column c) {
+    /** Which part of a building's ground is under the water of a lake or river, 0..1; for one of many parts that of the sea counts as well. */
+    private static double inWater(StructurePiece piece, boolean sea, TerrainEngine engine, TerrainEngine.Column c) {
         BoundingBox b = piece.getBoundingBox();
         int stepX = Math.max(1, (b.maxX() - b.minX() + 1) / 5), stepZ = Math.max(1, (b.maxZ() - b.minZ() + 1) / 5);
         int all = 0, wet = 0;
@@ -175,7 +230,7 @@ final class StructureGround {
                 all++;
                 engine.sample(x, z, c);
                 byte kind = Surface.kind(c);
-                if (kind != Surface.LAND && kind != Surface.DRY_BED && c.waterTop > Math.floor(c.height)) wet++;
+                if ((sea || kind != Surface.LAND) && kind != Surface.DRY_BED && c.waterTop > Math.floor(c.height)) wet++;
             }
         }
         return (double) wet / all;

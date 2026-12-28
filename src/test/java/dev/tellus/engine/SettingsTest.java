@@ -19,8 +19,8 @@ class SettingsTest {
             EngineSettings.highlands(),
             EngineSettings.tall(),
             new EngineSettings(14000, 0.55, 1500, 150, 50, 30, 40, 0.5), // plains
-            new EngineSettings(6000, 0.2, 1000, 80, 0, 0, 0, 0, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(0.5, 0.3, 0, 0.5), new EngineSettings.Country(0, 0, 0.5)), // every slider at its low end
-            new EngineSettings(24000, 0.8, 4000, 600, 350, 140, 180, 1, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(2, 2.5, 2.5, 2.5), new EngineSettings.Country(0, 2, 2)), // and at its high end
+            new EngineSettings(6000, 0.2, 1000, 80, 0, 0, 0, 0, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(0.5, 0.3, 0, 0.5), new EngineSettings.Country(0, 0, 0.5, 0)), // every slider at its low end
+            new EngineSettings(24000, 0.8, 4000, 600, 350, 140, 180, 1, EngineSettings.Room.STANDARD, new EngineSettings.Rivers(2, 2.5, 2.5, 2.5), new EngineSettings.Country(0, 2, 2, 2)), // and at its high end
             // (Joined continents apart from that: with four fifths of land in groups of huge plates there is no sea for 100 000 blocks.)
             new EngineSettings(6000, 0.5, 2300, 390, 220, 60, 90, 0.55, EngineSettings.Room.STANDARD, EngineSettings.Rivers.USUAL, new EngineSettings.Country(1, 1)),
     };
