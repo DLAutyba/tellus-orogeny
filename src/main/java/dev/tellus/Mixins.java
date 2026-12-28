@@ -33,6 +33,13 @@ public final class Mixins implements IMixinConfigPlugin {
         WHAT.put("StructureTemplateMixin", "Very large buildings of other mods no longer slow down new chunks.");
         WHAT.put("ChunkGeneratorMixin", "A broken plant, ore or building of any mod is logged and left out in Tellus worlds, instead of closing the world.");
         WHAT.put("StructureStartMixin", "The same for the parts of a building.");
+        WHAT.put("LevelMixin", "Rain by country in Tellus worlds: waters crops and wets whoever stands in it.");
+        WHAT.put("FireBlockMixin", "The same for fire, which it puts out.");
+        WHAT.put("MonsterMixin", "The same for monsters, which come out by day in a thunderstorm.");
+        WHAT.put("BeeMixin", "The same for bees on their way.");
+        WHAT.put("BeehiveMixin", "The same for bees in their hive.");
+        WHAT.put("ServerLevelMixin", "The same for lightning, snow on the ground and cauldrons.");
+        WHAT.put("WeatherCheckMixin", "The same for the trident with channeling, for loot and data packs.");
     }
     private final Properties set = new Properties();
 
@@ -83,7 +90,7 @@ public final class Mixins implements IMixinConfigPlugin {
         List<?> methods = (List<?>) value(wrap, "method"), places = (List<?>) value(wrap, "at");
         String call = (String) value((AnnotationNode) places.get(0), "target");
         for (MethodNode m : game.methods) {
-            if (!methods.contains(m.name)) continue;
+            if (!methods.contains(m.name) && !methods.contains(m.name + m.desc)) continue;
             for (AbstractInsnNode i : m.instructions) if (i instanceof MethodInsnNode c && call.equals("L" + c.owner + ";" + c.name + c.desc)) return true;
         }
         return false;

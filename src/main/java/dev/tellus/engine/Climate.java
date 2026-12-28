@@ -23,7 +23,9 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  */
 final class Climate {
     /** Degrees lost per block of height. (Real air: 0.6 per 100 m; the world's mountains are lower.) */
-    static final double LAPSE = 0.058;
+    private static final double LAPSE = 0.058;
+    /** The same in this world. Where the mountains are two or three times as high the belts on them are as much broader: else all above their feet was ice. */
+    private final double lapse;
 
     private static final int STEP = 256;
     /** The land around a grid point is looked at in its middle and at four corners this far away: a square of 384 blocks. */
@@ -82,6 +84,7 @@ final class Climate {
 
     Climate(long seed, TerrainEngine engine) {
         this.engine = engine;
+        this.lapse = engine.settings().room() == EngineSettings.Room.TALL ? 0.66 * LAPSE : LAPSE;
         this.zones = new Noise(Hash.derive(seed, 50));
         this.wet = new Noise(Hash.derive(seed, 51));
         this.edge = new Noise(Hash.derive(seed, 52));
@@ -89,9 +92,14 @@ final class Climate {
         this.winds = new Noise(Hash.derive(seed, 54));
     }
 
+    /** At what height it is as cold in a world of the usual height as here at y. */
+    double usual(double y) {
+        return EngineSettings.SEA_LEVEL + (y - EngineSettings.SEA_LEVEL) * (lapse / LAPSE);
+    }
+
     /** Temperature at height y where it is {@code seaLevel} degrees by the sea. */
-    static double at(double seaLevel, double y) {
-        return seaLevel - LAPSE * Math.max(0, y - EngineSettings.SEA_LEVEL);
+    double at(double seaLevel, double y) {
+        return seaLevel - lapse * Math.max(0, y - EngineSettings.SEA_LEVEL);
     }
 
     /** Fills in the column's sea-level temperature (degrees) and humidity (0 desert .. 1 rain forest). */
@@ -121,8 +129,8 @@ final class Climate {
      * What {@link #wobble} adds to the temperature at height y, in degrees. On a mountain a belt between two heights
      * needs a ragged edge; in the lowlands a degree is a thousand blocks wide.
      */
-    static double ragged(double wobble, double y) {
-        return (0.35 + 1.15 * MathUtil.smoothstep(90, 175, y)) * wobble;
+    double ragged(double wobble, double y) {
+        return (0.35 + 1.15 * MathUtil.smoothstep(90, 175, usual(y))) * wobble;
     }
 
     /** Wobble of climate borders, about -1..1: tongues and islands a few hundred blocks across. */
@@ -295,6 +303,17 @@ final class Climate {
     /** Where the wind high above blows to: an angle that turns slowly over tens of thousands of blocks. */
     private double aloft(double x, double z) {
         return trade + 2.1 * winds.fbm(x, z, 1.0 / 21_000, 2);
+    }
+
+    /** Where the wind of this world blows to on the whole. */
+    double trade() {
+        return trade;
+    }
+
+    /** How high the land lies around a place, without its single peaks and gorges. */
+    double relief(double x, double z) {
+        Land l = land(tileOf(x), tileOf(z));
+        return l.at(l.height, x, z);
     }
 
     /** Where the wind by the ground blows to at a place: see {@link #breeze}. */

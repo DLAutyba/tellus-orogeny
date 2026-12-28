@@ -103,8 +103,8 @@ public record EngineSettings(
         return new EngineSettings(18000, 0.55, 3600, 1050, 520, 80, 140, 0.5, Room.TALL);
     }
 
-    /** A country of mountains in a world of the usual height. */
+    /** A country of mountains in a world of the usual height: broad belts close to each other, high plains between them, and canyons. */
     public static EngineSettings highlands() {
-        return new EngineSettings(12000, 0.55, 3000, 480, 330, 90, 150, 0.55);
+        return new EngineSettings(10500, 0.62, 4000, 500, 340, 120, 180, 0.55, Room.STANDARD, Rivers.USUAL, new Country(0, 1.6));
     }
 }

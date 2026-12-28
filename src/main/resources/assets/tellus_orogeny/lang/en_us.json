@@ -216,6 +216,8 @@
   "tellus_orogeny.settings.accent.amethyst": "Colour of the menu: amethyst",
   "tellus_orogeny.settings.accent.cherry": "Colour of the menu: cherry",
   "tellus_orogeny.settings.accent.limestone": "Colour of the menu: limestone",
+  "gamerule.tellusLocalWeather": "Weather by region (%)",
+  "gamerule.tellusLocalWeather.description": "Rain and storms come in fronts: often in wet country and on the windward side of mountains, seldom behind them. 100 is usual, 200 twice as often, 0 the same weather all over the world. /weather still works everywhere.",
   "gamerule.tellusPlaceNames": "Show the names of places",
   "gamerule.tellusPlaceNames.description": "Whoever comes to another range, river or lake reads its name for a moment above the item bar.",
   "key.tellus_orogeny.page": "Geographer's page",

@@ -8,14 +8,15 @@
           "type": "tellus_orogeny:engine"
         },
         "settings": {
-          "plate_size": 12000,
-          "land_fraction": 0.55,
-          "belt_width": 3000,
-          "mountain_height": 480,
-          "titan_height": 330,
-          "hill_height": 90,
-          "plateau_height": 150,
-          "coast_noise": 0.55
+          "plate_size": 10500,
+          "land_fraction": 0.62,
+          "belt_width": 4000,
+          "mountain_height": 500,
+          "titan_height": 340,
+          "hill_height": 120,
+          "plateau_height": 180,
+          "coast_noise": 0.55,
+          "country": { "canyons": 1.6 }
         }
       }
     },

@@ -84,7 +84,7 @@ public final class PlaceStory {
         long edge = Math.round(c.boundaryDistance / 100) * 100;
         lines.add(origin(k, c, plate, edge));
         water(e, seed, k, x, z, c, lines);
-        double warm = TerrainEngine.temperatureAt(c);
+        double warm = e.temperatureAt(c);
         lines.add(new Line("wind." + e.wind(x, z).toLowerCase(java.util.Locale.ROOT)));
         lines.add(new Line(c.humidity < 0.3 ? "rain.dry" : c.humidity < 0.6 ? "rain.some" : "rain.much", Math.round(warm)));
         if (Biomes.snowy(biome) && k == Kind.RANGE) lines.add(new Line("snow"));

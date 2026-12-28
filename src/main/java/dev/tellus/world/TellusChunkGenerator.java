@@ -154,6 +154,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private final Map<Long, TerrainEngine> engines = new ConcurrentHashMap<>();
     /** See {@link RiverCurrent}. */
     final RiverCurrent.Fields currents = new RiverCurrent.Fields();
+    final LocalWeather.Sky sky = new LocalWeather.Sky();
     /** (One for all generators: the game's threads live on after a world is closed, and each kept a piece of every world.) */
     private static final ThreadLocal<TerrainEngine.Column> scratch = ThreadLocal.withInitial(TerrainEngine.Column::new);
     /** The engine that was asked for last: this is asked for every plant. */
@@ -234,7 +235,10 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     /** Lets go of what the engine remembers: of the places nobody was at for some minutes, or of everything. */
     void tidy(boolean everything) {
         for (TerrainEngine engine : engines.values()) {
-            if (everything) engine.release();
+            if (everything) {
+                engine.release();
+                sky.clear();
+            }
             if (everything || engine.tidy(4)) {
                 currents.clear();
                 edges.clear();
@@ -368,7 +372,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 if (dx >= 0 && dz >= 0 && dx < 16 && dz < 16) {
                     if (col.caveTop != 0) (caves == null ? caves = new int[256][] : caves)[dz * 16 + dx] = new int[]{col.caveFloor, col.caveWater, col.caveTop, col.caveSlide, col.caveSoil, col.caveIn};
                     rush[dz * 16 + dx] = col.rush;
-                    if (col.hollowTop != 0) (hollows == null ? hollows = new java.util.ArrayList<>() : hollows).add(new int[]{dx, dz, col.hollowFloor, col.hollowTop, TerrainEngine.temperatureAt(col) > 2 ? 1 : 0});
+                    if (col.hollowTop != 0) (hollows == null ? hollows = new java.util.ArrayList<>() : hollows).add(new int[]{dx, dz, col.hollowFloor, col.hollowTop, engine.temperatureAt(col) > 2 ? 1 : 0});
                     if (col.spout != 0) (spouts == null ? spouts = new java.util.ArrayList<>() : spouts).add(new int[]{dx, dz, col.spout});
                     engine.biome(bx + dx, bz + dz, col);
                     biome[k] = (byte) col.country;
@@ -393,11 +397,13 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         int minY = chunk.getMinBuildHeight();
         int sea = EngineSettings.SEA_LEVEL;
         Surface.Result[] columns = new Surface.Result[256];
+        double belts = engine.usual(EngineSettings.SEA_LEVEL + 1) - EngineSettings.SEA_LEVEL;
         int lowest = Integer.MAX_VALUE;
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 Surface.Result res = columns[lz * 16 + lx] = new Surface.Result();
                 res.green = green[lz * 16 + lx];
+                res.belts = belts;
                 Surface.decide(h, water, slide, kind, beach, biome, (lz + 1) * 18 + lx + 1, 18, bx + lx, bz + lz, res);
                 lowest = Math.min(lowest, res.top);
             }
@@ -728,7 +734,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 c.boundaryDistance, c.convergence));
         int biome = engine(random).biome(pos.getX(), pos.getZ(), c);
         info.add(String.format("Tellus Orogeny climate %.1f C (sea level %.1f), humidity %.2f, wind from %s, %s",
-                TerrainEngine.temperatureAt(c), c.temperature, c.humidity, engine(random).wind(pos.getX(), pos.getZ()), dev.tellus.engine.Biomes.name(biome)));
+                engine(random).temperatureAt(c), c.temperature, c.humidity, engine(random).wind(pos.getX(), pos.getZ()), dev.tellus.engine.Biomes.name(biome)));
         info.add(String.format("Tellus Orogeny water %d base %.1f river %.0f%s", c.waterTop, c.baseHeight, c.riverWidth,
                 c.lake ? " lake" : c.flood ? " flooded" : c.riverWidth > 0 ? String.format(", current %.2f to %s", c.power, SIDES[Math.floorMod(Math.round(Math.atan2(c.flowZ, c.flowX) / (Math.PI / 4)), 8)]) : ""));
     }

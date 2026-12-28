@@ -447,7 +447,7 @@ final class RiverNodes {
                 t.rain[k] = (float) MathUtil.clamp(0.12 + 1.25 * wet * wet + 0.5 * raw[m], 0.08, 1.6);
                 // In cool country little of the rain dries up: brooks run there all year where in a hot
                 // land with as much rain only dry beds are left. (In a cool steppe here and there one.)
-                double heat = Climate.at(c.temperature, t.h[k]);
+                double heat = engine.climate().at(c.temperature, t.h[k]);
                 double gully = MathUtil.smoothstep(0.24, 0.42, courseNoise.sample(x / 1100 + 19.7, z / 1100 - 63.1)) * MathUtil.smoothstep(3, 6, heat);
                 t.heat[k] = (float) heat;
                 t.moist[k] = (float) (t.rain[k] + 0.45 * (1 - MathUtil.smoothstep(9, 17, heat)) * (1 - 0.8 * gully));

@@ -216,6 +216,8 @@
   "tellus_orogeny.settings.accent.amethyst": "Цвет меню: аметист",
   "tellus_orogeny.settings.accent.cherry": "Цвет меню: вишня",
   "tellus_orogeny.settings.accent.limestone": "Цвет меню: известняк",
+  "gamerule.tellusLocalWeather": "Погода по районам (%)",
+  "gamerule.tellusLocalWeather.description": "Дождь и гроза идут фронтами: часто во влажных краях и с наветренной стороны гор, редко за хребтом. 100 обычно, 200 вдвое чаще, 0 одна погода на весь мир. Команда /weather по-прежнему действует везде.",
   "gamerule.tellusPlaceNames": "Показывать названия мест",
   "gamerule.tellusPlaceNames.description": "Когда игрок приходит к новому хребту, реке или озеру, над панелью предметов ненадолго появляется название.",
   "key.tellus_orogeny.page": "Страница географа",

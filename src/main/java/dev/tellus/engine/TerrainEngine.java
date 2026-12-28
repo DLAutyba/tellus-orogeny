@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 78;
+    public static final int ALGORITHM_VERSION = 80;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -206,6 +206,7 @@ public final class TerrainEngine {
         this.massifs = new Massifs(Hash.derive(seed, 43), this::lowland);
         this.erosion = new Erosion(Hash.derive(seed, 40), this);
         this.climate = new Climate(seed, this);
+        this.weatherSeed = seed;
         this.dunes = new Dunes(Hash.derive(seed, 55));
         this.hydrology = new Hydrology(seed, this);
         this.gorges = new Gorges(seed, this);
@@ -218,6 +219,18 @@ public final class TerrainEngine {
     private final Volcanoes volcanoes;
     private final Massifs massifs;
     private final Erosion erosion;
+
+    private final long weatherSeed;
+
+    /** At what height a world of the usual height is like this one at y: see {@link Climate#usual}. */
+    public double usual(double y) {
+        return climate.usual(y);
+    }
+
+    /** Where and when it rains in this world. (Not cheap: to be kept.) */
+    public Rains rains() {
+        return new Rains(weatherSeed, this);
+    }
 
     Climate climate() {
         return climate;
@@ -312,7 +325,7 @@ public final class TerrainEngine {
         climate.sample(x, z, c);
         // (The borders wobble by two degrees at most.)
         double coldest = c.temperature - 2.5;
-        return Climate.at(coldest, high) < Biomes.snowLine(coldest, c.rain) + 4.6;
+        return climate.at(coldest, high) < Biomes.snowLine(coldest, c.rain) + 4.6;
     }
 
     /**
@@ -338,8 +351,8 @@ public final class TerrainEngine {
     }
 
     /** Temperature at the ground of a column whose climate is filled in. */
-    public static double temperatureAt(Column c) {
-        return Climate.at(c.temperature, c.height);
+    public double temperatureAt(Column c) {
+        return climate.at(c.temperature, c.height);
     }
 
     /** The land with its hills but without rivers, lakes and the valleys on mountain sides: fast, for maps of wide areas. */
@@ -736,7 +749,7 @@ public final class TerrainEngine {
         out[at + Macro.FRONT] = (float) front;
         // Where glaciers lay when the world was colder: on cold land everywhere, in the hot zones on
         // the highest ranges only.
-        out[at + Macro.ICE] = mountain <= 0 ? 0 : (float) MathUtil.smoothstep(10, 3, climate.seaLevelTemperature(x, z) - Climate.LAPSE * (mountain + 10));
+        out[at + Macro.ICE] = mountain <= 0 ? 0 : (float) MathUtil.smoothstep(10, 3, climate.at(climate.seaLevelTemperature(x, z), EngineSettings.SEA_LEVEL + mountain + 10));
 
         // Foothills: broad in some places, while in others the range rises straight out of the plain.
         double apron = far || ps.apron <= 0 ? 0 : ps.apron * land * MathUtil.smoothstep(-0.42, 0.0, regions.fbm(x - 33_000, z + 61_000, 1.0 / 4200, 2));

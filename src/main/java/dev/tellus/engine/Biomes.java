@@ -82,32 +82,32 @@ public final class Biomes {
         double y = c.height;
         double wobble = climate.wobble(x, z);
         // Ragged borders of the belts on mountains.
-        double t0 = c.temperature + Climate.ragged(wobble, y);
-        double t = Climate.at(t0, y);
+        double t0 = c.temperature + climate.ragged(wobble, y);
+        double t = climate.at(t0, y);
         double h = c.humidity + 0.02 * wobble;
 
         // (A bar that stands out of the water has the grass of the country around it.)
         boolean river = c.riverWidth >= BROOK_WIDTH && !c.offshore && c.waterTop > Math.floor(c.height);
-        int water = river || c.lake ? water(c, t0, Climate.at(t0, Math.max(y, c.waterTop))) : RIVER;
+        int water = river || c.lake ? water(c, t0, climate.at(t0, Math.max(y, c.waterTop))) : RIVER;
         if (river || c.lake) {
             // Fish live here, and nothing is built on it. Frozen exactly where the land around it
             // lies under snow, or a river in a snowy plain would be ice and open water by turns.
             y = Math.max(y, c.waterTop);
-            int land = c.country = land(climate, c, x, z, wobble, t0, Climate.at(t0, y), h, y);
+            int land = c.country = land(climate, c, x, z, wobble, t0, climate.at(t0, y), h, y);
             if (river && !snowy(land)) {
                 int colour = water;
-                c.country = mingled(climate, c, x, z, Climate.at(t0, y), y, land);
+                c.country = mingled(climate, c, x, z, climate.at(t0, y), y, land);
                 return colour;
             }
             // (The middle of a deep lake stays open, unless the country is very cold.)
-            if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(Climate.at(t0, y), climate.variety(x, z)) ? water : FROZEN_RIVER;
+            if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(climate.at(t0, y), climate.variety(x, z)) ? water : FROZEN_RIVER;
             return !river && (land == SWAMP || land == MANGROVE) ? land : water;
         }
         if (c.volcano.hot()) return c.country = STONY_PEAKS;
         // (By a waterfall the water is too fast for ice, and its spray melts the snow.)
         if (c.rush && y >= sea - 1 && snowy(c.country = land(climate, c, x, z, wobble, t0, t, h, y))) return RIVER;
         // (Low ground far from the coast is a pond, not a piece of ocean.)
-        if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(c.country = land(climate, c, x, z, wobble, t0, Climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
+        if (!c.flood && y < sea - 1 && c.continent > 0.05) return snowy(c.country = land(climate, c, x, z, wobble, t0, climate.at(t0, sea), h, sea)) ? FROZEN_RIVER : RIVER;
         if (!c.flood && y < sea - 1) return ocean(t0, y < sea - 28);
         if (Surface.isBeach(c)) {
             // (Snow lies on the beach exactly where it lies on the land behind it.)
@@ -175,8 +175,8 @@ public final class Biomes {
     private static int there(Climate climate, TerrainEngine.Column c, double x, double z, double y, double more) {
         climate.sample(x, z, c);
         c.humidity = c.rain + more;
-        double wobble = climate.wobble(x, z), t0 = c.temperature + Climate.ragged(wobble, y);
-        return onFloor(c, x, z, land(climate, c, x, z, wobble, t0, Climate.at(t0, y), c.humidity + 0.02 * wobble, y));
+        double wobble = climate.wobble(x, z), t0 = c.temperature + climate.ragged(wobble, y);
+        return onFloor(c, x, z, land(climate, c, x, z, wobble, t0, climate.at(t0, y), c.humidity + 0.02 * wobble, y));
     }
 
     /** How far to the side a column looks, -1..1, mostly near 0: patches a dozen blocks wide by the border, with small ones around them. */
@@ -207,7 +207,7 @@ public final class Biomes {
         double variety = climate.variety(x, z);
         h = byWater(c, t, h);
         if (t > 16 && c.alone > 4 && h < 0.6) h -= 0.14 * MathUtil.smoothstep(4, 18, c.alone); // (bare rock holds no water)
-        if (t < TREELINE) return cold(c, t0, t, h, y, variety);
+        if (t < TREELINE) return cold(c, t0, t, h, climate.usual(y), variety);
         if (c.flood && t > 8) return t > 19 ? MANGROVE : SWAMP; // (land under water by a river: see Hydrology#boggy)
         // (And the banks that a river in wet low country floods from time to time.)
         if (t > 8 && h > 0.62 && c.roots > 0.3 && c.hillSize < 26 && y + 2.5 * wobble < sea + 9) return t > 19 ? MANGROVE : SWAMP;
@@ -215,7 +215,7 @@ public final class Biomes {
         if (bog == 2) return t > 19 && y + 2 * wobble < sea + 6 ? MANGROVE : SWAMP;
         if (bog == 1) return WET_MEADOW;
         // A border at one height alone is a contour line: straight and smooth on an even slope.
-        boolean valley = y + 14 * wobble < sea + 120;
+        boolean valley = climate.usual(y) + 14 * wobble < sea + 120;
         if (t < CONIFERS) {
             if (t0 > 8.5) {
                 // The conifer belt on mountains, opening up towards the treeline.

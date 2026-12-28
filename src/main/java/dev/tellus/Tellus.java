@@ -76,6 +76,7 @@ public final class Tellus {
         modBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(() -> {
             RiverCurrent.addRule();
             PlacePage.addRule();
+            dev.tellus.world.LocalWeather.addRule();
         }));
         mod.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON, dev.tellus.world.WorldOptions.SPEC);
         if (FMLEnvironment.dist.isClient()) {
@@ -90,6 +91,7 @@ public final class Tellus {
                     if (FMLEnvironment.dist.isClient()) dev.tellus.client.ClientCurrent.told(push);
                 }));
         NeoForge.EVENT_BUS.addListener(RiverCurrent::onEntityTick);
+        dev.tellus.world.LocalWeather.listen(NeoForge.EVENT_BUS);
         NeoForge.EVENT_BUS.addListener(PlacePage::onCommands);
         NeoForge.EVENT_BUS.addListener(PlacePage::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(PlacePage::onLeave);
