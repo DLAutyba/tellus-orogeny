@@ -25,6 +25,21 @@ class SettingsTest {
             new EngineSettings(6000, 0.5, 2300, 390, 220, 60, 90, 0.55, EngineSettings.Room.STANDARD, EngineSettings.Rivers.USUAL, new EngineSettings.Country(1, 1)),
     };
 
+    /** Numbers no slider gives, but a save or a data pack may: land that is no number, or a chunk that is never done. */
+    @Test
+    void wildNumbersStillMakeLand() {
+        for (double v : new double[]{0, -1, 1e-9, 1e12, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            EngineSettings s = new EngineSettings(v, v, v, v, v, v, v, v, EngineSettings.Room.STANDARD,
+                    new EngineSettings.Rivers(v, v, v, v), new EngineSettings.Country(v, v, v, v));
+            TerrainEngine e = new TerrainEngine(5, s);
+            TerrainEngine.Column c = new TerrainEngine.Column();
+            for (int i = 0; i < 100; i++) {
+                e.sample((i / 10) * 97, (i % 10) * 97, c);
+                assertTrue(Double.isFinite(c.height), "no height with every setting " + v);
+            }
+        }
+    }
+
     @Test
     void everySettingMakesLandSeaAndAValidColumn() {
         for (EngineSettings s : CASES) {

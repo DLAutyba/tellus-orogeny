@@ -27,9 +27,32 @@ public record EngineSettings(
         Rivers rivers,
         Country country) {
 
+    /** (A save or a data pack may hold any number. Far beyond what the settings screen gives, the land became no number at all or was never done.) */
+    public EngineSettings {
+        plateSize = within(plateSize, 3000, 60000, 15000);
+        landFraction = within(landFraction, 0, 1, 0.5);
+        beltWidth = within(beltWidth, 300, 12000, 2300);
+        mountainHeight = within(mountainHeight, 0, 1700, 390);
+        titanHeight = within(titanHeight, 0, 1000, 220);
+        hillHeight = within(hillHeight, 0, 500, 60);
+        plateauHeight = within(plateauHeight, 0, 600, 90);
+        coastNoise = within(coastNoise, 0, 2, 0.55);
+    }
+
+    private static double within(double v, double low, double high, double usual) {
+        return Double.isNaN(v) ? usual : Math.max(low, Math.min(high, v));
+    }
+
     /** Rivers against the usual ones, 1 each: how broad they are, how many brooks begin, how often there are waterfalls and how high those are. */
     public record Rivers(double width, double brooks, double falls, double fallHeight) {
         public static final Rivers USUAL = new Rivers(1, 1, 1, 1);
+
+        public Rivers {
+            width = within(width, 0.25, 4, 1);
+            brooks = within(brooks, 0, 5, 1);
+            falls = within(falls, 0, 5, 1);
+            fallHeight = within(fallHeight, 0.25, 5, 1);
+        }
     }
 
     /**
@@ -42,6 +65,13 @@ public record EngineSettings(
         public static final Country USUAL = new Country(0, 1, 1, 1);
         /** What a save without a word about it means: never to be changed, see {@link #unwritten}. */
         public static final Country UNWRITTEN = new Country(0, 1, 1, 0);
+
+        public Country {
+            merge = within(merge, 0, 1, 0);
+            canyons = within(canyons, 0, 4, 1);
+            scale = within(scale, 0.25, 4, 1);
+            fjords = within(fjords, 0, 4, 1);
+        }
 
         public Country(double merge, double canyons) {
             this(merge, canyons, 1, 1);

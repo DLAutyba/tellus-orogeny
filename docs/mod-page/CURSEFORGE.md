@@ -2,9 +2,6 @@
 
 Fields for the form, then the description to paste (Markdown editor). The text tells only what the uploaded release has.
 
-To add with the first release from 0.8.15.3 on: rivers split around low islands; falls partly sheer, partly tumbling, with spray and a hollow with glow berries;
-plants in quiet rivers; a boat follows the water down a rapid; sliders for rivers and waterfalls.
-
 | Field | Value |
 |---|---|
 | Name | Tellus Orogeny |
@@ -27,14 +24,17 @@ plants in quiet rivers; a boat follows the water down a rapid; sliders for river
 
 - **Mountains with a reason.** Long ranges where plates meet, with side ranges, spurs, passes, scree and wide foothills. The world is 848 blocks high, or 2544 with the Tall preset.
 - **Rivers that go somewhere.** Every river begins at a spring or a lake, gathers brooks and ends in the sea or in a lake. They wind through meadows and leave old arms behind.
-- **Waterfalls.** Single drops and chains of them, with bowed or slanting lips and pools below.
-- **A climate.** Winds bring rain to the coasts, dry land lies behind the ranges. More than 50 biomes follow from that, with height belts on the mountains.
+- **Waterfalls.** Single drops and chains of them, partly sheer and partly tumbling over rocks, with spray, pools below and sometimes a hollow with glow berries behind the water.
+- **Canyons and fjords.** Rivers cut canyons and dry gorges into plateaus. On cold mountainous coasts the sea reaches far inland between high walls.
+- **A sea floor worth a dive.** A shallow shelf, a steep slope with canyons, plains, ridges and seamounts.
+- **A climate.** Winds bring rain to the coasts, dry land lies behind the ranges. More than 50 biomes follow from that, with height belts on the mountains. Rain and thunder come by region.
 - **Its own trees** that differ in age and shape.
+- **Small buildings.** Foot bridges, camps, fishing huts, ruins and wells. They can be made rarer or turned off.
 - **Currents.** Rivers carry you and your boat.
 
 ## Settings
 
-Choose the world type **Tellus Orogeny** and press **Customize**. There is a live map of your seed, six presets (Standard, Tall, Highlands, Archipelago, Supercontinent, Plains) and sliders for plates, coasts, mountains and plains.
+Choose the world type **Tellus Orogeny** and press **Customize**. There is a live map of your seed, six presets (Standard, Tall, Highlands, Archipelago, Big continents, Plains) and sliders for plates, coasts, mountains, plains, rivers, canyons and fjords.
 
 ## Needs
 
