@@ -1,0 +1,10 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": [
+    "tellus_orogeny:peat_bog"
+  ],
+  "features": [
+    "tellus_orogeny:peat_plants"
+  ],
+  "step": "vegetal_decoration"
+}

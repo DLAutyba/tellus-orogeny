@@ -114,7 +114,7 @@ public final class PlaceStory {
             case Biomes.STEPPE, Biomes.MEADOW_STEPPE -> Kind.STEPPE;
             case Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.WINDSWEPT_SAVANNA -> Kind.SAVANNA;
             case Biomes.JUNGLE, Biomes.SPARSE_JUNGLE, Biomes.BAMBOO -> Kind.JUNGLE;
-            case Biomes.SWAMP, Biomes.MANGROVE, Biomes.WET_MEADOW -> Kind.SWAMP;
+            case Biomes.SWAMP, Biomes.MANGROVE, Biomes.WET_MEADOW, Biomes.PEAT_BOG -> Kind.SWAMP;
             case Biomes.TAIGA, Biomes.OLD_SPRUCE, Biomes.OLD_PINE, Biomes.SNOWY_TAIGA, Biomes.MONTANE_FOREST -> Kind.TAIGA;
             case Biomes.TUNDRA, Biomes.SNOWY_PLAINS, Biomes.ICE_SPIKES -> Kind.TUNDRA;
             case Biomes.FOREST, Biomes.FLOWER_FOREST, Biomes.BIRCH_FOREST, Biomes.OLD_BIRCH, Biomes.DARK_FOREST, Biomes.CHERRY -> Kind.FOREST;

@@ -575,7 +575,7 @@ public final class Surface {
 
     /** Biomes where the shore of a mountain lake is pebbles (elsewhere it is snow, mud or coloured clay). */
     private static boolean beachStones(int b) {
-        return b != Biomes.SWAMP && b != Biomes.MANGROVE && b != Biomes.BADLANDS && b != Biomes.WOODED_BADLANDS;
+        return b != Biomes.SWAMP && b != Biomes.MANGROVE && b != Biomes.PEAT_BOG && b != Biomes.BADLANDS && b != Biomes.WOODED_BADLANDS;
     }
 
     /** Biomes whose ground is loose sand. */
@@ -585,7 +585,7 @@ public final class Surface {
 
     /** Dark, wet country: no light sand there, but mud. */
     private static boolean wetland(int b) {
-        return b == Biomes.SWAMP || b == Biomes.MANGROVE || b == Biomes.JUNGLE || b == Biomes.SPARSE_JUNGLE || b == Biomes.BAMBOO;
+        return b == Biomes.SWAMP || b == Biomes.MANGROVE || b == Biomes.PEAT_BOG || b == Biomes.JUNGLE || b == Biomes.SPARSE_JUNGLE || b == Biomes.BAMBOO;
     }
 
     /** The belts of a shore, from the water outwards; and the bed and the bars. */
@@ -1026,6 +1026,12 @@ public final class Surface {
             }
             case Biomes.SWAMP -> v < 0.27 ? MUD : GRASS;
             case Biomes.WET_MEADOW -> v < 0.16 ? MUD : GRASS;
+            // Carpets and cushions of moss, bare peat between them.
+            case Biomes.PEAT_BOG -> {
+                double moss = 0.65 * blob(0x9EA1L, x / 11.0, z / 11.0) + 0.35 * blob(0x9EA2L, x / 4.0, z / 4.0);
+                double peat = 0.6 * blob(0x9EA3L, x / 19.0, z / 19.0) + 0.4 * blob(0x9EA4L, x / 6.0, z / 6.0);
+                yield moss > 0.62 ? MOSS : peat > 0.7 ? PODZOL : peat < 0.27 ? COARSE : GRASS;
+            }
             case Biomes.MANGROVE -> MUD;
             default -> GRASS;
         };

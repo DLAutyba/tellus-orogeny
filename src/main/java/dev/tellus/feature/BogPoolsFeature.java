@@ -27,6 +27,24 @@ public final class BogPoolsFeature extends Feature<NoneFeatureConfiguration> {
         super(NoneFeatureConfiguration.CODEC);
     }
 
+    static final ResourceLocation PEAT_BOG = ResourceLocation.fromNamespaceAndPath("tellus_orogeny", "peat_bog");
+
+    /**
+     * Whether a pool of a peat bog lies here: long narrow ones in strings, one behind the other, bent a little, in some
+     * parts of a bog only. From the place alone, so that chunks fit together.
+     */
+    static boolean string(long seed, int x, int z) {
+        double turn = Math.PI * AgedTreeFeature.soft(seed ^ 0x9EA5L, x / 900.0, z / 900.0);
+        double cos = Math.cos(Math.floor(turn * 4) * Math.PI / 4 + 0.3), sin = Math.sin(Math.floor(turn * 4) * Math.PI / 4 + 0.3);
+        double px = x + 14 * (AgedTreeFeature.soft(seed ^ 0x9EA6L, x / 37.0, z / 37.0) - 0.5);
+        double pz = z + 14 * (AgedTreeFeature.soft(seed ^ 0x9EA8L, x / 37.0, z / 37.0) - 0.5);
+        double along = px * cos + pz * sin, across = pz * cos - px * sin;
+        double field = AgedTreeFeature.soft(seed ^ 0x9EA9L, x / 74.0, z / 74.0);
+        if (field < 0.48) return false;
+        double pool = 0.8 * AgedTreeFeature.soft(seed ^ 0x9EAAL, along / 13.0, across / 4.2) + 0.2 * AgedTreeFeature.soft(seed ^ 0x9EABL, x / 2.7, z / 2.7);
+        return pool > 0.68 - 0.05 * Math.min(1, (field - 0.48) * 5);
+    }
+
     static boolean bog(Holder<Biome> b) {
         return b.is(Biomes.SWAMP) || b.is(WET_MEADOW);
     }
@@ -41,7 +59,8 @@ public final class BogPoolsFeature extends Feature<NoneFeatureConfiguration> {
         boolean any = false;
         for (int x = x0; x < x0 + 16; x++) for (int z = z0; z < z0 + 16; z++) {
             double wet = 0.62 * AgedTreeFeature.soft(seed ^ 0xB06L, x / 15.0, z / 15.0) + 0.38 * AgedTreeFeature.soft(seed ^ 0xB07L, x / 5.5, z / 5.5);
-            if (wet < 0.54) continue;
+            boolean string = string(seed, x, z);
+            if (wet < 0.54 && !string) continue;
             // (The heights before any feature: a pool dug next door does not count as a hole.)
             int y = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1;
             if (level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1 > y) continue;
@@ -49,10 +68,11 @@ public final class BogPoolsFeature extends Feature<NoneFeatureConfiguration> {
             for (Direction d : Direction.Plane.HORIZONTAL) held &= level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x + d.getStepX(), z + d.getStepZ()) - 1 >= y;
             if (!held) continue;
             Holder<Biome> b = level.getBiome(at.set(x, y, z));
-            if (!bog(b) || !b.is(Biomes.SWAMP) && wet < 0.66 || !soil(level, at) || !level.getBlockState(at.set(x, y - 1, z)).is(BlockTags.DIRT)) continue;
+            boolean peat = b.is(PEAT_BOG);
+            if (!(peat ? string : wet >= 0.54 && bog(b) && (b.is(Biomes.SWAMP) || wet >= 0.66)) || !(soil(level, at) || peat && level.getBlockState(at).is(Blocks.MOSS_BLOCK)) || !level.getBlockState(at.set(x, y - 1, z)).is(BlockTags.DIRT)) continue;
             level.setBlock(at, Blocks.MUD.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(at.set(x, y, z), Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
-            if (rnd.nextInt(14) == 0) level.setBlock(at.set(x, y + 1, z), Blocks.LILY_PAD.defaultBlockState(), Block.UPDATE_CLIENTS);
+            if (rnd.nextInt(peat ? 40 : 14) == 0) level.setBlock(at.set(x, y + 1, z), Blocks.LILY_PAD.defaultBlockState(), Block.UPDATE_CLIENTS);
             any = true;
         }
         return any;

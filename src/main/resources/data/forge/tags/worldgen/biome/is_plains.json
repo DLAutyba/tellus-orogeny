@@ -2,6 +2,7 @@
   "values": [
     "tellus_orogeny:steppe",
     "tellus_orogeny:meadow_steppe",
-    "tellus_orogeny:wet_meadow"
+    "tellus_orogeny:wet_meadow",
+    "tellus_orogeny:peat_bog"
   ]
 }

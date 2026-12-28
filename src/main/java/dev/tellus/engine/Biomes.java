@@ -21,7 +21,8 @@ public final class Biomes {
             COLD_OCEAN = 42, DEEP_COLD_OCEAN = 43, FROZEN_OCEAN = 44, DEEP_FROZEN_OCEAN = 45, LUKEWARM_OCEAN = 46,
             DEEP_LUKEWARM_OCEAN = 47, WARM_OCEAN = 48,
             JUNGLE_RIVER = 49, DARK_RIVER = 50, MOUNTAIN_RIVER = 51, DRY_RIVER = 52, TAIGA_RIVER = 53, CLEAR_RIVER = 54,
-            MEADOW_STEPPE = 55, FOOTHILL_RIVER = 56, WET_MEADOW = 57;
+            MEADOW_STEPPE = 55, FOOTHILL_RIVER = 56, WET_MEADOW = 57,
+            PEAT_BOG = 58;
 
     private static final String[] NAMES = {
             "plains", "sunflower_plains", "forest", "flower_forest", "birch_forest", "old_growth_birch_forest",
@@ -33,7 +34,8 @@ public final class Biomes {
             "deep_ocean", "cold_ocean", "deep_cold_ocean", "frozen_ocean", "deep_frozen_ocean", "lukewarm_ocean",
             "deep_lukewarm_ocean", "warm_ocean", "tellus_orogeny:jungle_river", "tellus_orogeny:dark_river", "tellus_orogeny:mountain_river",
             "tellus_orogeny:dry_river", "tellus_orogeny:taiga_river", "tellus_orogeny:clear_river",
-            "tellus_orogeny:meadow_steppe", "tellus_orogeny:foothill_river", "tellus_orogeny:wet_meadow"};
+            "tellus_orogeny:meadow_steppe", "tellus_orogeny:foothill_river", "tellus_orogeny:wet_meadow",
+            "tellus_orogeny:peat_bog"};
 
     public static int count() {
         return NAMES.length;
@@ -211,6 +213,7 @@ public final class Biomes {
         if (c.flood && t > 8) return t > 19 ? MANGROVE : SWAMP; // (land under water by a river: see Hydrology#boggy)
         // (And the banks that a river in wet low country floods from time to time.)
         if (t > 8 && h > 0.62 && c.roots > 0.3 && c.hillSize < 26 && y + 2.5 * wobble < sea + 9) return t > 19 ? MANGROVE : SWAMP;
+        if (t < PEAT_WARMEST && peat(climate, c, x, z, wobble, t, y)) return PEAT_BOG;
         int bog = bog(climate, c, x, z, wobble, t, y);
         if (bog == 2) return t > 19 && y + 2 * wobble < sea + 6 ? MANGROVE : SWAMP;
         if (bog == 1) return WET_MEADOW;
@@ -269,6 +272,25 @@ public final class Biomes {
         if (h < 0.55) return c.plateau > 0.5 ? SAVANNA_PLATEAU : c.rugged > 0.45 ? WINDSWEPT_SAVANNA : SAVANNA;
         if (h < 0.7) return variety < -0.5 && h < 0.63 ? SAVANNA : SPARSE_JUNGLE;
         return variety > 0.5 ? BAMBOO : JUNGLE;
+    }
+
+    /** Warmer than this moss rots as fast as it grows: no peat. */
+    private static final double PEAT_WARMEST = 9.6;
+
+    /**
+     * Peat bogs: open moss country where it is cold, wet and level. Sphagnum piles up there faster than it rots, so no wood
+     * grows but a few dwarfs. More of them the more it rains; along their edges the woods stand around them.
+     */
+    private static boolean peat(Climate climate, TerrainEngine.Column c, double x, double z, double wobble, double t, double y) {
+        double rain = c.rain + 0.02 * wobble;
+        if (rain < 0.42) return false;
+        double level = (1 - MathUtil.smoothstep(12, 30, c.hillSize)) * (1 - MathUtil.smoothstep(0.08, 0.25, c.rugged)) * (1 - MathUtil.smoothstep(90, 140, y - EngineSettings.SEA_LEVEL));
+        double much = level * MathUtil.smoothstep(0.42, 0.7, rain) * MathUtil.smoothstep(TREELINE, TREELINE + 1.2, t) * (1 - MathUtil.smoothstep(PEAT_WARMEST - 1.6, PEAT_WARMEST, t + 0.5 * wobble));
+        if (much < 0.05) return false;
+        double at = Surface.islands(0x9EA7L, x, z, 330);
+        if (at < MathUtil.lerp(much, 0.84, 0.42)) return false;
+        much *= 1 - MathUtil.smoothstep(4, 9, climate.unevenness(x, z, c.map));
+        return much >= 0.05 && at > MathUtil.lerp(much, 0.84, 0.42);
     }
 
     /**

@@ -2,6 +2,7 @@ package dev.tellus.feature;
 
 import dev.tellus.engine.Surface;
 import dev.tellus.world.TellusChunkGenerator;
+import dev.tellus.engine.TreeShapes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -94,6 +95,9 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
         if (!any) return land == Land.DESERT && dryBed(level, rnd, x0, z0, ground, pos);
 
         Block leaves = leavesOf(biome), log = logOf(biome);
+        // Around lakes, in places, the bank is overgrown thickly, and water lilies lie before it.
+        boolean lake = land != Land.DESERT && land != Land.COLD && atLake(ctx, water, x0, z0);
+        if (lake) lilies(level, rnd, x0, z0, ground, water, pos);
         int[] bank = new int[256], back = new int[256];
         int[] moss = new int[256];
         int banks = 0, backs = 0, wet = 0;
@@ -119,6 +123,10 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
                 if (d < 2.5 && level.getBlockState(pos.set(x0 + i, g - 1, z0 + j)).is(Blocks.MOSS_BLOCK)) moss[wet++] = k;
                 else if (d >= 3) back[backs++] = k;
                 int x = x0 + i, z = z0 + j;
+                if (lake && thicket(x, z)) {
+                    if (rnd.nextDouble() < 0.9 - 0.1 * d) overgrow(level, rnd, pos.set(x, g, z), leaves, over == 0 && near < 1.5, d);
+                    continue;
+                }
                 double group = 0.62 * Surface.blob(0x6B17L, x / 11.0, z / 11.0) + 0.38 * Surface.blob(0x6B18L, x / 4.0, z / 4.0);
                 boolean close = d < 2.3 && land != Land.DESERT;
                 Stretch s = stretch(x, z);
@@ -148,6 +156,59 @@ public final class RiversideFeature extends Feature<NoneFeatureConfiguration> {
             chance = 0.5;
         }
         return true;
+    }
+
+    /** Whether the water of this piece of land is a lake: asked at one place of it, the nearest to the middle. */
+    private static boolean atLake(FeaturePlaceContext<NoneFeatureConfiguration> ctx, int[] water, int x0, int z0) {
+        int best = -1;
+        double near = 1e9;
+        for (int k = 0; k < water.length; k++) {
+            double a = k % SIZE - SIZE / 2.0, b = k / SIZE - SIZE / 2.0;
+            if (water[k] > 0 && a * a + b * b < near) {
+                near = a * a + b * b;
+                best = k;
+            }
+        }
+        return best >= 0 && ((TellusChunkGenerator) ctx.chunkGenerator()).lake(ctx.level(), x0 + best % SIZE, z0 + best / SIZE);
+    }
+
+    /** Stretches of a lake shore that are overgrown. */
+    private static boolean thicket(int x, int z) {
+        return 0.75 * Surface.blob(0x1A4EL, x / 27.0, z / 27.0) + 0.25 * Surface.blob(0x1A4FL, x / 7.0, z / 7.0) > 0.6;
+    }
+
+    private static void lilies(WorldGenLevel level, RandomSource rnd, int x0, int z0, int[] ground, int[] water, BlockPos.MutableBlockPos pos) {
+        for (int j = REACH; j < SIZE - REACH; j++) {
+            for (int i = REACH; i < SIZE - REACH; i++) {
+                int k = j * SIZE + i, x = x0 + i, z = z0 + j;
+                if (water[k] == 0 || water[k] - ground[k] > 2 || !thicket(x, z) || Surface.blob(0x1A50L, x / 3.5, z / 3.5) < 0.5 || rnd.nextInt(5) > 1) continue;
+                pos.set(x, water[k], z);
+                if (level.isEmptyBlock(pos) && Blocks.LILY_PAD.defaultBlockState().canSurvive(level, pos)) level.setBlock(pos, Blocks.LILY_PAD.defaultBlockState(), 2);
+            }
+        }
+    }
+
+    /** One place of a thicket: reeds at the water, behind them tall grass, big ferns, bushes and here and there a young willow. */
+    private static void overgrow(WorldGenLevel level, RandomSource rnd, BlockPos.MutableBlockPos pos, Block leaves, boolean edge, double d) {
+        if (!level.isEmptyBlock(pos) || !level.getBlockState(pos.below()).is(BlockTags.DIRT)) return;
+        BlockState reed = Blocks.SUGAR_CANE.defaultBlockState();
+        if (edge && rnd.nextInt(5) < 3 && reed.canSurvive(level, pos)) {
+            for (int n = 2 + rnd.nextInt(2); n > 0 && level.isEmptyBlock(pos); n--, pos.move(Direction.UP)) level.setBlock(pos, reed, 2);
+            return;
+        }
+        if (d >= 2.5 && rnd.nextInt(45) == 0 && AgedTreeFeature.grow(level, rnd, pos.immutable(), TreeShapes.Kind.WILLOW, 0, java.util.List.of())) return;
+        int roll = rnd.nextInt(100);
+        if (roll < 16) {
+            bush(level, rnd, pos, leaves);
+            return;
+        }
+        BlockState plant = (roll < 55 ? Blocks.TALL_GRASS : roll < 74 ? Blocks.LARGE_FERN : roll < 84 ? Blocks.FERN : Blocks.SHORT_GRASS).defaultBlockState();
+        if (!plant.canSurvive(level, pos)) return;
+        if (plant.getBlock() instanceof DoublePlantBlock) {
+            if (level.isEmptyBlock(pos.above())) DoublePlantBlock.placeAt(level, plant, pos.immutable(), 2);
+        } else {
+            level.setBlock(pos, plant, 2);
+        }
     }
 
     /** Top of still water standing on the ground at g, as its first free block; 0 for a fall. */
