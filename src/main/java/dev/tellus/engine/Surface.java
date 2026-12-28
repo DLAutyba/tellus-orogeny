@@ -185,11 +185,12 @@ public final class Surface {
         much = Math.min(much, 25 * Math.min(Math.abs(region - 0.38), Math.min(Math.abs(region - 0.49), Math.abs(region - 0.64))));
         if (1 - Strata.inside(at) > much) return worn(x, z, y, at);
         // (Mostly greys close to each other. Red and white ones are few, or the wall is a striped cloth.)
+        // (And the white ones lie in pieces: whole, one ran along a cliff by the sea like a painted line.)
         // (Red or white is the layer itself, not the region: else one went on as the other at the same height.)
         int m = STONE;
         if (region < 0.38) m = hard > 0.7 ? ANDESITE : u < 0.4 ? TUFF : STONE;
         else if (region < 0.49) m = hard > 0.75 ? u < 0.25 ? GRANITE : ANDESITE : STONE;
-        else if (region < 0.64) m = hard > 0.75 ? u < 0.25 ? STONE : u < 0.4 ? CALCITE : u < 0.65 ? DIORITE : ANDESITE : hard > 0.5 && u < 0.5 ? ANDESITE : STONE;
+        else if (region < 0.64) m = hard > 0.75 ? u < 0.25 ? STONE : u < 0.4 ? blob(own + 4, (x + 0.4 * y) / 11.0, z / 11.0) > 0.6 ? CALCITE : ANDESITE : u < 0.65 ? DIORITE : ANDESITE : hard > 0.5 && u < 0.5 ? ANDESITE : STONE;
         else m = hard > 0.88 && u > 0.6 ? DIORITE : hard > 0.55 ? ANDESITE : STONE;
         return m == STONE ? worn(x, z, y, at) : m;
     }

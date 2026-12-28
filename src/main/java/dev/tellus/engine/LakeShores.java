@@ -215,6 +215,41 @@ final class LakeShores {
         return false;
     }
 
+    /**
+     * How much the coast here is one of the real sea, 0..1. The sea of the plates alone does not tell: a hollow in the land may lie as low,
+     * and is filled with sediment or a lake.
+     */
+    double seaside(double x, double z) {
+        double px = x / G, pz = z / G;
+        int i = (int) Math.floor(px), j = (int) Math.floor(pz);
+        double u = px - i, w = pz - j;
+        u = u * u * (3 - 2 * u);
+        w = w * w * (3 - 2 * w);
+        return MathUtil.lerp(u, MathUtil.lerp(w, seaside(i, j), seaside(i, j + 1)), MathUtil.lerp(w, seaside(i + 1, j), seaside(i + 1, j + 1)));
+    }
+
+    private double seaside(int i, int j) {
+        long n = id(i, j);
+        Float known = seaside.get(n);
+        if (known != null) return known;
+        double sea = 0, hollow = 0;
+        for (int a = -5; a <= 5; a++) {
+            for (int b = -5; b <= 5; b++) {
+                double d = Math.hypot(a, b);
+                if (d > 5) continue;
+                long m = id(i + a, j + b);
+                if (hub.drainage.ocean(m)) sea = Math.max(sea, MathUtil.smoothstep(5, 3, d));
+                else if (hub.nodes.h(m) < EngineSettings.SEA_LEVEL - 1 || hub.drainage.sediment(m) != Double.NEGATIVE_INFINITY) hollow = Math.max(hollow, MathUtil.smoothstep(4.5, 1.5, d));
+            }
+        }
+        float s = (float) (sea * (1 - hollow));
+        if (seaside.size() > 65536) seaside.clear();
+        seaside.put(n, s);
+        return s;
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Long, Float> seaside = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Hills keep this far from lakes at most. */
     private static final double LAKE_ROOM = 300;
 

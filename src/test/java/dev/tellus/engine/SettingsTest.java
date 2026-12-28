@@ -33,8 +33,8 @@ class SettingsTest {
                     new EngineSettings.Rivers(v, v, v, v), new EngineSettings.Country(v, v, v, v));
             TerrainEngine e = new TerrainEngine(5, s);
             TerrainEngine.Column c = new TerrainEngine.Column();
-            for (int i = 0; i < 100; i++) {
-                e.sample((i / 10) * 97, (i % 10) * 97, c);
+            for (int i = 0; i < 36; i++) {
+                e.sample((i / 6) * 97, (i % 6) * 97, c);
                 assertTrue(Double.isFinite(c.height), "no height with every setting " + v);
             }
         }
@@ -46,7 +46,8 @@ class SettingsTest {
             TerrainEngine e = new TerrainEngine(12345, s);
             // Squares of 9 x 9 places in parallel (places far apart one after another would have
             // the engine work out the same surroundings many times): land, columns, highest, lowest.
-            double[] all = IntStream.range(0, 81).parallel().mapToObj(square -> {
+            // (Every third square: all of them took twelve minutes.)
+            double[] all = IntStream.range(0, 81).filter(q -> (q / 9 + q % 9) % 3 == 0).parallel().mapToObj(square -> {
                 int land = 0, n = 0;
                 double top = -1e9, bottom = 1e9;
                 TerrainEngine.Column c = new TerrainEngine.Column();

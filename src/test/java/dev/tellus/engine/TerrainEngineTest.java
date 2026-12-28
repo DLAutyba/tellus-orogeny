@@ -119,9 +119,9 @@ class TerrainEngineTest {
                         boolean atFall = byGorge(c, x, z);
                         for (double[] f : falls) atFall |= Math.abs(f[0] - x) < f[2] && Math.abs(f[1] - z) < f[2];
                         if (!atFall) {
-                            worst = Math.max(worst, mid);
-                            // (The walls of a fjord have shelves with cliffs between them, on purpose; how high at once is still checked below.)
-                            if (mid > 3 * Math.max(a, b) + 1 && c.fjord > 430) {
+                            worst = Math.max(worst, c.seaCliff ? mid * 16 / 76 : mid); // (cliffs by the sea are up to seventy blocks high)
+                            // (The walls of a fjord have shelves with cliffs between them, and rocky shores are cliffs, on purpose; how high at once is still checked below.)
+                            if (mid > 3 * Math.max(a, b) + 1 && c.fjord > 430 && !c.seaCliff) {
                                 String s = "jump of " + mid + " (around: " + a + ", " + b + ") at " + x + "," + z;
                                 // A river may cut a bank of up to three blocks over its water.
                                 int over = (int) Math.floor(Math.max(h1, h2)) - Math.max(h1 < h2 ? w1 : w2, (int) Math.floor(Math.min(h1, h2)));

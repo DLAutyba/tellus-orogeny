@@ -9,7 +9,7 @@ package dev.tellus.engine;
  */
 public final class TerrainEngine {
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 84;
+    public static final int ALGORITHM_VERSION = 85;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -50,6 +50,11 @@ public final class TerrainEngine {
         public boolean delta;
         /** A river channel out in the sea past the coast (made of sea floor, in a sea biome). */
         public boolean offshore;
+        /** The wall of a cliff by the sea, or a stack or an arch in the water before it: see {@link SeaCliffs}. */
+        public boolean seaCliff;
+        /** Bare rock washed by the sea: a fallen block or the foot of a stack. */
+        public boolean seaRock;
+        SeaCliffs.Near shoreline;
         /** The bed of a river near its mouth where already the floor of the sea shows. */
         public boolean silted;
         /** Low ground beside a river that its water stands on: a marsh, not the channel. */
@@ -213,6 +218,7 @@ public final class TerrainEngine {
         this.hydrology = new Hydrology(seed, this);
         this.gorges = new Gorges(seed, this);
         this.seaFloor = new SeaFloor(Hash.derive(seed, 59), macro);
+        this.seaCliffs = new SeaCliffs(Hash.derive(seed, 60), this);
         this.fjords = new Fjords(Hash.derive(seed, 58), this);
     }
 
@@ -256,6 +262,7 @@ public final class TerrainEngine {
         gorges.release();
         fjords.release();
         seaFloor.release();
+        seaCliffs.release();
         climate.release();
         macro.release();
         valleys.release();
@@ -372,7 +379,7 @@ public final class TerrainEngine {
         out.beside = 99;
         out.lake = false;
         out.delta = false;
-        out.offshore = out.silted = false;
+        out.offshore = out.silted = out.seaCliff = out.seaRock = false;
         out.flood = false;
         out.dryBed = false;
         out.shore = false;
@@ -394,6 +401,7 @@ public final class TerrainEngine {
     private final Gorges gorges;
     private final Fjords fjords;
     private final SeaFloor seaFloor;
+    private final SeaCliffs seaCliffs;
 
     Fjords fjords() {
         return fjords;
@@ -430,7 +438,7 @@ public final class TerrainEngine {
         out.beside = 99;
         out.lake = false;
         out.delta = false;
-        out.offshore = out.silted = false;
+        out.offshore = out.silted = out.seaCliff = out.seaRock = false;
         out.flood = false;
         out.dryBed = false;
         out.shore = false;
@@ -514,6 +522,7 @@ public final class TerrainEngine {
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
         // (Hardly on the flanks of a volcano: they are steep enough without ledges.)
         if (!w.lake) ground += (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, ground, out);
+        if (out.baseHeight > sea - 34 && out.baseHeight < sea + 90 && !w.lake && Double.isNaN(w.surface)) ground = seaCliffs(x, z, ground, out, w);
         if (out.gorges != null && !w.lake && Double.isNaN(w.surface)) ground = gorges.cut(x, z, ground, out.gorges, out);
         out.height = Math.max(ground, bottom + 8);
         LakeShores.moisten(x, z, w, out.height - out.worn);
@@ -536,7 +545,7 @@ public final class TerrainEngine {
         out.shore = w.shore;
         out.salt = w.salt;
         out.damp = w.damp;
-        out.bank = w.bank;
+        out.bank = out.seaRock ? Surface.ROCKS : w.bank;
         out.rush = w.rush;
         int top = Integer.MIN_VALUE;
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
@@ -551,6 +560,15 @@ public final class TerrainEngine {
         }
         hydrology.springs.fount(x, z, out.rivers, out);
         if (out.continent < 0.06 && out.continent > -0.1 && out.height < sea + 3 && out.height >= sea - 2 && !out.lake) out.beach = beach(x, z, out);
+    }
+
+    /** Cliffs by the open sea, see {@link SeaCliffs}. */
+    private double seaCliffs(int x, int z, double ground, Column c, Water w) {
+        double much = seaCliffs.much(x, z, c.macro.v[Macro.STEEP_COAST], shoreFlats(x, z)) * MathUtil.smoothstep(60, 260, c.fjord)
+                * MathUtil.smoothstep(0.2, 0, c.volcano.part);
+        if (much > 0) much *= hydrology.shores.seaside(x, z);
+        if (much > 0) much *= hydrology.shores.hillRoom(x, z, 24, w, c.lakes);
+        return much > 0 ? seaCliffs.shape(x, z, ground, much, c) : ground;
     }
 
     /**
