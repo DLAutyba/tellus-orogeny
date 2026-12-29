@@ -16,6 +16,11 @@ public final class Hash {
         return mix(seed ^ mix(x * 0x9E3779B97F4A7C15L + z * 0xC2B2AE3D27D4EB4FL));
     }
 
+    /** A key for the square i, j in a map, another one for each. (Not mixed, the keys of neighbours fell together in the maps: slow, and much rubbish in memory.) */
+    public static long key(int i, int j) {
+        return mix((long) i << 32 | j & 0xffffffffL);
+    }
+
     /** Uniform double in [0, 1) from a hash. */
     public static double unit(long h) {
         return (h >>> 11) * 0x1.0p-53;

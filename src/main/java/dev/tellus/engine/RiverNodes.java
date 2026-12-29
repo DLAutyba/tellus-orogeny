@@ -360,6 +360,7 @@ final class RiverNodes {
             tiles.clear();
         }
         for (int i = 0; i < fast.length; i++) TILES.setRelease(fast, i, null);
+        hub.shores.forget();
         for (int i = 0; i < hub.shores.airs.length(); i++) hub.shores.airs.set(i, null);
     }
 

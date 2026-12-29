@@ -86,12 +86,13 @@ public final class LocalWeather {
 
     /** The square of a place. The engine is never asked on the server's own thread: until its answer comes the place is dry. */
     private static Square square(ServerLevel level, Sky sky, int x, int z) {
-        long key = (long) (x >> SQUARE) << 32 | (z >> SQUARE) & 0xffffffffL;
+        long key = dev.tellus.engine.Hash.key(x >> SQUARE, z >> SQUARE);
         Square s = sky.squares.get(key);
         if (s != null) return s;
-        if (sky.squares.size() > 20000) sky.squares.clear();
-        Square made = new Square();
-        sky.squares.put(key, made);
+        // (Only a part goes: with all of it the rain would stop everywhere for a moment.)
+        if (sky.squares.size() > 20000) sky.squares.keySet().removeIf(k -> k != key && java.util.concurrent.ThreadLocalRandom.current().nextInt(4) == 0);
+        Square made = new Square(), other = sky.squares.putIfAbsent(key, made);
+        if (other != null) return other;
         TellusChunkGenerator generator = (TellusChunkGenerator) level.getChunkSource().getGenerator();
         var state = level.getChunkSource().randomState();
         Util.backgroundExecutor().execute(() -> {

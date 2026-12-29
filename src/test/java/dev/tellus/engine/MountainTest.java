@@ -11,14 +11,15 @@ class MountainTest {
 
     @Test
     void distanceToALineIsTrueAndLimited() {
-        Lines.Near ring = new Lines((x, z) -> Math.sqrt(x * x + z * z) - 1000).near(-1024, -1024, 2048);
+        Lines circle = new Lines((x, z) -> Math.sqrt(x * x + z * z) - 1000), nothing = new Lines((x, z) -> 1);
+        Lines.Near ring = circle.near(-1024, -1024, 2048);
         // (Straight pieces across cells of 128 blocks: up to 181 long, 4.1 off a ring of 1000.)
         for (int q = 0; q < 400; q++) {
             double x = Hash.unit(Hash.mix(q)) * 2048 - 1024, z = Hash.unit(Hash.mix(q + 9999)) * 2048 - 1024;
-            assertEquals(Math.abs(Math.sqrt(x * x + z * z) - 1000), ring.distance(x, z), 4.5, "at " + x + "," + z);
+            assertEquals(Math.abs(Math.sqrt(x * x + z * z) - 1000), ring.distance(circle, x, z), 4.5, "at " + x + "," + z);
         }
-        Lines.Near none = new Lines((x, z) -> 1).near(0, 0, 2048);
-        assertEquals(Lines.REACH, none.distance(500, 500), 0);
+        Lines.Near none = nothing.near(0, 0, 2048);
+        assertEquals(Lines.REACH, none.distance(nothing, 500, 500), 0);
     }
 
     /** The caches behind mountains must not let the order of the questions show in the answers. */

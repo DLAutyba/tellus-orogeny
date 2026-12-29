@@ -26,6 +26,8 @@ Fields for the form, then the description to paste (Markdown editor). The text t
 - **Rivers that go somewhere.** Every river begins at a spring or a lake, gathers brooks and ends in the sea or in a lake. They wind through meadows and leave old arms behind.
 - **Waterfalls.** Single drops and chains of them, partly sheer and partly tumbling over rocks, with spray, pools below and sometimes a hollow with glow berries behind the water.
 - **Canyons and fjords.** Rivers cut canyons and dry gorges into plateaus. On cold mountainous coasts the sea reaches far inland between high walls.
+- **Caves.** Smooth ways, halls, chasms and gorges up to 65 blocks high, from the mountain slopes down to the bottom of the world. Lush, dripstone, dark, ice, volcanic, marble, salt, crystal and glow-worm caves; near the surface they look like the land above. Ore lies everywhere, and each land is richer in some of it.
+- **Rocky coasts.** Cliffs, headlands, sea stacks, arches and grottoes.
 - **A sea floor worth a dive.** A shallow shelf, a steep slope with canyons, plains, ridges and seamounts.
 - **A climate.** Winds bring rain to the coasts, dry land lies behind the ranges. More than 50 biomes follow from that, with height belts on the mountains. Rain and thunder come by region.
 - **Its own trees** that differ in age and shape.
@@ -44,7 +46,6 @@ Choose the world type **Tellus Orogeny** and press **Customize**. There is a liv
 ## Good to know
 
 - **Early version.** The land changes from version to version, so a new version needs a new world. Do not add it to a world you care about.
-- There are no large caves yet, only grottoes at some springs.
 - Works beside C2ME, Lithium, Sodium and Distant Horizons in our own tests. Other mods that change the terrain of the Overworld will not mix with it.
 - Not related to the mod *Tellus* by Yucareux, which recreates the real Earth.
 

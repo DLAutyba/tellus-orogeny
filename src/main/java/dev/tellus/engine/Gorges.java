@@ -57,7 +57,7 @@ final class Gorges {
     }
 
     private Gorge at(int i, int j) {
-        long key = (long) i << 32 | j & 0xffffffffL;
+        long key = Hash.key(i, j);
         Gorge g = known.get(key);
         if (g != null) return g;
         if (known.size() > 4096) known.clear();

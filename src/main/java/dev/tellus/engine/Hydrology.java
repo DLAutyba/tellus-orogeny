@@ -21,6 +21,9 @@ import java.util.List;
  * rivers continue across tile borders.
  */
 final class Hydrology {
+    /** Stands for this in what a thread remembers: a reference to the owner itself would keep a closed world in memory. */
+    final Object mark = new Object();
+
 
     final TerrainEngine engine;
     /** What was chosen for the rivers of this world. */

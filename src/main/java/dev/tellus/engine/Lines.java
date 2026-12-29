@@ -49,7 +49,8 @@ final class Lines {
         return new Near(x0, z0, size);
     }
 
-    final class Near {
+    /** (Does not know whose it is: threads keep it, and with it they would keep a closed world in memory.) */
+    static final class Near {
         private final double x0, z0, size;
         /** Null until somebody asks. */
         private double[] pieces;
@@ -65,9 +66,9 @@ final class Lines {
             this.size = size;
         }
 
-        /** Distance from (x, z) to the nearest line, at most {@link #REACH}. */
-        double distance(double x, double z) {
-            if (pieces == null) gather(x, z);
+        /** Distance from (x, z) to the nearest line, at most {@link #REACH}. {@code of}: the lines this was made by. */
+        double distance(Lines of, double x, double z) {
+            if (pieces == null) gather(of, x, z);
             // From one place to the next the distance cannot grow by more than the step between
             // them, so most of the lines need no look.
             double mx = x - lastX, mz = z - lastZ, most = Math.min(REACH, last + Math.sqrt(mx * mx + mz * mz) + 0.01);
@@ -102,7 +103,7 @@ final class Lines {
             return last = found ? Math.sqrt(best) : REACH;
         }
 
-        private void gather(double x, double z) {
+        private void gather(Lines of, double x, double z) {
             pieces = new double[256];
             lastX = x;
             lastZ = z;
@@ -115,7 +116,7 @@ final class Lines {
             // only at the end waits for the others.
             Block[] found = new Block[end.length];
             for (int pass = 0; pass < 2; pass++) {
-                for (int q = 0; q < found.length; q++) if (found[q] == null) found[q] = block(i0 + q / (j1 - j0 + 1), j0 + q % (j1 - j0 + 1), pass > 0);
+                for (int q = 0; q < found.length; q++) if (found[q] == null) found[q] = of.block(i0 + q / (j1 - j0 + 1), j0 + q % (j1 - j0 + 1), pass > 0);
             }
             for (int i = i0, at = 0; i <= i1; i++) {
                 for (int j = j0; j <= j1; j++) {

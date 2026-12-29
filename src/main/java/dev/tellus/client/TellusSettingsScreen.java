@@ -278,7 +278,14 @@ public final class TellusSettingsScreen extends Screen {
     @Override
     public void tick() {
         if (drawing != null && drawing.isDone()) {
-            int[] px = drawing.getNow(null);
+            int[] px = null;
+            try {
+                px = drawing.getNow(null);
+            } catch (java.util.concurrent.CompletionException | java.util.concurrent.CancellationException e) {
+                // (The screen stays open without the map; the same settings are not tried again and again.)
+                dev.tellus.Tellus.LOGGER.warn("The map of the settings could not be drawn", e);
+                shown = drawingFor;
+            }
             if (px != null && drawingFor == wanted) {
                 put(map, px);
                 shown = drawingFor;

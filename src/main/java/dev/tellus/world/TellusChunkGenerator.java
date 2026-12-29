@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.tellus.Tellus;
 import dev.tellus.engine.Crumbs;
+import dev.tellus.engine.Caves;
 import dev.tellus.engine.EngineSettings;
 import dev.tellus.engine.Grotto;
 import dev.tellus.engine.Hash;
@@ -124,6 +125,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final BlockState MOSSY = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
     private static final BlockState BEDROCK = Blocks.BEDROCK.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+    // (Plain air: moss, azaleas and glowing vines of the game grow in no other, and lush caves stood bare.)
+    private static final BlockState CAVE_AIR = Blocks.AIR.defaultBlockState(), LAVA = Blocks.LAVA.defaultBlockState();
     private static final BlockState VINE = Blocks.CAVE_VINES_PLANT.defaultBlockState();
     private static final BlockState VINE_END = Blocks.CAVE_VINES.defaultBlockState().setValue(BlockStateProperties.BERRIES, true).setValue(GrowingPlantHeadBlock.AGE, 25); // (does not grow on)
     /** Blocks by {@link Surface} material id. */
@@ -249,6 +252,9 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         if (everything) {
             FEATURES.clear();
             MADE.clear();
+            QUICK.clear();
+            bound = null;
+            engines.clear();
         }
     }
 
@@ -267,10 +273,12 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     /** Ores with {@link OreReach}, trees and cane with {@link ShoreRoom}, one and the same for all biomes: the game sorts features by what they equal. */
     private static final Map<PlacedFeature, Holder<PlacedFeature>> MADE = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Set<ResourceKey<PlacedFeature>> LEFT_OUT = Set.of(MiscOverworldPlacements.DISK_SAND,
-            MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL, MiscOverworldPlacements.SPRING_WATER,
-            MiscOverworldPlacements.SPRING_LAVA, MiscOverworldPlacements.SPRING_LAVA_FROZEN, MiscOverworldPlacements.LAKE_LAVA_SURFACE,
+            MiscOverworldPlacements.DISK_CLAY, MiscOverworldPlacements.DISK_GRAVEL, MiscOverworldPlacements.LAKE_LAVA_SURFACE,
             // (A pool of lava hung on a green slope, and pockets of soil were brown blots in bare cliffs.)
             net.minecraft.data.worldgen.placement.OrePlacements.ORE_DIRT);
+
+    private static final Set<ResourceKey<PlacedFeature>> LAVA_BELOW = Set.of(MiscOverworldPlacements.SPRING_LAVA,
+            MiscOverworldPlacements.SPRING_LAVA_FROZEN, MiscOverworldPlacements.LAKE_LAVA_UNDERGROUND);
 
     /** The game's own feature behind one that is altered here, which has no name. */
     static PlacedFeature original(PlacedFeature made) {
@@ -283,30 +291,148 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     /**
      * What a biome grows, without the game's round patches of sand, gravel and clay: they are made
      * for wide rivers, and around a brook they lay on the meadow. Tellus makes its own river and
-     * lake beds. (The sea floor keeps them.) Nor the game's springs: made for cave walls, here they
-     * poured out of every bare cliff and flooded the slope below. Trees keep away from the water, except in swamps.
+     * lake beds. (The sea floor keeps them.) The game's springs stay in the caves, see {@link DeepSpring}. Trees keep away from the water, except in swamps.
      */
     private static BiomeGenerationSettings features(Holder<Biome> biome) {
         BiomeGenerationSettings own = biome.value().getGenerationSettings();
         BiomeGenerationSettings made = FEATURES.get(own);
         if (made != null) return made;
         boolean ocean = biome.is(BiomeTags.IS_OCEAN), swamp = biome.is(net.minecraft.world.level.biome.Biomes.SWAMP) || biome.is(ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, dev.tellus.Tellus.id("wet_meadow"))) || biome.is(net.minecraft.world.level.biome.Biomes.MANGROVE_SWAMP);
+        // (The game has emeralds only in the mountains; here a few lie everywhere. Last of their step in every land, so that the order stays one.)
+        Holder<PlacedFeature> emerald = emeralds(biome, own);
         return FEATURES.computeIfAbsent(own, all -> {
             BiomeGenerationSettings.PlainBuilder b = new BiomeGenerationSettings.PlainBuilder();
             for (GenerationStep.Carving step : all.getCarvingStages()) all.getCarvers(step).forEach(c -> b.addCarver(step, c));
             for (int step = 0; step < all.features().size(); step++) {
                 for (Holder<PlacedFeature> f : all.features().get(step)) {
                     if (ocean || f.unwrapKey().filter(LEFT_OUT::contains).isEmpty()) {
-                        b.addFeature(step, OreReach.isOre(f.value()) ? MADE.computeIfAbsent(f.value(), OreReach::on)
+                        b.addFeature(step, quick(OreReach.isOre(f.value()) ? MADE.computeIfAbsent(f.value(), OreReach::on)
                                 : SeaLight.isPlant(f.value()) ? MADE.computeIfAbsent(f.value(), SeaLight::on)
                                 : DeepGeode.isGeode(f.value()) ? MADE.computeIfAbsent(f.value(), DeepGeode::on)
+                                : f.is(MiscOverworldPlacements.SPRING_WATER) ? MADE.computeIfAbsent(f.value(), DeepSpring::water)
+                                : f.unwrapKey().filter(LAVA_BELOW::contains).isPresent() ? MADE.computeIfAbsent(f.value(), DeepSpring::lava)
+                                : f.is(net.minecraft.data.worldgen.placement.CavePlacements.SCULK_PATCH_DEEP_DARK) ? MADE.computeIfAbsent(f.value(), TellusChunkGenerator::lessSculk)
                                 : ShoreRoom.isCane(f) ? MADE.computeIfAbsent(f.value(), ShoreRoom::cane)
-                                : ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), swamp ? ShoreRoom::swampTree : ShoreRoom::tree) : f);
+                                : ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), swamp ? ShoreRoom::swampTree : ShoreRoom::tree) : f));
                     }
                 }
+                if (emerald != null && step == GenerationStep.Decoration.UNDERGROUND_ORES.ordinal()) b.addFeature(step, quick(emerald));
             }
             return b.build();
         });
+    }
+
+    private static final Map<PlacedFeature, Holder<PlacedFeature>> QUICK = Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
+    private static Holder<PlacedFeature> quick(Holder<PlacedFeature> f) {
+        return QuickBiome.fits(f.value()) ? QUICK.computeIfAbsent(f.value(), QuickBiome::on) : f;
+    }
+
+    private static volatile Holder<PlacedFeature> fewEmeralds;
+
+    /** A few emeralds for a land without any; null if it has them or is not of the ordinary world. */
+    private static Holder<PlacedFeature> emeralds(Holder<Biome> biome, BiomeGenerationSettings own) {
+        boolean ores = false;
+        for (var step : own.features()) {
+            for (Holder<PlacedFeature> f : step) {
+                if (f.is(net.minecraft.data.worldgen.placement.OrePlacements.ORE_EMERALD)) return null;
+                ores |= f.is(net.minecraft.data.worldgen.placement.OrePlacements.ORE_DIAMOND);
+            }
+        }
+        if (!ores) return null;
+        Holder<PlacedFeature> made = fewEmeralds;
+        if (made != null) return made;
+        synchronized (MADE) {
+            if (fewEmeralds != null) return fewEmeralds;
+            var ore = new net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration(List.of(
+                    net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration.target(new net.minecraft.world.level.levelgen.structure.templatesystem.TagMatchTest(net.minecraft.tags.BlockTags.STONE_ORE_REPLACEABLES), net.minecraft.world.level.block.Blocks.EMERALD_ORE.defaultBlockState()),
+                    net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration.target(new net.minecraft.world.level.levelgen.structure.templatesystem.TagMatchTest(net.minecraft.tags.BlockTags.DEEPSLATE_ORE_REPLACEABLES), net.minecraft.world.level.block.Blocks.DEEPSLATE_EMERALD_ORE.defaultBlockState())), 3);
+            var plain = new PlacedFeature(Holder.direct(new net.minecraft.world.level.levelgen.feature.ConfiguredFeature<>(net.minecraft.world.level.levelgen.feature.Feature.ORE, ore)), List.of(
+                    net.minecraft.world.level.levelgen.placement.CountPlacement.of(3), net.minecraft.world.level.levelgen.placement.InSquarePlacement.spread(),
+                    net.minecraft.world.level.levelgen.placement.HeightRangePlacement.uniform(net.minecraft.world.level.levelgen.VerticalAnchor.absolute(-40), net.minecraft.world.level.levelgen.VerticalAnchor.absolute(200)),
+                    net.minecraft.world.level.levelgen.placement.BiomeFilter.biome()));
+            return fewEmeralds = OreReach.on(plain);
+        }
+    }
+
+    /** A third of the game's sculk: its many tries are meant for caves with far less open wall, and calm rock is wanted between the patches. */
+    private static Holder<PlacedFeature> lessSculk(PlacedFeature p) {
+        List<net.minecraft.world.level.levelgen.placement.PlacementModifier> steps = new java.util.ArrayList<>(p.placement());
+        steps.add(Math.min(1, steps.size()), net.minecraft.world.level.levelgen.placement.RarityFilter.onAverageOnceEvery(3));
+        return Holder.direct(new PlacedFeature(p.feature(), List.copyOf(steps)));
+    }
+
+    /** Cells of the caves of one chunk, always left empty. */
+    private static final ThreadLocal<byte[]> CELLS = new ThreadLocal<>();
+
+    /** Cuts the {@link Caves} of a chunk. {@code rivers}: where a river goes through a hill, which counts as water above. */
+    private static void caves(ChunkAccess chunk, TerrainEngine engine, StructureManager structures, double[] h, int[] water, int[][] rivers, Heightmap ocean, Heightmap surface, TerrainEngine.Column col) {
+        int minY = chunk.getMinBuildHeight(), size = 256 * chunk.getHeight();
+        byte[] cells = CELLS.get();
+        if (cells == null || cells.length < size) CELLS.set(cells = new byte[size]);
+        double[] ground = h;
+        if (rivers != null) {
+            ground = h.clone();
+            water = water.clone();
+            for (int q = 0; q < 256; q++) {
+                if (rivers[q] == null) continue;
+                int k = (q / 16 + 1) * 18 + q % 16 + 1;
+                ground[k] = rivers[q][0];
+                water[k] = Math.max(rivers[q][1], rivers[q][0] + 1);
+            }
+        }
+        ChunkPos pos = chunk.getPos();
+        float[] rim = new float[256];
+        List<float[]> wet = new java.util.ArrayList<>();
+        int[] range = engine.caves().cut(pos.getMinBlockX(), pos.getMinBlockZ(), minY, ground, water, StructureGround.solid(structures, pos), cells, rim, wet, col);
+        if (range == null) range = new int[]{Integer.MAX_VALUE, Integer.MIN_VALUE};
+        StructureGround.hall(structures, pos, minY, ground, cells, range);
+        if (range[0] > range[1]) return;
+        // (Asked at the corners, which neighbouring chunks share, so that ice and basalt do not end in a straight line.)
+        double[] warmth = new double[4], volcano = new double[4], shore = new double[4], salt = new double[4];
+        int[] biome = new int[4];
+        double green = 0;
+        for (int q = 0; q < 4; q++) {
+            float[] corner = engine.caves().corner(pos.x + q % 2, pos.z + q / 2, col);
+            warmth[q] = corner[0];
+            volcano[q] = corner[1];
+            biome[q] = (int) corner[3];
+            shore[q] = corner[4];
+            salt[q] = corner[5];
+            green += corner[2] / 4;
+        }
+        CaveDress dress = new CaveDress(chunk, cells, warmth, volcano, shore, salt, biome, wet);
+        boolean[] open = new boolean[256];
+        for (int y = range[1]; y >= range[0]; y--) {
+            for (int q = 0, at = (y - minY) * 256; q < 256; q++, at++) {
+                byte what = cells[at];
+                boolean above = open[q];
+                open[q] = what != Caves.ROCK && what != Caves.KEPT;
+                if (what == Caves.ROCK) continue;
+                cells[at] = Caves.ROCK;
+                if (what == Caves.KEPT) continue;
+                int lx = q % 16, lz = q / 16;
+                setBlock(chunk, lx, y, lz, what == Caves.WATER ? WATER : what == Caves.LAVA ? LAVA : CAVE_AIR);
+                if (ocean.getFirstAvailable(lx, lz) == y + 1) {
+                    ocean.update(lx, y, lz, CAVE_AIR);
+                    surface.update(lx, y, lz, CAVE_AIR);
+                }
+                if (what == Caves.CRYSTAL) {
+                    dress.gems(lx, y, lz);
+                    continue;
+                }
+                if (what != Caves.AIR) continue;
+                boolean down = y > minY && cells[at - 256] == Caves.ROCK;
+                boolean side = lx > 0 && cells[at - 1] == Caves.ROCK || lx < 15 && cells[at + 1] == Caves.ROCK || lz > 0 && cells[at - 16] == Caves.ROCK || lz < 15 && cells[at + 16] == Caves.ROCK;
+                if (above && !down && !side) continue;
+                int depth = (int) ground[(lz + 1) * 18 + lx + 1] - y, country = engine.caves().country(pos.getMinBlockX() + lx, y, pos.getMinBlockZ() + lz, green);
+                dress.walls(lx, y, lz, depth, country);
+                if (!above) dress.roof(lx, y + 1, lz, depth, country);
+                if (down) dress.floor(lx, y - 1, lz, depth, country);
+            }
+        }
+        dress.threads();
+        dress.rims(rim, ground, water);
     }
 
     @Override
@@ -424,15 +550,20 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 for (int y = minY; y <= Math.min(bedrockTop, top); y++) setBlock(chunk, lx, y, lz, BEDROCK);
                 // Plain stone is there already up to filled: only what differs from it is set.
                 int layers = top - res.layers();
+                double border = slateBorder(bx + lx, bz + lz);
+                for (int y = Math.max(bedrockTop + 1, (int) Math.floor(Math.min(0, border - SPOTS))), up = Math.min(Math.min(filled, layers + 1) - 1, (int) Math.ceil(Math.max(0, border + SPOTS))); y <= up; y++) {
+                    boolean slate = slate(border, bx + lx, y, bz + lz);
+                    if (slate != y < 0) setBlock(chunk, lx, y, lz, slate ? DEEPSLATE : STONE);
+                }
                 for (int y = Math.max(bedrockTop + 1, Math.min(filled, layers + 1)); y <= top; y++) {
-                    BlockState plain = y < 0 ? DEEPSLATE : STONE, state;
+                    BlockState plain = slate(border, bx + lx, y, bz + lz) ? DEEPSLATE : STONE, state;
                     if (y == top) state = topBlock;
                     else if (y <= layers) state = plain;
                     else {
                         int m = Surface.below(res, bx + lx, bz + lz, y);
                         state = m == Surface.STONE ? plain : BLOCKS[m];
                     }
-                    if (y >= filled || state != plain) setBlock(chunk, lx, y, lz, state);
+                    if (y >= filled || state != (y < 0 ? DEEPSLATE : STONE)) setBlock(chunk, lx, y, lz, state);
                 }
                 int w = 3 * (lz * 16 + lx);
                 if (wall[w] > 0 && !res.cliff() && waterTop <= top) {
@@ -504,6 +635,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 }
             }
         }
+        caves(chunk, engine, structures, h, water, caves, ocean, surface, col);
         if (hollows != null) {
             for (int[] c : hollows) hollow(chunk, h, water, c);
             for (int[] c : hollows) light(chunk, c, bx + c[0], bz + c[1]);
@@ -573,6 +705,21 @@ public final class TellusChunkGenerator extends ChunkGenerator {
         }
     }
 
+    private static final dev.tellus.engine.Noise SLATE = new dev.tellus.engine.Noise(0x51A7EL);
+    /** So far from their border stone and deepslate lie in each other in spots. */
+    private static final int SPOTS = 8;
+
+    /** Up to which height there is deepslate: no level line, but hills and tongues, some seventeen blocks up and down. */
+    private static double slateBorder(int x, int z) {
+        return 1 + 9 * SLATE.sample(x / 74.0, z / 74.0) + 5 * SLATE.sample(x / 25.0 + 90, z / 25.0) + 2.5 * SLATE.sample(x / 8.0, z / 8.0 + 90);
+    }
+
+    private static boolean slate(double border, int x, int y, int z) {
+        double off = border - y;
+        if (off > SPOTS || off < -SPOTS) return off > 0;
+        return off > 0 != SLATE.sample(x / 9.0 + 0.12 * y + 300, z / 9.0 - 0.11 * y) > 0.5 + 0.05 * Math.abs(off);
+    }
+
     /**
      * Puts ready sections of plain stone wherever the whole section is under the ground (lowest: the
      * lowest top of the chunk); block by block this took a fifth of all the time. Returns the height
@@ -592,6 +739,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     }
 
     static void setBlock(ChunkAccess chunk, int lx, int y, int lz, BlockState state) {
+        // (Like vanilla: outside the world nothing is put.)
+        if (y < chunk.getMinBuildHeight() || y >= chunk.getMaxBuildHeight()) return;
         LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(y));
         section.setBlockState(lx, y & 15, lz, state, false);
     }

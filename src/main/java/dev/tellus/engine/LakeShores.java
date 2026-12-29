@@ -230,7 +230,7 @@ final class LakeShores {
 
     private double seaside(int i, int j) {
         long n = id(i, j);
-        Float known = seaside.get(n);
+        Float known = seaside.get(Hash.mix(n));
         if (known != null) return known;
         double sea = 0, hollow = 0;
         for (int a = -5; a <= 5; a++) {
@@ -244,11 +244,15 @@ final class LakeShores {
         }
         float s = (float) (sea * (1 - hollow));
         if (seaside.size() > 65536) seaside.clear();
-        seaside.put(n, s);
+        seaside.put(Hash.mix(n), s);
         return s;
     }
 
     private final java.util.concurrent.ConcurrentHashMap<Long, Float> seaside = new java.util.concurrent.ConcurrentHashMap<>();
+
+    void forget() {
+        seaside.clear();
+    }
 
     /** Hills keep this far from lakes at most. */
     private static final double LAKE_ROOM = 300;

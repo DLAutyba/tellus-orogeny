@@ -14,6 +14,9 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * Gaillard, Benes, Guerin, Galin, Rohmer and Cani (I3D 2019). The code here is our own.
  */
 final class Valleys {
+    /** Stands for this in what a thread remembers: a reference to the owner itself would keep a closed world in memory. */
+    final Object mark = new Object();
+
     /** Distance between valleys of each size, in blocks. */
     private static final double[] SPACING = {560, 240, 104, 46};
     /** How far down from the crest (0 on it, 1 at the foot) valleys of a size have their full depth. */
@@ -56,7 +59,7 @@ final class Valleys {
         // The valleys that can reach into the cell looked at last, for each size: columns come in runs.
         private final Line[][] near = new Line[SIZES][25];
         private final int[] count = new int[SIZES], ni = new int[SIZES], nj = new int[SIZES];
-        private Valleys owner;
+        private Object owner;
         /** For the places that have to be worked out on the way, so that they leave the above alone. */
         private State inner;
 
@@ -197,8 +200,8 @@ final class Valleys {
         // (The lines wind instead of running straight from place to place.)
         double px = x + 0.24 * s * bends.sample(x * f, z * f), pz = z + 0.24 * s * bends.sample(x * f + 57.3, z * f - 91.8);
         int ci = (int) Math.floor(px / s), cj = (int) Math.floor(pz / s);
-        if (st.owner != this) {
-            st.owner = this;
+        if (st.owner != mark) {
+            st.owner = mark;
             java.util.Arrays.fill(st.count, -1);
         }
         if (st.count[size] < 0 || st.ni[size] != ci || st.nj[size] != cj) gather(size, ci, cj, st);

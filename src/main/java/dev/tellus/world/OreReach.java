@@ -53,6 +53,8 @@ final class OreReach extends PlacementFilter {
         int at = steps.size();
         while (at > 0 && steps.get(at - 1) instanceof BiomeFilter) at--;
         steps.add(at, new OreReach(ore.size));
+        OreCountry country = OreCountry.of(ore);
+        if (country != null) steps.add(at, country);
         return Holder.direct(new PlacedFeature(Holder.direct(new ConfiguredFeature<>(QuickOre.ORE, ore)), List.copyOf(steps)));
     }
 

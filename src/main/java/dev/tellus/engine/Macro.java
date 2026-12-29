@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * apart, kept, and joined smoothly in between (in value and in slope).
  */
 final class Macro {
+    /** Stands for this in what a thread remembers: a reference to the owner itself would keep a closed world in memory. */
+    final Object mark = new Object();
+
     static final int STEP = 64;
     /** Cells per tile side: a tile covers 2048 x 2048 blocks. */
     private static final int CELLS = 32, SIDE = CELLS + 3, COARSE = CELLS / 2 + 3;
@@ -53,13 +56,13 @@ final class Macro {
         final Tile[] tiles = new Tile[16];
         final Lines.Near[][] lines = new Lines.Near[4][];
         final long[] square = new long[4];
-        Macro owner;
+        Object owner;
 
         void of(Macro m) {
-            if (owner == m) return;
+            if (owner == m.mark) return;
             java.util.Arrays.fill(tiles, null);
             java.util.Arrays.fill(lines, null);
-            owner = m;
+            owner = m.mark;
         }
     }
 
@@ -153,7 +156,7 @@ final class Macro {
 
     /** True distance to the nearest of the lines number {@code line}: between the points of a tile everything else is rounded. */
     double distance(int line, double x, double z, Sample by) {
-        return near(x, z, by)[line].distance(x, z);
+        return near(x, z, by)[line].distance(lines[line], x, z);
     }
 
     private Lines.Near[] near(double x, double z, Sample by) {
@@ -166,6 +169,10 @@ final class Macro {
             recent.square[slot] = square;
         }
         return recent.lines[slot];
+    }
+
+    Lines line(int n) {
+        return lines[n];
     }
 
     /** The lines around a square, for {@link #single}. */

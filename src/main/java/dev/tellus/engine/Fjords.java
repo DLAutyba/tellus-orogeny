@@ -55,7 +55,7 @@ final class Fjords {
     Line[] near(int x, int z) {
         if (engine.settings().country().fjords() <= 0) return NONE;
         int i = Math.floorDiv(x, SQUARE), j = Math.floorDiv(z, SQUARE);
-        long key = (long) i << 32 | j & 0xffffffffL;
+        long key = Hash.key(i, j);
         Line[] l = squares.get(key);
         if (l != null) return l;
         double x0 = i * (double) SQUARE - REACH, z0 = j * (double) SQUARE - REACH, x1 = x0 + SQUARE + 2 * REACH, z1 = z0 + SQUARE + 2 * REACH;
@@ -73,7 +73,7 @@ final class Fjords {
 
     /** The lines that begin in a cell: the fjord first, then its arms. */
     Line[] of(int i, int j) {
-        long key = (long) i << 32 | j & 0xffffffffL;
+        long key = Hash.key(i, j);
         Line[] l = made.get(key);
         if (l != null) return l;
         if (made.size() > 16384) made.clear();
@@ -106,7 +106,7 @@ final class Fjords {
     }
 
     private Trunk trunk(int i, int j) {
-        long key = (long) i << 32 | j & 0xffffffffL;
+        long key = Hash.key(i, j);
         Trunk t = trunks.get(key);
         if (t != null) return t;
         if (trunks.size() > 32768) trunks.clear();

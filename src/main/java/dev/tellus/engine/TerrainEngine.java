@@ -8,8 +8,11 @@ package dev.tellus.engine;
  * the caller, so many threads can sample one engine at once (C2ME).
  */
 public final class TerrainEngine {
+    /** Stands for this engine in what a thread remembers: a reference to the engine itself would keep a closed world in memory. */
+    public final Object mark = new Object();
+
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 85;
+    public static final int ALGORITHM_VERSION = 86;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -81,7 +84,7 @@ public final class TerrainEngine {
         /** The tile of {@link Erosion} used last. */
         float[] wornTile;
         long wornKey;
-        Erosion wornOwner;
+        Object wornOwner;
         /** The biome, but for rivers and lakes the one of the land around them (filled in with the biome). */
         public int country;
         /** The kind of ground by a river or in a dry bed ({@link Surface#BAR} and others), or 0. */
@@ -145,14 +148,14 @@ public final class TerrainEngine {
         private Column inner;
         // River pieces near the last sampled 64-block cell; columns are sampled in runs.
         final Water water = new Water();
-        Hydrology riverOwner;
+        Object riverOwner;
         java.util.List<Gorges.Gorge> gorges;
         /** Whether this is in a canyon or a gorge or right by it: each has a rock of its own, see {@link Surface#family}. */
         public boolean canyon;
         long riverCell = Long.MIN_VALUE;
         /** Whether far below sea level there may be a lake or sediment in the cell instead of the sea. */
         private boolean deepFilled;
-        private Hydrology deepOwner;
+        private Object deepOwner;
         private long deepCell;
         java.util.List<RiverPiece> rivers;
         /** Lake nodes near that cell: x, z of each. */
@@ -219,6 +222,7 @@ public final class TerrainEngine {
         this.gorges = new Gorges(seed, this);
         this.seaFloor = new SeaFloor(Hash.derive(seed, 59), macro);
         this.seaCliffs = new SeaCliffs(Hash.derive(seed, 60), this);
+        this.caves = new Caves(Hash.derive(seed, 61), this, settings.room().bottom);
         this.fjords = new Fjords(Hash.derive(seed, 58), this);
     }
 
@@ -233,6 +237,11 @@ public final class TerrainEngine {
     private final long weatherSeed;
 
     /** At what height a world of the usual height is like this one at y: see {@link Climate#usual}. */
+    /** The caves under the ground. */
+    public Caves caves() {
+        return caves;
+    }
+
     public double usual(double y) {
         return climate.usual(y);
     }
@@ -263,6 +272,7 @@ public final class TerrainEngine {
         fjords.release();
         seaFloor.release();
         seaCliffs.release();
+        caves.release();
         climate.release();
         macro.release();
         valleys.release();
@@ -363,6 +373,11 @@ public final class TerrainEngine {
         return climate.wind(x, z);
     }
 
+    /** How near a volcano a sampled column is, 0..1. */
+    public double volcanoAt(Column c) {
+        return c.volcano.volcano == null ? 0 : c.volcano.part;
+    }
+
     /** Temperature at the ground of a column whose climate is filled in. */
     public double temperatureAt(Column c) {
         return climate.at(c.temperature, c.height);
@@ -402,6 +417,7 @@ public final class TerrainEngine {
     private final Fjords fjords;
     private final SeaFloor seaFloor;
     private final SeaCliffs seaCliffs;
+    private final Caves caves;
 
     Fjords fjords() {
         return fjords;
@@ -457,10 +473,10 @@ public final class TerrainEngine {
         // in the land is no sea: a lake stands there, or sediment has filled it up.)
         // The spurs of a volcano count too, or its island would end in a wall where the floor under them gets that deep.
         if (Math.max(out.height, out.baseHeight) < sea - 32) {
-            if (out.deepOwner != hydrology || out.deepCell != cell) {
+            if (out.deepOwner != hydrology.mark || out.deepCell != cell) {
                 int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
                 out.deepFilled = hydrology.shores.filled(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
-                out.deepOwner = hydrology;
+                out.deepOwner = hydrology.mark;
                 out.deepCell = cell;
             }
             if (!out.deepFilled) {
@@ -470,12 +486,12 @@ public final class TerrainEngine {
                 return;
             }
         }
-        if (out.riverOwner != hydrology || out.riverCell != cell) {
+        if (out.riverOwner != hydrology.mark || out.riverCell != cell) {
             int cx = Math.floorDiv(x, RIVER_CELL) * RIVER_CELL, cz = Math.floorDiv(z, RIVER_CELL) * RIVER_CELL;
             out.rivers = hydrology.reaches.collect(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
             out.lakes = hydrology.shores.lakesNear(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
             out.gorges = gorges.near(cx, cz, cx + RIVER_CELL - 1, cz + RIVER_CELL - 1);
-            out.riverOwner = hydrology;
+            out.riverOwner = hydrology.mark;
             out.riverCell = cell;
         }
         out.lakeAir = Math.max(LakeShores.lakeAir(x, z, out.lakes), hydrology.shores.lakeWind(x, z));
@@ -597,7 +613,7 @@ public final class TerrainEngine {
     public java.util.List<Grotto> grottoes(int x0, int z0, int x1, int z1, Column c) {
         java.util.List<Grotto> out = java.util.List.of();
         long cell = ((long) Math.floorDiv(x0, RIVER_CELL) << 32) | (Math.floorDiv(z0, RIVER_CELL) & 0xffffffffL);
-        if (c.riverOwner != hydrology || c.riverCell != cell) return out;
+        if (c.riverOwner != hydrology.mark || c.riverCell != cell) return out;
         for (RiverPiece p : c.rivers) {
             if (p.seep == null) continue;
             double sx = p.x[p.segs / 2], sz = p.z[p.segs / 2];
@@ -738,13 +754,13 @@ public final class TerrainEngine {
             // (The side valleys cut into the outer slopes and leave passes further in.)
             // (Some massifs stand out over the rest: else all tops were alike and blunt. See ranges.)
             double chief = MathUtil.smoothstep(-0.02, 0.3, mountains.fbm(x + 31_000, z - 12_000, 1 / (2300 * broad), 2));
-            double open = openness(lines[2].distance(x, z)) * (1 + 0.1 * chief);
+            double open = openness(lines[2].distance(macro.line(2), x, z)) * (1 + 0.1 * chief);
             // (The front of a belt runs out into a long foot: with the same curve twice it was a wall along a line.)
             double most = MathUtil.lerp(0.55, up, ps.uplift) * (0.35 + 0.65 * land) * open
                     // The outer ranges stand higher than the high plain between them.
                     * (1 + 0.35 * MathUtil.smoothstep(0.02, 0.25, ps.beltCore) * (1 - tableland))
                     * (s.mountainHeight() + s.titanHeight() * titan) * (1 - 0.25 * gentle);
-            ranges(x, z, mx, mz, lines[0].distance(x, z), lines[1].distance(x, z), most, gentle, crestNoise(mx, mz, ps), range);
+            ranges(x, z, mx, mz, lines[0].distance(macro.line(0), x, z), lines[1].distance(macro.line(1), x, z), most, gentle, crestNoise(mx, mz, ps), range);
             // Passes: the side valleys cut through the crests between the summits, not through a summit. (Where one met a
             // summit by chance, a blunt hump was left of it.)
             most *= 1 - bay * MathUtil.lerp(MathUtil.smoothstep(0.4, 0.95, ps.uplift), 0.5, 0.24) * (1 - 0.92 * MathUtil.smoothstep(0.3, 0.7, range[0]));
@@ -772,7 +788,7 @@ public final class TerrainEngine {
             double half = MathUtil.lerp(0.5 + 0.8 * relief.fbm(x - 15_000, z + 52_000, 1.0 / 5200, 2), 1400, 2600) * (0.35 + 0.65 * old);
             old *= (1 - MathUtil.smoothstep(0.05, 1, Math.abs(axis) / half)) * (1 - MathUtil.smoothstep(0.16, 0.24, Math.abs(line)));
             if (old > 0) {
-                double open = openness(lines[2].distance(x, z));
+                double open = openness(lines[2].distance(macro.line(2), x, z));
                 oldRidges(x, z, mx, mz, axis, range);
                 double height = 0.62 * s.mountainHeight() * old * range[0] * open;
                 mountain += height;

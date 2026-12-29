@@ -13,6 +13,9 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * depends on the seed and the square alone.
  */
 final class Volcanoes {
+    /** Stands for this in what a thread remembers: a reference to the owner itself would keep a closed world in memory. */
+    final Object mark = new Object();
+
     private static final int CELL = 2600;
     /** Kept: any 64 x 64 squares side by side. */
     private static final int WINDOW = 6, SLOTS = 1 << 2 * WINDOW;
@@ -49,7 +52,7 @@ final class Volcanoes {
 
         private final Volcano[] near = new Volcano[9];
         private int count, ci, cj;
-        private Volcanoes owner;
+        private Object owner;
     }
 
     private final long seed;
@@ -72,7 +75,7 @@ final class Volcanoes {
     /** craters: with the small ones too. */
     void at(double x, double z, boolean craters, State st) {
         int ci = (int) Math.floor(x / CELL), cj = (int) Math.floor(z / CELL);
-        if (st.owner != this || st.ci != ci || st.cj != cj) gather(ci, cj, st);
+        if (st.owner != mark || st.ci != ci || st.cj != cj) gather(ci, cj, st);
         st.part = st.lift = st.up = 0;
         st.volcano = null;
         for (int k = 0; k < st.count; k++) {
@@ -103,7 +106,7 @@ final class Volcanoes {
     }
 
     private void gather(int ci, int cj, State st) {
-        st.owner = this;
+        st.owner = mark;
         st.ci = ci;
         st.cj = cj;
         st.count = 0;

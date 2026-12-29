@@ -106,7 +106,7 @@ final class SeaFloor {
 
     private double[][][] near(int x, int z) {
         int i = Math.floorDiv(x, NEAR), j = Math.floorDiv(z, NEAR);
-        long key = (long) i << 32 | j & 0xffffffffL;
+        long key = Hash.key(i, j);
         double[][][] found = squares.get(key);
         if (found != null) return found;
         double x0 = i * (double) NEAR - 125, z0 = j * (double) NEAR - 125, x1 = x0 + NEAR + 250, z1 = z0 + NEAR + 250;
@@ -129,7 +129,7 @@ final class SeaFloor {
 
     /** A canyon from the edge of the shelf down the slope, always away from the coast, with a little sway. */
     private double[][] line(int i, int j) {
-        long key = (long) i << 32 | j & 0xffffffffL;
+        long key = Hash.key(i, j);
         double[][] l = lines.get(key);
         if (l != null) return l;
         if (lines.size() > 32768) lines.clear();

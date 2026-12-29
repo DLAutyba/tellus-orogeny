@@ -31,6 +31,8 @@ public final class TellusBiomeSource extends BiomeSource {
 
     /** By {@link Biomes} number. */
     private final Holder<Biome>[] biomes;
+    /** Those of the caves, by what {@link dev.tellus.engine.Caves#country} gives; none for plain rock. */
+    private final Holder<Biome>[] below;
     private volatile TerrainEngine engine;
     private final java.util.concurrent.atomic.AtomicLongArray fields = new java.util.concurrent.atomic.AtomicLongArray(128 * 128);
     /** (One for all worlds, see the scratch of {@link TellusChunkGenerator}.) */
@@ -42,6 +44,8 @@ public final class TellusBiomeSource extends BiomeSource {
         for (int b = 0; b < biomes.length; b++) {
             biomes[b] = registry.getOrThrow(ResourceKey.create(Registries.BIOME, ResourceLocation.parse(Biomes.name(b))));
         }
+        below = new Holder[]{null, registry.getOrThrow(net.minecraft.world.level.biome.Biomes.LUSH_CAVES),
+                registry.getOrThrow(net.minecraft.world.level.biome.Biomes.DRIPSTONE_CAVES), registry.getOrThrow(net.minecraft.world.level.biome.Biomes.DEEP_DARK)};
     }
 
     void bind(TerrainEngine engine) {
@@ -56,20 +60,20 @@ public final class TellusBiomeSource extends BiomeSource {
 
     @Override
     protected Stream<Holder<Biome>> collectPossibleBiomes() {
-        return Arrays.stream(biomes);
+        return Stream.concat(Arrays.stream(biomes), Arrays.stream(below, 1, below.length));
     }
 
     @Override
     public Holder<Biome> getNoiseBiome(int qx, int qy, int qz, Climate.Sampler sampler) {
         TerrainEngine e = engine;
         if (e == null) return biomes[Biomes.PLAINS];
-        // One biome from bottom to top: one engine sample per column, cached, since the game asks
+        // One biome from top to bottom, down to the caves: one engine sample per column, cached, since the game asks
         // for every 4-block cell of every section.
         Cache c = cache.get();
         int slot = (qx & 7) | (qz & 7) << 3;
         long key = (long) qx << 32 | (qz & 0xFFFFFFFFL);
-        if (c.engine != e) {
-            c.engine = e;
+        if (c.engine != e.mark) {
+            c.engine = e.mark;
             Arrays.fill(c.values, (byte) -1);
         }
         if (c.keys[slot] != key || c.values[slot] < 0) {
@@ -77,6 +81,13 @@ public final class TellusBiomeSource extends BiomeSource {
             e.sampleFar(x, z, c.column);
             c.keys[slot] = key;
             c.values[slot] = (byte) e.biome(x, z, c.column);
+            c.roof[slot] = (short) Math.min(Short.MAX_VALUE, Math.floor(c.column.height) - 18);
+            c.damp[slot] = (float) c.column.green;
+        }
+        int y = (qy << 2) + 2;
+        if (y < c.roof[slot]) {
+            int country = e.caves().country((qx << 2) + 2, y, (qz << 2) + 2, c.damp[slot]);
+            if (country != 0) return below[country];
         }
         return biomes[c.values[slot]];
     }
@@ -101,7 +112,9 @@ public final class TellusBiomeSource extends BiomeSource {
     private static final class Cache {
         final long[] keys = new long[64];
         final byte[] values = new byte[64];
+        final short[] roof = new short[64];
+        final float[] damp = new float[64];
         final TerrainEngine.Column column = new TerrainEngine.Column();
-        TerrainEngine engine;
+        Object engine;
     }
 }

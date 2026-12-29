@@ -14,6 +14,9 @@ import java.util.Map;
  * made first, and nothing has to be blended. Drops start from places given by the world, not the tile.
  */
 final class Erosion {
+    /** Stands for this in what a thread remembers: a reference to the owner itself would keep a closed world in memory. */
+    final Object mark = new Object();
+
     /** Size of a cell and of a tile in cells: 256 blocks. */
     private static final int CELL = 2, TILE = 128;
     private static final int STEPS = 34, SCREE = 8, MARGIN = STEPS + SCREE + 38, WIDE = TILE + 2 * MARGIN, ROW = TILE + 1;
@@ -70,10 +73,10 @@ final class Erosion {
     double at(int x, int z, TerrainEngine.Column out) {
         int tx = Math.floorDiv(x, TILE * CELL), tz = Math.floorDiv(z, TILE * CELL);
         long key = (long) tx << 32 | tz & 0xffffffffL;
-        if (out.wornOwner != this || out.wornKey != key) {
+        if (out.wornOwner != mark || out.wornKey != key) {
             out.wornTile = tile(tx, tz, key);
             out.wornKey = key;
-            out.wornOwner = this;
+            out.wornOwner = mark;
         }
         float[] c = out.wornTile;
         double u = (x + 0.5) / CELL - (double) tx * TILE, v = (z + 0.5) / CELL - (double) tz * TILE;

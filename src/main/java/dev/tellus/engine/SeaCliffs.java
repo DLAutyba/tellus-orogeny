@@ -8,6 +8,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * what it was. By rivers, lakes and fjords there is none of it: there the valley runs out to the sea.
  */
 final class SeaCliffs {
+    /** Stands for this in what a thread remembers: a reference to the owner itself would keep a closed world in memory. */
+    final Object mark = new Object();
+
     /** At most one stack, and at most one cave, in each square of so many blocks. */
     private static final int STACK = 52, CAVE = 64, ROCK = 8;
     /** How far a stack, and a cave from its mouth, reaches. */
@@ -25,7 +28,7 @@ final class SeaCliffs {
 
     /** What belongs to a column: the tile it last used, and the last answer of {@link #look}. (By thread it kept every world alive that had been looked at.) */
     static final class Near {
-        SeaCliffs owner;
+        Object owner;
         final TerrainEngine.Column column = new TerrainEngine.Column();
         long key;
         float[] tile;
@@ -62,7 +65,7 @@ final class SeaCliffs {
 
     private float land(int i, int j, Near n) {
         int ti = Math.floorDiv(i, SIDE), tj = Math.floorDiv(j, SIDE);
-        long key = ((long) ti << 32) | (tj & 0xffffffffL);
+        long key = Hash.key(ti, tj);
         if (n.tile == null || n.key != key) {
             float[] t = land.get(key);
             if (t == null) {
@@ -83,8 +86,8 @@ final class SeaCliffs {
     private Near look(double x, double z, TerrainEngine.Column out) {
         Near n = out.shoreline;
         if (n == null) n = out.shoreline = new Near();
-        if (n.owner != this) {
-            n.owner = this;
+        if (n.owner != mark) {
+            n.owner = mark;
             n.tile = null;
         }
         double px = x / STEP, pz = z / STEP;
@@ -230,7 +233,7 @@ final class SeaCliffs {
         int ci = Math.floorDiv(x, ROCK), cj = Math.floorDiv(z, ROCK);
         for (int i = ci - 1; i <= ci + 1; i++) {
             for (int j = cj - 1; j <= cj + 1; j++) {
-                long key = ((long) i << 32) | (j & 0xffffffffL);
+                long key = Hash.key(i, j);
                 double[] s = rocks.get(key);
                 if (s == null) {
                     s = newRock(i, j, out);
@@ -298,7 +301,7 @@ final class SeaCliffs {
 
     /** The stack or the cave of a square, or nothing. Worked out from the coast alone, so that every column knows the same. */
     private double[] made(ConcurrentHashMap<Long, double[]> all, int i, int j, boolean stack, TerrainEngine.Column out) {
-        long key = ((long) i << 32) | (j & 0xffffffffL);
+        long key = Hash.key(i, j);
         double[] s = all.get(key);
         if (s == null) {
             s = stack ? newStack(i, j, out) : newCave(i, j, out);

@@ -76,8 +76,10 @@ public final class RiverCurrent {
         long key = ChunkPos.asLong(cx, cz);
         Field f = known.get(key);
         if (f != null) return f;
-        if (known.size() > 2000) known.clear();
-        known.put(key, SOON);
+        // (Only a part goes: with all of it every river would stand still for a moment.)
+        if (known.size() > 2000) known.keySet().removeIf(k -> java.util.concurrent.ThreadLocalRandom.current().nextInt(4) == 0);
+        f = known.putIfAbsent(key, SOON);
+        if (f != null) return f;
         TerrainEngine engine = generator.engine(level.getChunkSource().randomState());
         Util.backgroundExecutor().execute(() -> {
             Field made = NONE;

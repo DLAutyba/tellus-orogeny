@@ -159,6 +159,64 @@ final class StructureGround {
                 || s.step() == GenerationStep.Decoration.UNDERGROUND_DECORATION && s.terrainAdaptation() == TerrainAdjustment.BEARD_BOX;
     }
 
+    /** A lost city: it stands in a hall of its own. */
+    private static boolean lost(Structure s) {
+        return s.step() == GenerationStep.Decoration.UNDERGROUND_DECORATION && s.terrainAdaptation() == TerrainAdjustment.BEARD_BOX;
+    }
+
+    /** At most so far around the houses of a lost city its hall reaches. */
+    private static final int HALL = 20;
+    /** Bays and noses in the walls of the halls, and higher and lower places in their vaults. */
+    private static final dev.tellus.engine.Noise BAYS = new dev.tellus.engine.Noise(0x4A11L);
+
+    /** Hollows out the hall of a lost city: air over the floor of each of its houses, a vault above, rock under them. */
+    static void hall(StructureManager structures, ChunkPos pos, int minY, double[] h, byte[] cells, int[] range) {
+        List<int[]> boxes = null;
+        for (StructureStart start : structures.startsForStructure(pos, StructureGround::lost)) {
+            for (StructurePiece piece : start.getPieces()) {
+                if (!piece.isCloseToChunk(pos, HALL)) continue;
+                if (boxes == null) boxes = new ArrayList<>();
+                BoundingBox b = piece.getBoundingBox();
+                boxes.add(new int[]{b.minX(), b.minY() + (piece instanceof PoolElementStructurePiece p ? p.getGroundLevelDelta() : 0), b.minZ(), b.maxX(), b.maxY(), b.maxZ()});
+            }
+        }
+        if (boxes == null) return;
+        for (int q = 0; q < 256; q++) {
+            int x = pos.getMinBlockX() + q % 16, z = pos.getMinBlockZ() + q / 16, roof = (int) Math.floor(h[(q / 16 + 1) * 18 + q % 16 + 1]) - COVER, under = Integer.MIN_VALUE;
+            for (int[] b : boxes) if (x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5]) under = under == Integer.MIN_VALUE ? b[1] : Math.min(under, b[1]);
+            double reach = Math.clamp(11 + 13 * BAYS.sample(x / 23.0, z / 23.0) + 5 * BAYS.sample(x / 9.0 + 40, z / 9.0), 5, HALL - 1);
+            double vault = Math.clamp(9 + 8 * BAYS.sample(x / 19.0 + 80, z / 19.0) + 3 * BAYS.sample(x / 7.0, z / 7.0 + 80), 4, 17);
+            for (int[] b : boxes) {
+                double ox = Math.max(0, Math.max(b[0] - x, x - b[3])), oz = Math.max(0, Math.max(b[2] - z, z - b[5])), off = (ox * ox + oz * oz) / (reach * reach);
+                if (off >= 1.3) continue;
+                int floor = Math.max(minY + 5, Math.max(b[1], under)), top = Math.min(roof, (int) (b[4] + vault));
+                for (int y = floor; y <= top; y++) {
+                    // (The wall leans in towards the vault; nothing of this touches the houses themselves.)
+                    double up = Math.max(0, (y - b[4] + 6) / (vault + 6)), in = off + (off > 0 || y > b[4] ? up * up : 0);
+                    if (in > 0.35 && in * (1 + 0.2 * BAYS.sample(x / 7.0 + 0.16 * y, z / 7.0 - 0.14 * y)) > 1) continue;
+                    cells[(y - minY) * 256 + q] = dev.tellus.engine.Caves.AIR;
+                    range[0] = Math.min(range[0], y);
+                    range[1] = Math.max(range[1], y);
+                }
+            }
+        }
+    }
+
+    /** Boxes the caves of a chunk stay out of: buildings on the ground and halls below it, with some rock around them. */
+    static List<int[]> solid(StructureManager structures, ChunkPos pos) {
+        List<int[]> out = List.of();
+        for (StructureStart start : structures.startsForStructure(pos, s -> halls(s) || s.step() == GenerationStep.Decoration.SURFACE_STRUCTURES)) {
+            if (lost(start.getStructure())) continue;
+            for (StructurePiece piece : start.getPieces()) {
+                if (!piece.isCloseToChunk(pos, 5)) continue;
+                if (out.isEmpty()) out = new ArrayList<>();
+                BoundingBox b = piece.getBoundingBox();
+                out.add(new int[]{b.minX() - 4, b.minY() - 5, b.minZ() - 4, b.maxX() + 4, b.maxY() + 4, b.maxZ() + 4});
+            }
+        }
+        return out;
+    }
+
     /** Brings halls down until all of them lie in the rock: under the deep sea they stood open on its floor. Null where there is no room for them. */
     private static StructureStart bury(Structure s, StructureStart start, int bottom, TerrainEngine engine, TerrainEngine.Column c) {
         int down = 0, low = Integer.MAX_VALUE;
