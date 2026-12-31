@@ -393,7 +393,7 @@ public final class Surface {
             double ragged = 3 * (middle - 0.5) + 2.6 * (v - 0.5);
             // (The edge of the deep is no contour line.)
             if (top < sea - 18 || top < sea - 14 && top < sea - 23 + 9 * islands(0x5EF0L, x, z, 34)) {
-                topBlock = GRAVEL;
+                topBlock = own == LAKE || dryBed ? GRAVEL : seaBed(b, sea - top, slope, v, x, z, top, r);
             } else if (dryBed) {
                 topBlock = MUD;
             } else if (own == LAKE) {
@@ -412,18 +412,7 @@ public final class Surface {
                 // Delta channels: silt; the shallow bays mostly sand.
                 topBlock = v < 0.22 ? CLAY : SAND;
             } else {
-                boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.STONY_SHORE;
-                // (Broad lenses of the other kind: in patches of a few blocks the floor of cold seas was checkered.)
-                double lens = islands(0x5EF1L, x, z, 40);
-                topBlock = top >= sea && (rnd & 6) != 0 || (cold ? lens < 0.62 : lens > 0.7) ? GRAVEL : SAND;
-                // Steep flanks out at sea are bare rock; on level ground in the deep lie clay and mud, in broad fields.
-                if (top < sea - 14 && slope > 1.45 + 0.5 * (soft - 0.5)) {
-                    topBlock = rock(x, z, top, Strata.fold(x, z) + r.family);
-                } else if (top < sea - 62 && slope < 1) {
-                    double field = islands(0x5EF2L, x, z, 110);
-                    if (field > 0.62) topBlock = CLAY;
-                    else if (field < 0.34) topBlock = MUD;
-                }
+                topBlock = top >= sea && (rnd & 6) != 0 ? GRAVEL : seaBed(b, sea - top, slope, v, x, z, top, r);
             }
             filler = topBlock == STONE ? STONE : topBlock == CLAY || topBlock == MOSSY || topBlock == COBBLE || topBlock == COARSE ? GRAVEL : topBlock;
         } else if (own == STREAM && top <= nextWet + 1 || own == RIVER && (top <= nextWet + 1 || slope < 1.5 && top >= sea - 1)) {
@@ -552,6 +541,27 @@ public final class Surface {
         // (All the way down where a wall falls away: at its foot plain stone began.)
         if (r.family != 0 && r.strata == ROCK) r.strataDepth = Math.max(r.strataDepth, Math.min(MAX_LAYERS, 4 + (int) (h[k] - Math.min(Math.min(h[k + 1], h[k - 1]), Math.min(h[k + stride], h[k - stride])))));
         r.rnd = rnd;
+    }
+
+    /**
+     * The floor of the sea, by how warm the sea is and how deep: white sand in warm water, sand with lenses of gravel and clay in
+     * mild water, gravel and bare rock in cold water; far down everywhere more and more mud and clay. All of it in broad
+     * patches, each kind in places of its own: in patches of a few blocks the floor was checkered.
+     */
+    private static int seaBed(int b, int depth, double slope, double v, int x, int z, int top, Result r) {
+        double ragged = 0.07 * (v - 0.5);
+        if (depth > 8 && slope > 1.3 + 4 * ragged) return rock(x, z, top, Strata.fold(x, z) + r.family);
+        boolean warm = b == Biomes.WARM_OCEAN || b == Biomes.LUKEWARM_OCEAN || b == Biomes.DEEP_LUKEWARM_OCEAN;
+        boolean cold = b == Biomes.COLD_OCEAN || b == Biomes.DEEP_COLD_OCEAN || b == Biomes.FROZEN_OCEAN || b == Biomes.DEEP_FROZEN_OCEAN || b == Biomes.STONY_SHORE;
+        double broad = islands(0x5EF1L, x, z, 62) + ragged, other = islands(0x5EF2L, x, z, 47) + ragged;
+        // How much of the floor is that of the deep; its edge is no contour line.
+        double deep = MathUtil.smoothstep(24, 74, depth + 26 * (broad - 0.5));
+        if (other < 0.24 + 0.24 * deep) return deep > 0.45 && broad > 0.44 ? MUD : depth < 7 ? SAND : CLAY;
+        // Rock looks out where the ground swells a little or the currents sweep it bare.
+        double bare = islands(0x5EF3L, x, z, 30) + ragged;
+        if (depth > 4 && bare > (warm ? 0.8 : cold ? 0.66 : 0.72) + 0.06 * deep) return v < 0.3 ? COBBLE : v < 0.5 ? ANDESITE : v > 0.86 ? GRAVEL : rock(x, z, top, Strata.fold(x, z) + r.family);
+        if (cold) return broad < 0.6 - 0.1 * deep ? GRAVEL : SAND;
+        return broad > (warm ? 0.76 : 0.64) - 0.12 * deep ? GRAVEL : SAND;
     }
 
     /** How well plants grow in the rivers of a country: 1 in the jungle, next to nothing in ice and snow. */

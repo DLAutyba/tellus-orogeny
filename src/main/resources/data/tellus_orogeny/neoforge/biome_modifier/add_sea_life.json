@@ -1,0 +1,8 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#minecraft:is_ocean",
+  "features": [
+    "tellus_orogeny:sea_life"
+  ],
+  "step": "vegetal_decoration"
+}

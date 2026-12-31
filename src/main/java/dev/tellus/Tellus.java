@@ -47,6 +47,10 @@ public final class Tellus {
             FEATURES.register("aged_tree", AgedTreeFeature::new);
     public static final DeferredHolder<Feature<?>, dev.tellus.feature.BogPoolsFeature> BOG_POOLS =
             FEATURES.register("bog_pools", dev.tellus.feature.BogPoolsFeature::new);
+    public static final DeferredHolder<Feature<?>, dev.tellus.feature.SeaRocksFeature> SEA_ROCKS =
+            FEATURES.register("sea_rocks", dev.tellus.feature.SeaRocksFeature::new);
+    public static final DeferredHolder<Feature<?>, dev.tellus.feature.SeaLifeFeature> SEA_LIFE =
+            FEATURES.register("sea_life", dev.tellus.feature.SeaLifeFeature::new);
     public static final DeferredHolder<Feature<?>, dev.tellus.feature.PeatPlantsFeature> PEAT_PLANTS =
             FEATURES.register("peat_plants", dev.tellus.feature.PeatPlantsFeature::new);
     public static final DeferredHolder<Feature<?>, OwnTreesFeature> OWN_TREES =

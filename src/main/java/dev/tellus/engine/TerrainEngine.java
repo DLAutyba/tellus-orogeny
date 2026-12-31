@@ -12,7 +12,7 @@ public final class TerrainEngine {
     public final Object mark = new Object();
 
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 88;
+    public static final int ALGORITHM_VERSION = 89;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {

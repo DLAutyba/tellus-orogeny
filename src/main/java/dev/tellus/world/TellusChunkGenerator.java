@@ -318,6 +318,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                                 : f.is(MiscOverworldPlacements.SPRING_WATER) ? MADE.computeIfAbsent(f.value(), DeepSpring::water)
                                 : f.unwrapKey().filter(LAVA_BELOW::contains).isPresent() ? MADE.computeIfAbsent(f.value(), DeepSpring::lava)
                                 : f.is(net.minecraft.data.worldgen.placement.CavePlacements.SCULK_PATCH_DEEP_DARK) ? MADE.computeIfAbsent(f.value(), TellusChunkGenerator::lessSculk)
+                                : f.is(net.minecraft.data.worldgen.placement.AquaticPlacements.WARM_OCEAN_VEGETATION) ? MADE.computeIfAbsent(f.value(), TellusChunkGenerator::fewCorals)
                                 : ShoreRoom.isCane(f) ? MADE.computeIfAbsent(f.value(), ShoreRoom::cane)
                                 : ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), swamp ? ShoreRoom::swampTree : ShoreRoom::tree) : f));
                     }
@@ -359,6 +360,13 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     net.minecraft.world.level.levelgen.placement.BiomeFilter.biome()));
             return fewEmeralds = OreReach.on(plain);
         }
+    }
+
+    /** A quarter of the game's single corals: the reefs are our own, see SeaLifeFeature, and these filled the channels of sand between them. */
+    private static Holder<PlacedFeature> fewCorals(PlacedFeature p) {
+        List<net.minecraft.world.level.levelgen.placement.PlacementModifier> steps = new java.util.ArrayList<>(p.placement());
+        steps.add(0, net.minecraft.world.level.levelgen.placement.RarityFilter.onAverageOnceEvery(4));
+        return Holder.direct(new PlacedFeature(p.feature(), List.copyOf(steps)));
     }
 
     /** A third of the game's sculk: its many tries are meant for caves with far less open wall, and calm rock is wanted between the patches. */
