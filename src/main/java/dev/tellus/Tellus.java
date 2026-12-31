@@ -104,7 +104,16 @@ public final class Tellus {
         NeoForge.EVENT_BUS.addListener(Pregen::onServerStopping);
         NeoForge.EVENT_BUS.addListener(Tidy::onServerTick);
         NeoForge.EVENT_BUS.addListener(Tidy::onServerStopped);
+        if (net.neoforged.fml.ModList.get().isLoaded("distanthorizons")) farLand();
         LOGGER.info("Tellus Orogeny loaded");
+    }
+
+    private static void farLand() {
+        try {
+            dev.tellus.world.FarLand.listen();
+        } catch (LinkageError e) {
+            LOGGER.warn("This version of Distant Horizons is not known to Tellus; it builds the distance from chunks", e);
+        }
     }
 
     public static ResourceLocation id(String path) {

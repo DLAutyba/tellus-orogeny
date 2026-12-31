@@ -39,7 +39,7 @@ and rivers with real hydrology. Successor to DLAutyba's earlier mod Orogeny.
   marble, salt and glow-worm caves; near the surface they follow the land above. Ore everywhere, richer by land
 - Cliff vines
 
-Only for new worlds. Optional compatibility targets: C2ME, Distant Horizons, Voxy/Roxy.
+Only for new worlds. Optional compatibility targets: C2ME, Distant Horizons (3.5.0+ gets its distance straight from the engine), Voxy/Roxy.
 
 ## Download
 

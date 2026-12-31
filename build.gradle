@@ -28,6 +28,11 @@ sourceSets.main.resources {
 
 repositories {
     mavenCentral()
+    // Only the API of Distant Horizons, to compile against: see FarLand.
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
 }
 
 // Terrain preview without Minecraft: gradlew preview --args="seed=42 size=1024 scale=16"
@@ -149,6 +154,7 @@ configurations {
 
 dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    compileOnly 'maven.modrinth:distanthorizonsapi:7.4.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     // Example optional mod dependency with JEI

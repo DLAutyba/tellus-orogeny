@@ -150,6 +150,11 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             Blocks.SMOOTH_BASALT.defaultBlockState(), Blocks.MAGMA_BLOCK.defaultBlockState(), Blocks.LAVA.defaultBlockState(),
             Blocks.DEEPSLATE.defaultBlockState()};
 
+    /** The block for a number of {@link Surface}. */
+    static BlockState block(int number) {
+        return BLOCKS[number];
+    }
+
     private final EngineSettings settings;
     private final int algorithmVersion;
     /** Chunks around spawn to generate when the world first starts (0: none). Shapes nothing. */
@@ -265,7 +270,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                                  net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates) {
         TerrainEngine engine = engine(state.randomState()); // biomes come from the engine: bind it before structures look
         super.createStructures(registries, state, structures, chunk, templates);
-        StructureGround.keepDry(chunk, engine);
+        StructureGround.keepDry(chunk, engine, (structure, pos) -> structure.generate(registries, this, biomeSource, state.randomState(), templates,
+                state.getLevelSeed(), pos, 0, chunk, structure.biomes()::contains));
     }
 
     /** By the biome's own settings; the values hold no reference to their keys. */

@@ -18,12 +18,16 @@ public final class WorldOptions {
     }
 
     private static final ModConfigSpec.EnumValue<Often> BUILDINGS;
+    /** Whether Distant Horizons gets its distance from the engine: see {@link FarLand}. */
+    static final ModConfigSpec.BooleanValue FAR_LAND;
     public static final ModConfigSpec SPEC;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         BUILDINGS = b.comment("Bridges, camps, fishers' huts, ruins and wells on new land. In a world with Generate Structures off there are none.")
                 .translation("tellus_orogeny.configuration.small_buildings").defineEnum("small_buildings", Often.USUAL);
+        FAR_LAND = b.comment("With Distant Horizons: the far land comes straight from Tellus, many times faster, without buildings and with trees that only look alike. Off: it is built from whole chunks. Counts after the world is opened again.")
+                .translation("tellus_orogeny.configuration.far_land").define("far_land", true);
         SPEC = b.build();
     }
 

@@ -34,6 +34,8 @@
   "tellus_orogeny.settings.river_falls.about": "How often a river comes down in a waterfall. 0% leaves none.",
   "tellus_orogeny.settings.river_fall_height.about": "More: one high fall instead of several low ones, as far as the slope allows.",
   "tellus_orogeny.settings.plateau_height": "Plateaus: %s",
+  "tellus_orogeny.configuration.far_land": "Distance for Distant Horizons",
+  "tellus_orogeny.configuration.far_land.tooltip": "The far land comes straight from Tellus, without whole chunks: much faster, but without buildings, and the trees only look alike. Off: Distant Horizons builds it itself. Counts after the world is opened again.",
   "tellus_orogeny.configuration.small_buildings": "Small buildings",
   "tellus_orogeny.configuration.small_buildings.tooltip": "Bridges, camps, fishers' huts, ruins and wells on new land. In a world with Generate Structures off there are none.",
   "tellus_orogeny.configuration.small_buildings.off": "Off",
