@@ -126,7 +126,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
     private static final BlockState BEDROCK = Blocks.BEDROCK.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
     // (Plain air: moss, azaleas and glowing vines of the game grow in no other, and lush caves stood bare.)
-    private static final BlockState CAVE_AIR = Blocks.AIR.defaultBlockState(), LAVA = Blocks.LAVA.defaultBlockState();
+    private static final BlockState CAVE_AIR = Blocks.AIR.defaultBlockState(), FROZEN = Blocks.ICE.defaultBlockState(), LAVA = Blocks.LAVA.defaultBlockState();
     private static final BlockState VINE = Blocks.CAVE_VINES_PLANT.defaultBlockState();
     private static final BlockState VINE_END = Blocks.CAVE_VINES.defaultBlockState().setValue(BlockStateProperties.BERRIES, true).setValue(GrowingPlantHeadBlock.AGE, 25); // (does not grow on)
     /** Blocks by {@link Surface} material id. */
@@ -402,7 +402,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
             green += corner[2] / 4;
         }
         CaveDress dress = new CaveDress(chunk, cells, warmth, volcano, shore, salt, biome, wet);
-        boolean[] open = new boolean[256];
+        boolean[] open = new boolean[256], airy = new boolean[256];
         for (int y = range[1]; y >= range[0]; y--) {
             for (int q = 0, at = (y - minY) * 256; q < 256; q++, at++) {
                 byte what = cells[at];
@@ -412,17 +412,26 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                 cells[at] = Caves.ROCK;
                 if (what == Caves.KEPT) continue;
                 int lx = q % 16, lz = q / 16;
-                setBlock(chunk, lx, y, lz, what == Caves.WATER ? WATER : what == Caves.LAVA ? LAVA : CAVE_AIR);
+                boolean falls = what >= Caves.FALL, runs = what > Caves.RUN, hotRun = what > Caves.HOT_RUN && what != Caves.FALL, wetCell = what == Caves.WATER || runs && !hotRun;
+                setBlock(chunk, lx, y, lz, hotRun ? LAVA.setValue(LiquidBlock.LEVEL, falls ? 8 : 8 - (what - Caves.HOT_RUN)) : falls ? WATER_FALLING : runs ? SLIDE[what - Caves.RUN] : wetCell ? WATER : what == Caves.LAVA ? LAVA : CAVE_AIR);
                 if (ocean.getFirstAvailable(lx, lz) == y + 1) {
                     ocean.update(lx, y, lz, CAVE_AIR);
-                    surface.update(lx, y, lz, CAVE_AIR);
+                    if (!wetCell) surface.update(lx, y, lz, CAVE_AIR);
                 }
+                if (what == Caves.LAVA && airy[q]) dress.crust(lx, y, lz);
+                if (wetCell) {
+                    if (y > minY && (cells[at - 256] == Caves.ROCK || cells[at - 256] == Caves.KEPT)) dress.bed(lx, y - 1, lz, (int) ground[(lz + 1) * 18 + lx + 1] - y);
+                    if (what == Caves.WATER && airy[q] && dress.freezes(lx, y, lz, (int) ground[(lz + 1) * 18 + lx + 1] - y)) setBlock(chunk, lx, y, lz, FROZEN);
+                }
+                airy[q] = what == Caves.AIR;
                 if (what == Caves.CRYSTAL) {
                     dress.gems(lx, y, lz);
                     continue;
                 }
                 if (what != Caves.AIR) continue;
-                boolean down = y > minY && cells[at - 256] == Caves.ROCK;
+                boolean down = y > minY && (cells[at - 256] == Caves.ROCK || cells[at - 256] == Caves.KEPT);
+                // (The rock that holds a pool is a floor like any other.)
+                for (int d = 1; down && d < 3 && at >= 256 * d; d++) if (cells[at - 256 * d] == Caves.KEPT) cells[at - 256 * d] = Caves.ROCK;
                 boolean side = lx > 0 && cells[at - 1] == Caves.ROCK || lx < 15 && cells[at + 1] == Caves.ROCK || lz > 0 && cells[at - 16] == Caves.ROCK || lz < 15 && cells[at + 16] == Caves.ROCK;
                 if (above && !down && !side) continue;
                 int depth = (int) ground[(lz + 1) * 18 + lx + 1] - y, country = engine.caves().country(pos.getMinBlockX() + lx, y, pos.getMinBlockZ() + lz, green);

@@ -27,6 +27,8 @@ final class CaveDress {
             CALCITE = Blocks.CALCITE.defaultBlockState(), STONE = Blocks.STONE.defaultBlockState(), COARSE = Blocks.COARSE_DIRT.defaultBlockState(),
             TIP = Blocks.POINTED_DRIPSTONE.defaultBlockState().setValue(PointedDripstoneBlock.TIP_DIRECTION, Direction.DOWN);
 
+    private static final BlockState STUMP = TIP.setValue(PointedDripstoneBlock.TIP_DIRECTION, Direction.UP);
+    private static final BlockState COLUMN = Blocks.BASALT.defaultBlockState(), ROOTED = Blocks.MUDDY_MANGROVE_ROOTS.defaultBlockState(), MUSHROOM = Blocks.BROWN_MUSHROOM.defaultBlockState();
     private static final BlockState BUSH = Blocks.DEAD_BUSH.defaultBlockState(), BONE = Blocks.BONE_BLOCK.defaultBlockState();
     private static final BlockState[] SANDS = {SANDSTONE, SANDSTONE, Blocks.SMOOTH_SANDSTONE.defaultBlockState(), SANDSTONE, Blocks.SMOOTH_SANDSTONE.defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState(), SANDSTONE};
     private static final BlockState[] LAYERS = {Blocks.TERRACOTTA.defaultBlockState(), Blocks.ORANGE_TERRACOTTA.defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(), Blocks.RED_TERRACOTTA.defaultBlockState(),
@@ -45,7 +47,7 @@ final class CaveDress {
     private final double[] warmth, volcano, shore, salt;
     private final byte[] above = new byte[4];
     private final java.util.List<float[]> pools;
-    private final java.util.List<int[]> threads = new java.util.ArrayList<>();
+    private final java.util.List<int[]> threads = new java.util.ArrayList<>(), spikes = new java.util.ArrayList<>();
     private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
 
     /** At the four corners of the chunk: {@code warmth} of the land above, in degrees, and {@code volcano}, 0..1, {@code shore}, how near open water is, {@code salt}, how near a salt lake,
@@ -99,12 +101,40 @@ final class CaveDress {
 
     /** How damp the air is, 0..1: by a pool, and not far under a river, a lake or the sea. */
     private double damp(int lx, int y, int lz, int depth) {
+        // (Nothing green right under cold land.)
+        if (depth < 80 && at(warmth, lx, lz) < -0.5) return 0;
         double most = depth < 60 ? 0.75 * at(shore, lx, lz) * (1 - depth / 60.0) : 0;
         for (float[] p : pools) {
+            if (p[3] < 0) continue;
             double dx = bx + lx + 0.5 - p[0], dz = bz + lz + 0.5 - p[2], up = Math.max(0, Math.abs(y - p[1]) - 4) / 7;
             if (up < 1) most = Math.max(most, 1 - up - Math.max(0, Math.sqrt(dx * dx + dz * dz) - p[3]) / 9);
         }
         return most;
+    }
+
+    /** How near a pool of lava is, 0..1. */
+    private double scorched(int lx, int y, int lz) {
+        double most = 0;
+        for (float[] p : pools) {
+            if (p[3] > 0 || Math.abs(y - p[1]) > 9) continue;
+            double dx = bx + lx + 0.5 - p[0], dz = bz + lz + 0.5 - p[2];
+            most = Math.max(most, 1 - Math.max(0, Math.sqrt(dx * dx + dz * dz) + p[3]) / 10);
+        }
+        return most;
+    }
+
+    /** A little chance from block to block, so that no patch ends in a clean line. */
+    private double loose(int lx, int y, int lz) {
+        return 0.22 * (chance(lx, y, lz, 0x700C5L) - 0.5);
+    }
+
+    /** The dark skin on a lake of lava, broken into plates with glowing seams. */
+    void crust(int lx, int y, int lz) {
+        double x = bx + lx, z = bz + lz, a = PATCH.sample(x / 8 + 140, z / 8), b = PATCH.sample(x / 5 - 60, z / 5 + 190);
+        if (a < -0.05) return;
+        double seam = Math.min(Math.abs(b), a + 0.05);
+        if (seam > 0.16) put(lx, y, lz, a > 0.45 ? BLACKSTONE : BASALT);
+        else if (seam > 0.08) put(lx, y, lz, MAGMA);
     }
 
     private double chance(int lx, int y, int lz, long what) {
@@ -132,8 +162,9 @@ final class CaveDress {
 
     /** Over some pools the roof is full of small lights, as in the caves of glow-worms. */
     private boolean worms(int lx, int y, int lz, int depth) {
-        if (depth < 12 || pools.isEmpty() || WET.sample((bx + lx) / 170.0 - 300, (bz + lz) / 170.0) < 0.4) return false;
+        if (depth < 12 || pools.isEmpty() || depth < 80 && at(warmth, lx, lz) < -0.5 || WET.sample((bx + lx) / 170.0 - 300, (bz + lz) / 170.0) < 0.4) return false;
         for (float[] p : pools) {
+            if (p[3] < 0) continue;
             double dx = bx + lx + 0.5 - p[0], dz = bz + lz + 0.5 - p[2], r = p[3] + 3;
             if (y > p[1] + 2 && y < p[1] + 26 && dx * dx + dz * dz < r * r) return true;
         }
@@ -158,15 +189,16 @@ final class CaveDress {
     /** The block of the floor under an open cell at {@code y + 1}; {@code depth}: of rock over it. */
     void floor(int lx, int y, int lz, int depth, int country) {
         if (country == Caves.LUSH || country == Caves.DARK || !rock(lx, y, lz) || !rock(lx, y - 1, lz)) return;
-        double x = bx + lx, z = bz + lz, n = PATCH.sample(x / 13 + 0.05 * y, z / 13 - 0.04 * y), m = PATCH.sample(x / 7 + 90, z / 7 + 0.06 * y);
-        boolean hot = hot(lx, y, lz), icy = icy(lx, y, lz) && depth < 70;
+        double x = bx + lx, z = bz + lz, n = PATCH.sample(x / 13 + 0.05 * y, z / 13 - 0.04 * y) + loose(lx, y, lz), m = PATCH.sample(x / 7 + 90, z / 7 + 0.06 * y);
+        double heat = scorched(lx, y, lz) + 0.4 * n;
+        boolean hot = hot(lx, y, lz) || heat > 0.45, icy = icy(lx, y, lz) && depth < 70;
         if (shore(lx, y + 1, lz) || shore(lx, y, lz)) {
             put(lx, y, lz, hot ? BASALT : m > 0.15 ? CLAY : m > -0.5 ? GRAVEL : y > 0 ? MOSSY : TUFF);
             return;
         }
         // (Sunk into the floor with rock on every side, so that it can never run out.)
         double line = WET.sample(x / 34 + 0.03 * y, z / 34 - 0.03 * y), pond = WET.sample(x / 9 + 50, z / 9 + 0.05 * y);
-        if (!hot && depth > 6 && (pond > 0.63 || Math.abs(line) < 0.028 && WET.sample(x / 90 - 30, z / 90 + 0.02 * y) > 0.2) && lx > 0 && lx < 15 && lz > 0 && lz < 15
+        if (!hot && heat < 0.05 && depth > 6 && (pond > 0.63 || Math.abs(line) < 0.028 && WET.sample(x / 90 - 30, z / 90 + 0.02 * y) > 0.2) && lx > 0 && lx < 15 && lz > 0 && lz < 15
                 && holds(lx - 1, y, lz) && holds(lx + 1, y, lz) && holds(lx, y, lz - 1) && holds(lx, y, lz + 1)) {
             put(lx, y, lz, icy ? ICE : WATER);
             if (m > 0.1) put(lx, y - 1, lz, CLAY);
@@ -194,13 +226,15 @@ final class CaveDress {
                 default -> null;
             };
             if (bed != null) {
-                put(lx, y, lz, bed);
+                put(lx, y, lz, bed == MUD && m > 0.35 ? ROOTED : bed);
+                if (bed == MUD && chance(lx, y, lz, 0x5A0L) < 0.05 && open(lx, y + 1, lz)) put(lx, y + 1, lz, MUSHROOM);
                 if (bed == SAND || bed == RED_SAND) drift(lx, y + 1, lz, bed, m);
                 return;
             }
         }
         if (hot) {
-            if (y < -40 && n > 0.62 && m > 0.35) put(lx, y, lz, MAGMA);
+            if (n > 0.55 && m > (y < -40 ? 0.25 : 0.42)) put(lx, y, lz, MAGMA);
+            else if (columns(lx, y, lz)) return;
             else if (n > -0.15) put(lx, y, lz, BASALT);
             else if (n < -0.45) put(lx, y, lz, BLACKSTONE);
         } else if (icy) {
@@ -210,9 +244,11 @@ final class CaveDress {
         } else if (country == Caves.DRIPSTONE) {
             if (n > 0.15) put(lx, y, lz, CALCITE);
             else if (n < -0.5) put(lx, y, lz, GRAVEL);
-        } else if (n > 0.3) put(lx, y, lz, GRAVEL);
+        } else if (heap(lx, y, lz)) return;
+        else if (n > 0.3) put(lx, y, lz, GRAVEL);
         else if (n < -0.42) put(lx, y, lz, y < 0 ? m > 0 ? DEEP_COBBLE : TUFF : m > 0 ? COBBLE : ANDESITE);
         else if (pond > 0.5 && y > 0) put(lx, y, lz, MOSSY);
+        else if (m > 0.2 && chance(lx, y, lz, 0x57A1L) < 0.07 && open(lx, y + 1, lz) && open(lx, y + 3, lz)) put(lx, y + 1, lz, STUMP);
     }
 
     /** The roof over an open cell at {@code y - 1}, and what hangs from it. */
@@ -228,8 +264,11 @@ final class CaveDress {
         if (country == Caves.LUSH || country == Caves.DARK) return;
         if (hot(lx, y, lz)) {
             if (n > 0.1) put(lx, y, lz, BASALT);
-        } else if (icy(lx, y, lz) && depth < 45) {
+            // (Drops of lava that grew cold as they fell.)
+            if (chance(lx, y, lz, 0x1A7AL) < 0.09 + 0.08 * n) spikes.add(new int[]{lx, y, lz, 1 + (int) (2.2 * chance(lx, y, lz, 0x1A7BL)), 1});
+        } else if (icy(lx, y, lz) && depth < 62) {
             if (n > 0.2) put(lx, y, lz, ICE);
+            if (n > -0.1 && chance(lx, y, lz, 0x1C1CL) < 0.12) spikes.add(new int[]{lx, y, lz, 1 + (int) (4 * chance(lx, y, lz, 0x1C1DL) * chance(lx, y, lz, 0x1C1EL) + 0.6), 0});
         } else if (vein(lx, y, lz, depth, country) instanceof BlockState vein) {
             put(lx, y, lz, vein);
         } else if (!roofOf(lx, y, lz, depth, n) && (n > 0.35 || n > -0.2 && damp(lx, y, lz, depth) > 0.4) && Hash.unit(Hash.mix(Hash.cell(y * 31L, bx + lx, bz + lz))) < 0.16 && cells[(y - 2 - minY) * 256 + lz * 16 + lx] == Caves.AIR) {
@@ -244,6 +283,53 @@ final class CaveDress {
             while (size < t[3] && open(t[0], t[1] - 1 - size, t[2])) size++;
             for (int k = 1; k <= size; k++) put(t[0], t[1] - k, t[2], k == size ? THREAD_END : THREAD);
         }
+        // (Icicles, with room to walk under them.)
+        for (int[] t : spikes) {
+            int size = 0;
+            while (size < t[3] && t[1] - 3 - size > minY && open(t[0], t[1] - 1 - size, t[2]) && open(t[0], t[1] - 3 - size, t[2])) size++;
+            for (int k = 1; k <= size; k++) put(t[0], t[1] - k, t[2], t[4] == 1 ? COLUMN : ICE);
+        }
+    }
+
+    /** Rock that has come down from the roof: a low heap in the middle of a broad patch. */
+    private boolean heap(int lx, int y, int lz) {
+        double x = bx + lx, z = bz + lz;
+        if (WET.sample(x / 41 - 90, z / 41 + 0.02 * y) < 0.12) return false;
+        double n = PATCH.sample(x / 6.5 + 33, z / 6.5 - 71);
+        if (n < 0.28) return false;
+        int high = Math.min(3, (int) ((n - 0.28) * 4.6));
+        if (high > 0 && !open(lx, y + high + 2, lz)) return false;
+        BlockState of = n > 0.5 ? y < 0 ? DEEP_COBBLE : COBBLE : y < 0 ? TUFF : ANDESITE;
+        put(lx, y, lz, of);
+        for (int k = 1; k <= high && open(lx, y + k, lz); k++) put(lx, y + k, lz, of);
+        return true;
+    }
+
+    /** Stumps of basalt columns, in steps, where lava has cooled. */
+    private boolean columns(int lx, int y, int lz) {
+        double x = bx + lx, z = bz + lz, n = WET.sample(x / 21 + 130, z / 21 - 0.02 * y);
+        if (n < 0.22) return false;
+        int a = Math.floorDiv(bx + lx + Math.floorDiv(bz + lz, 2), 2), b = Math.floorDiv(bz + lz, 2), high = (int) (4.5 * Math.min(1, 2.2 * (n - 0.22)) * Hash.unit(Hash.mix(Hash.cell(0xBA5A17L, a, b))) + 0.4);
+        if (!open(lx, y + high + 2, lz)) high = 0;
+        put(lx, y, lz, COLUMN);
+        for (int k = 1; k <= high && open(lx, y + k, lz); k++) put(lx, y + k, lz, COLUMN);
+        return true;
+    }
+
+    /** The bed of a pool or of a river under the ground. */
+    void bed(int lx, int y, int lz, int depth) {
+        if (!rock(lx, y, lz)) return;
+        double x = bx + lx, z = bz + lz, n = PATCH.sample(x / 9 + 17, z / 9 - 23);
+        if (hot(lx, y, lz)) put(lx, y, lz, n > 0.42 ? MAGMA : BASALT);
+        else if (above(lx, y, lz, depth) == SANDY) put(lx, y, lz, n > -0.4 ? SANDSTONE : CLAY);
+        else if (n > 0.2) put(lx, y, lz, CLAY);
+        else if (n < 0.05 && rock(lx, y - 1, lz)) put(lx, y, lz, GRAVEL);
+        else if (n < 0.12) put(lx, y, lz, y < 0 ? TUFF : MOSSY);
+    }
+
+    /** Whether still water in a cave under cold land has a cover of ice. */
+    boolean freezes(int lx, int y, int lz, int depth) {
+        return depth < 70 && icy(lx, y, lz) && PATCH.sample((bx + lx) / 12.0 + 61, (bz + lz) / 12.0) > -0.45;
     }
 
     /** What lies on the sand of a cave: small drifts, dry bushes, now and then an old bone. */
@@ -270,7 +356,7 @@ final class CaveDress {
     /** The rock beside an open cell: basalt by a volcano, ice under cold land, pale bands in the dripstone. */
     void walls(int lx, int y, int lz, int depth, int country) {
         if (country == Caves.LUSH || country == Caves.DARK) return;
-        BlockState skin = hot(lx, y, lz) ? BASALT : icy(lx, y, lz) && depth < 45 ? ICE : country == Caves.DRIPSTONE ? CALCITE : null;
+        BlockState skin = hot(lx, y, lz) || !pools.isEmpty() && scorched(lx, y, lz) > 0.5 ? Math.floorMod(y + (int) (3 * PATCH.sample((bx + lx) / 23.0, (bz + lz) / 23.0 + 70)), 5) == 0 ? BLACKSTONE : BASALT : icy(lx, y, lz) && depth < 70 ? ICE : country == Caves.DRIPSTONE ? CALCITE : null;
         boolean plain = skin == null || skin == CALCITE;
         BlockState vein = plain ? vein(lx, y, lz, depth, country) : null;
         if (vein != null) {
@@ -296,13 +382,14 @@ final class CaveDress {
             else if (land == GREEN) skin = MOSSY;
             else if (skin == null) {
                 // (Else broad bodies of another rock.)
-                double body = WET.sample((bx + lx) / 120.0 + 7, (bz + lz) / 120.0 + 0.012 * y);
+                double body = WET.sample((bx + lx) / 120.0 + 7, (bz + lz) / 120.0 + 0.012 * y) + 0.5 * loose(lx, y, lz);
                 skin = body > 0.4 ? ANDESITE : body < -0.4 ? y < 10 ? TUFF : GRANITE : null;
             }
         }
         if (skin == null) return;
         double n = PATCH.sample((bx + lx) / 15.0 + 0.09 * y + 30, (bz + lz) / 15.0 - 0.07 * y);
-        if (n < (skin == BASALT ? -0.2 : plain && !(skin == CALCITE || skin == MOSS || skin == MOSSY || skin == PACKED_MUD || skin == ANDESITE || skin == TUFF || skin == GRANITE) ? -0.35 : skin == MOSS || skin == MOSSY ? 0.35 : 0.18)) return;
+        n += loose(lx, y, lz);
+        if (n < (skin == BASALT || skin == BLACKSTONE ? -0.2 : plain && !(skin == CALCITE || skin == MOSS || skin == MOSSY || skin == PACKED_MUD || skin == ANDESITE || skin == TUFF || skin == GRANITE) ? -0.35 : skin == MOSS || skin == MOSSY ? 0.35 : 0.18)) return;
         for (Direction d : Direction.Plane.HORIZONTAL) {
             int x = lx + d.getStepX(), z = lz + d.getStepZ();
             if (x >= 0 && x < 16 && z >= 0 && z < 16 && rock(x, y, z)) put(x, y, z, skin);

@@ -14,6 +14,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class Caves {
     /** What the cells of {@link #cut} hold. */
     public static final byte ROCK = 0, AIR = 1, WATER = 2, LAVA = 3, KEPT = 4, CRYSTAL = 5;
+    /** And water that runs down a slope, or lava: these and how high it stands there, in eighths of a block, 1 to 7. */
+    public static final byte RUN = 8, HOT_RUN = 16;
+    /** What falls under them, so that no bare rock shows where the slope goes down a step. */
+    public static final byte FALL = 24, HOT_FALL = 25;
 
     private static final int SEA = EngineSettings.SEA_LEVEL;
     /** Size of a square with one place on every storey, and how high a storey is. */
@@ -26,7 +30,7 @@ public final class Caves {
     private static final int REACH = 150;
     /** Numbers of a ball: middle, half width, half height, what it is, level of its pool, what is in the pool, which room it belongs to. */
     private static final int N = 9;
-    private static final int WAY = 0, ROOM = 1, MOUTH = 2, GORGE = 3, SHAFT = 4, PILLARS = 5, BELL = 6, GEMS = 7, BRIDGE = 8;
+    private static final int WAY = 0, ROOM = 1, MOUTH = 2, GORGE = 3, SHAFT = 4, PILLARS = 5, BELL = 6, GEMS = 7, BRIDGE = 8, STREAM = 9, SINK = 10, LIP = 11;
     /** One great place at most in a square of this size, and it lies inside but for the ways that lead there. */
     private static final int GREAT = 352;
     private static final float DRY = -1e6f;
@@ -163,9 +167,26 @@ public final class Caves {
     public int country(double x, double y, double z, double damp) {
         double u = region.sample(x / 330 + y / 420, z / 330 - y / 380), v = region.sample(x / 290 - y / 350 + 77, z / 290 + y / 440 - 31);
         // (The dark begins where the game puts its lost cities.)
-        if (y < -12 && v > 0.5 - 0.1 * MathUtil.smoothstep(-20, -90, y)) return DARK;
-        if (u > 0.42 - 0.34 * (damp - 0.4) && y > -90) return LUSH;
+        double dark = y < -12 ? 0.5 - 0.1 * MathUtil.smoothstep(-20, -90, y) : 9, lush = y > -90 ? 0.42 - 0.34 * (damp - 0.4) : 9;
+        // (Near a border uneven to the last block, or it ran through a hall as a clean line. Far from one this is not asked.)
+        if (Math.abs(v - dark) < 0.125 || Math.abs(u - lush) < 0.125 || Math.abs(u + 0.48) < 0.125) {
+            double jag = 0.075 * rough.sample(x / 7 + 0.11 * y, z / 7 - 0.12 * y) + 0.05 * rough.sample(x / 3.1 - 0.3 * y, z / 3.1 + 0.27 * y);
+            u += jag;
+            v += jag;
+        }
+        if (v > dark) return DARK;
+        if (u > lush) return LUSH;
         return u < -0.48 ? DRIPSTONE : PLAIN;
+    }
+
+    /** Whether a pool so deep down is of lava: that goes by broad stretches of land, so that lava and water do not lie side by side. */
+    private boolean molten(double x, double y, double z) {
+        return y < DEEP && region.sample(x / 310 + 140, z / 310 - 60) > -0.05 && country(x, y, z, 0.4) != LUSH && country(x + 14, y, z, 0.4) != LUSH && country(x - 14, y, z, 0.4) != LUSH
+                && country(x, y, z + 14, 0.4) != LUSH && country(x, y, z - 14, 0.4) != LUSH;
+    }
+
+    private boolean hot(double x, double z, TerrainEngine.Column c) {
+        return land(Math.floorDiv((int) Math.floor(x), CELL), Math.floorDiv((int) Math.floor(z), CELL), c).volcano > 0.35;
     }
 
     // ---- places
@@ -183,11 +204,11 @@ public final class Caves {
         if (some > (wet ? 0.22 : y > SEA + 20 ? 0.45 : 0.82)) return null;
         double[] p = {x, y, z, 0, 0, DRY, 0};
         double kind = Hash.unit(Hash.mix(h + 5)), size = Hash.unit(Hash.mix(h + 6));
-        if (!wet && y < DEEP && kind < 0.055) {
+        if (!wet && y < DEEP && kind < 0.065) {
             p[3] = 15 + 17 * size * size;
             p[4] = Math.min(18, p[3] * (0.5 + 0.3 * Hash.unit(Hash.mix(h + 7))));
         } else if (kind < (wet ? 0.1 : 0.34)) {
-            p[3] = 4.5 + 5 * size;
+            p[3] = 5 + 7 * size;
             p[4] = Math.max(3, p[3] * (0.55 + 0.35 * Hash.unit(Hash.mix(h + 7))));
         }
         // (No hall may come near the water above, nor out of the ground, nor into one of the great places.)
@@ -197,7 +218,7 @@ public final class Caves {
             boolean hot = land(i, j, c).volcano > 0.35;
             if (pool < (hot ? 0.7 : y < DEEP ? 0.52 : 0.4)) {
                 p[5] = Math.floor(y - Math.max(1.9, 0.5 * p[4]));
-                p[6] = hot && pool < 0.55 || y < DEEP && pool < 0.32 ? LAVA : WATER;
+                p[6] = hot || molten(x, y, z) ? LAVA : WATER;
             }
         }
         return p;
@@ -294,7 +315,28 @@ public final class Caves {
     /** A room of some balls grown together, the larger the more of them. */
     private void room(Balls out, double[] p, long h, TerrainEngine.Column c) {
         int more = p[3] > 14 ? 5 : 2;
-        double id = (h & 0xffff) + 1;
+        double id = (h & 0xffff) + 1, sort = Hash.unit(Hash.mix(h + 30));
+        if (sort < 0.28) {
+            // A long hall; without a pool its floor runs down from one end to the other.
+            double turn = 2 * Math.PI * Hash.unit(Hash.mix(h + 31)), slope = p[5] > DRY ? 0 : 0.5 * (Hash.unit(Hash.mix(h + 32)) - 0.5);
+            for (int k = -2; k <= 2; k++) {
+                double off = 0.36 * k * p[3], side = 0.3 * p[3] * bend.sample(k * 0.9, h % 900), r = p[3] * (0.46 + 0.14 * Hash.unit(Hash.mix(h + 33 + k))), t = p[4] * (0.7 + 0.3 * Hash.unit(Hash.mix(h + 43 + k)));
+                double x = p[0] + off * Math.cos(turn) - side * Math.sin(turn), z = p[2] + off * Math.sin(turn) + side * Math.cos(turn), y = p[1] + slope * off;
+                if (y + t < most(x, z, c)) out.add(x, y, z, r, t, ROOM, p[5], p[6], id);
+            }
+            return;
+        }
+        if (sort < 0.46 && p[5] <= DRY) {
+            // A low broad one, or a narrow one that goes up high.
+            boolean low = sort < 0.36;
+            double r = p[3] * (low ? 1.1 : 0.62), t = low ? Math.max(2.4, 0.55 * p[4]) : 1.5 * p[4], y = p[1] + (low ? 0 : 0.5 * p[4]);
+            if (y + t < most(p[0], p[2], c)) {
+                out.add(p[0], y, p[2], r, t, ROOM, DRY, 0, id);
+                double turn = 2 * Math.PI * Hash.unit(Hash.mix(h + 31));
+                out.add(p[0] + 0.5 * r * Math.cos(turn), p[1] - (low ? 0 : 0.15 * p[4]), p[2] + 0.5 * r * Math.sin(turn), 0.75 * r, low ? 0.8 * t : 0.7 * p[4], ROOM, DRY, 0, id);
+                return;
+            }
+        }
         out.add(p[0], p[1], p[2], p[3] * 0.8, p[4], ROOM, p[5], p[6], id);
         for (int k = 0; k < more; k++) {
             double turn = 2 * Math.PI * (k + Hash.unit(Hash.mix(h + 40 + k))) / more, off = p[3] * (0.45 + 0.3 * Hash.unit(Hash.mix(h + 50 + k)));
@@ -310,8 +352,36 @@ public final class Caves {
     /** A winding way from one place to another, wide or narrow, high or low, each in its own manner. */
     private void way(Balls out, double[] p, double[] q, long h, TerrainEngine.Column c) {
         double dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], len = Math.max(1, Math.hypot(dx, dz)), whole = Math.hypot(len, dy);
-        double kind = Hash.unit(Hash.mix(h + 1)), rx, ry;
-        double u2 = Hash.unit(Hash.mix(h + 2)), u3 = Hash.unit(Hash.mix(h + 3));
+        double kind = Hash.unit(Hash.mix(h + 1)), u2 = Hash.unit(Hash.mix(h + 2)), u3 = Hash.unit(Hash.mix(h + 3));
+        double[] one = manner(kind, u2, u3), two = Hash.unit(Hash.mix(h + 9)) < 0.55 ? manner(Hash.unit(Hash.mix(h + 30)), u3, u2) : one;
+        if (hot(p[0], p[2], c)) {
+            // (Lava leaves broader tubes than water does.)
+            one = new double[]{1.35 * one[0], 1.2 * one[1]};
+            two = new double[]{1.35 * two[0], 1.2 * two[1]};
+        }
+        double rx = Math.min(one[0], two[0]);
+        double swing = Math.min(16, 0.24 * len) * (kind >= 0.3 && kind < 0.62 ? 1.25 : 0.95), f1 = 46 + 34 * Hash.unit(Hash.mix(h + 4)), f2 = 12 + 8 * Hash.unit(Hash.mix(h + 5));
+        double a1 = 2 * Hash.unit(Hash.mix(h + 6)) - 1, ph = 900 * Hash.unit(Hash.mix(h + 8));
+        double nx = -dz / len, nz = dx / len, step = Math.max(1, 0.6 * rx);
+        // (Level inside a room: a way that went down at once cut a hole into its floor.)
+        double from = Math.min(0.4, (p[3] + 1.5) / len), to = Math.max(0.6, 1 - (q[3] + 1.5) / len);
+        // (A steep way swings out to one side, so that one can walk it.)
+        double round = Math.min(20, 0.5 * Math.sqrt(Math.max(0, 2.6 * dy * dy - len * len))) * (u2 < 0.5 ? -1 : 1);
+        whole = Math.hypot(whole, 2 * round);
+        int n = (int) Math.ceil(whole * 1.35 / step);
+        for (int k = 0; k <= n; k++) {
+            double t = (double) k / n, ends = Math.sin(Math.PI * t);
+            double at = t * whole, off = swing * Math.min(1, 1.6 * ends) * (0.6 * a1 + 1.3 * bend.sample(at / f1, ph) + 0.22 * bend.sample(at / f2, ph + 70)) + round * ends;
+            double x = p[0] + t * dx + off * nx, z = p[2] + t * dz + off * nz;
+            double y = p[1] + dy * MathUtil.smoothstep(from, to, t) + 1.6 * ends * Math.sin(9 * t + ph);
+            double size = 1 + 0.36 * bend.sample(x / 26 + 0.05 * y, z / 26 - 0.05 * y), turned = MathUtil.smoothstep(0.35, 0.65, t);
+            squeeze(out, x, y, z, MathUtil.lerp(turned, one[0], two[0]) * size, MathUtil.lerp(turned, one[1], two[1]) * (1 + 0.3 * bend.sample(at / 31, ph + 140)), c);
+        }
+    }
+
+    /** Half width and half height of a way. */
+    private static double[] manner(double kind, double u2, double u3) {
+        double rx, ry;
         if (kind < 0.3) { // a tube to walk in
             rx = 2.1 + 1.2 * u2;
             ry = rx * (0.95 + 0.2 * u3);
@@ -328,20 +398,7 @@ public final class Caves {
             rx = 4.2 + 2.3 * u2;
             ry = rx * (0.85 + 0.25 * u3);
         }
-        double swing = Math.min(16, 0.24 * len) * (kind >= 0.3 && kind < 0.62 ? 1.25 : 0.95), f1 = 46 + 34 * Hash.unit(Hash.mix(h + 4)), f2 = 12 + 8 * Hash.unit(Hash.mix(h + 5));
-        double a1 = 2 * Hash.unit(Hash.mix(h + 6)) - 1, ph = 900 * Hash.unit(Hash.mix(h + 8));
-        double nx = -dz / len, nz = dx / len, step = Math.max(1, 0.6 * rx);
-        // (Level inside a room: a way that went down at once cut a hole into its floor.)
-        double from = Math.min(0.4, (p[3] + 1.5) / len), to = Math.max(0.6, 1 - (q[3] + 1.5) / len);
-        int n = (int) Math.ceil(whole * 1.35 / step);
-        for (int k = 0; k <= n; k++) {
-            double t = (double) k / n, ends = Math.sin(Math.PI * t);
-            double at = t * whole, off = swing * Math.min(1, 1.6 * ends) * (0.6 * a1 + 1.3 * bend.sample(at / f1, ph) + 0.22 * bend.sample(at / f2, ph + 70));
-            double x = p[0] + t * dx + off * nx, z = p[2] + t * dz + off * nz;
-            double y = p[1] + dy * MathUtil.smoothstep(from, to, t) + 1.6 * ends * Math.sin(9 * t + ph);
-            double size = 1 + 0.32 * bend.sample(x / 26 + 0.05 * y, z / 26 - 0.05 * y);
-            squeeze(out, x, y, z, rx * size, ry * (1 + 0.3 * bend.sample(at / 31, ph + 140)), c);
-        }
+        return new double[]{rx, ry};
     }
 
     /** A ball of a way; it gets small and ends where it comes near the ground or the water above. */
@@ -354,7 +411,7 @@ public final class Caves {
     // ---- great places
 
     /** What a great place is, for {@link #greats}. */
-    public static final String[] GREATS = {"gorge", "shaft", "pillars", "bells", "flooded", "gems"};
+    public static final String[] GREATS = {"gorge", "shaft", "pillars", "bells", "flooded", "gems", "river", "columns", "ice"};
 
     /** A great place: which, its middle, which way it runs, half its length, half its width, half its height. {@code kind} -1: none. */
     private record Great(int kind, double x, double y, double z, double ax, double az, double half, double wide, double high) {
@@ -377,8 +434,15 @@ public final class Caves {
     private Great found(int i, int j, TerrainEngine.Column c) {
         long h = Hash.cell(seed ^ 0x6A7EL, i, j);
         double u = Hash.unit(Hash.mix(h + 1)), size = Hash.unit(Hash.mix(h + 2)), tall = Hash.unit(Hash.mix(h + 3)), turn = Math.PI * Hash.unit(Hash.mix(h + 4));
-        int kind = u < 0.38 ? 0 : u < 0.54 ? 1 : u < 0.7 ? 2 : u < 0.83 ? 3 : u < 0.91 ? 4 : 5;
-        double half = 0, wide, high, top = 60;
+        int kind = u < 0.29 ? 0 : u < 0.42 ? 1 : u < 0.52 ? 2 : u < 0.62 ? 3 : u < 0.69 ? 4 : u < 0.77 ? 5 : u < 0.91 ? 6 : 7;
+        double half = 0, wide, high, top = 60, x = (i + 0.5) * GREAT + 60 * (Hash.unit(Hash.mix(h + 6)) - 0.5), z = (j + 0.5) * GREAT + 60 * (Hash.unit(Hash.mix(h + 7)) - 0.5), most = 1e9;
+        // (Under cold land about every third is a hall of ice, by a volcano most are tubes in which lava runs, or halls with a lake of it.)
+        double other = Hash.unit(Hash.mix(h + 20));
+        if (other < 0.75) {
+            float[] land = corner(Math.floorDiv((int) x, LAND), Math.floorDiv((int) z, LAND), c);
+            if (land[1] > 0.3) kind = other < 0.5 ? 6 : 7;
+            else if (land[0] < -3 && land[1] < 0.05 && other < 0.35) kind = 8;
+        }
         switch (kind) {
             case 0 -> {
                 half = 62 + 45 * size;
@@ -403,6 +467,21 @@ public final class Caves {
                 wide = 14 + 5 * size;
                 high = 8 + 2 * tall;
             }
+            case 6 -> {
+                half = 62 + 24 * size;
+                wide = 9;
+                high = 20;
+            }
+            case 7 -> {
+                wide = 23 + 9 * size;
+                high = 12 + 4 * tall;
+                top = 30;
+            }
+            case 8 -> {
+                wide = 20 + 9 * size;
+                high = 9 + 4 * tall;
+                top = 400;
+            }
             default -> {
                 wide = 7 + 3 * size;
                 high = 6 + 2 * tall;
@@ -410,7 +489,6 @@ public final class Caves {
             }
         }
         double ax = Math.cos(turn), az = Math.sin(turn);
-        double x = (i + 0.5) * GREAT + 60 * (Hash.unit(Hash.mix(h + 6)) - 0.5), z = (j + 0.5) * GREAT + 60 * (Hash.unit(Hash.mix(h + 7)) - 0.5), most = 1e9;
         for (int k = -6; k <= 6; k++) {
             for (int side = -1; side <= 1; side++) {
                 double px = x + (half + wide) * k / 6 * ax - side * wide * az, pz = z + (half + wide) * k / 6 * az + side * wide * ax;
@@ -420,6 +498,8 @@ public final class Caves {
         }
         double low = bottom + high + 11, up = Math.min(top, most - high - 9);
         if (up < low) return NO_GREAT;
+        // (Ice only where the cold of the ground comes down to.)
+        if (kind == 8) low = Math.max(low, up - 12);
         double y = low + (up - low) * Hash.unit(Hash.mix(h + 8));
         // (Crystals rather not in the dark, where sculk would grow over them.)
         for (int k = 0; k < 6 && kind == 5 && country(x, y, z, 0.4) == DARK; k++) y = low + (up - low) * Hash.unit(Hash.mix(h + 9 + k));
@@ -438,8 +518,8 @@ public final class Caves {
         Balls out = new Balls();
         long h = Hash.cell(seed ^ 0x6A7FL, i, j);
         double wet = Hash.unit(Hash.mix(h + 1)), id = (h & 0xffff) + 70000, ph = 900 * Hash.unit(Hash.mix(h + 2));
-        boolean hot = g.kind >= 0 && land(Math.floorDiv((int) g.x, CELL), Math.floorDiv((int) g.z, CELL), c).volcano > 0.35;
-        double fluid = hot || g.y - g.high < DEEP && wet < 0.45 ? LAVA : WATER, base = Math.floor(g.y - g.high);
+        boolean hot = g.kind >= 0 && hot(g.x, g.z, c);
+        double base = Math.floor(g.y - g.high), fluid = hot || molten(g.x, base, g.z) ? LAVA : WATER;
         switch (g.kind) {
             case 0 -> gorge(out, g, h, ph, wet < 0.8 ? base + 1 : DRY, fluid, id);
             case 1 -> out.add(g.x, g.y, g.z, g.wide, g.high, SHAFT, wet < 0.7 ? base + 2 : DRY, fluid, id);
@@ -454,6 +534,9 @@ public final class Caves {
                 // (Low necks between the domes.)
                 for (double t = -g.half; t < at - 14; t += 1.8) out.add(g.x + t * g.ax, g.y - g.high + 1.6, g.z + t * g.az, 2.9, 2.6, WAY, DRY, 0, 0);
             }
+            case 6 -> river(out, g, h, hot ? LAVA : WATER, id);
+            case 7 -> out.add(g.x, g.y, g.z, g.wide, g.high, PILLARS, hot ? base + 5 : wet < 0.45 ? base + 4 : DRY, fluid, id);
+            case 8 -> out.add(g.x, g.y, g.z, g.wide, g.high, PILLARS, wet < 0.7 ? base + 3 : DRY, WATER, id);
             case 4 -> room(out, new double[]{g.x, g.y, g.z, g.wide, g.high, Math.floor(g.y + 0.2 * g.high), WATER}, h, c);
             case 5 -> {
                 for (int k = 0; k < 4; k++) {
@@ -487,10 +570,67 @@ public final class Caves {
         }
     }
 
+    /** Where the bed of an underground river runs, {@code at} blocks from its middle. */
+    private double[] bed(Great g, double at) {
+        double off = 15 * bend.sample(at / 55, g.x % 997) + 3 * bend.sample(at / 17, g.x % 997 + 40);
+        return new double[]{g.x + at * g.ax - off * g.az, g.z + at * g.az + off * g.ax};
+    }
+
+    /** So long is the slope from one reach to the next. */
+    private static double slope(double drop) {
+        return 13 + 1.6 * drop;
+    }
+
+    /** The still reaches of an underground river: from, to, height of the middle of the tunnel, how far down it goes to the next. */
+    private java.util.List<double[]> reaches(Great g, long h) {
+        java.util.List<double[]> out = new java.util.ArrayList<>();
+        double at = -g.half, y = 0;
+        for (int k = 0; at < g.half - 10; k++) {
+            double to = Math.min(g.half, at + 14 + 15 * Hash.unit(Hash.mix(h + 60 + k))), drop = 3 + Math.floor(6 * Hash.unit(Hash.mix(h + 70 + k)));
+            out.add(new double[]{at, to, y, drop});
+            at = to + slope(drop);
+            y -= drop;
+        }
+        for (double[] r : out) r[2] += Math.floor(g.y - 0.5 * out.getLast()[2]);
+        return out;
+    }
+
+    /** A river under the ground: quiet reaches between banks, and from each the water runs down a smooth slope into the next, as it does above the ground. */
+    private void river(Balls out, Great g, long h, double fluid, double id) {
+        java.util.List<double[]> all = reaches(g, h);
+        for (int k = 0; k < all.size(); k++) {
+            double[] r = all.get(k);
+            double level = r[2] - 2;
+            for (double at = r[0]; at < r[1] + 2.2; at += 2.2) {
+                double[] p = bed(g, Math.min(at, r[1]));
+                // (The water has dug out a broader basin where it comes down.)
+                double wide = 5.6 * (1 + 0.28 * bend.sample(at / 19, h % 800)) * (k > 0 ? 1 + 0.4 * MathUtil.smoothstep(11, 2, at - r[0]) : 1), high = 5.4 * (1 + 0.5 * bend.sample(at / 17, h % 800 + 60));
+                out.add(p[0], r[2], p[1], wide, high, STREAM, level, fluid, id + k);
+            }
+            if (k + 1 == all.size()) break;
+            double drop = r[3], end = slope(drop);
+            for (int pass = 0; pass < 2; pass++) {
+                for (double off = 1.5; off <= end; off += pass == 0 ? 2 : 1) {
+                    double[] p = bed(g, r[1] + off);
+                    double down = level + 1 - drop * MathUtil.smoothstep(4, end - 7, off);
+                    if (pass == 0) out.add(p[0], down + 1.6, p[1], 5.2 + 0.8 * bend.sample((r[1] + off) / 9, h % 800 + 90), 5 + 1.3 * bend.sample((r[1] + off) / 13, h % 800 + 30), WAY, DRY, 0, 0);
+                    else out.add(p[0], down, p[1], 6, 1, LIP, DRY, fluid, 0);
+                }
+            }
+        }
+    }
+
     /** Ways from a great place to the nearest places of the net, from both its ends if it is long. */
     private void links(Balls out, Great g, long h, TerrainEngine.Column c) {
         for (int k = 0; k < 4; k++) {
             double end = (k % 2 == 0 ? -0.8 : 0.8) * g.half, sx = g.x + end * g.ax, sz = g.z + end * g.az, sy = g.kind == 4 ? g.y + 0.55 * g.high : g.kind == 3 ? g.y - g.high + 2 : g.kind == 0 || g.kind == 1 ? g.y + (k < 2 ? -0.75 : 0.2) * g.high : g.y - 0.3 * g.high;
+            if (g.kind == 6) {
+                java.util.List<double[]> all = reaches(g, h);
+                double[] r = k % 2 == 0 ? all.getFirst() : all.getLast(), p = bed(g, 0.5 * (r[0] + r[1]));
+                sx = p[0];
+                sy = r[2] + 1.5;
+                sz = p[1];
+            }
             int ci = Math.floorDiv((int) sx, CELL), cj = Math.floorDiv((int) sz, CELL), l0 = (int) Math.floor((sy - bottom - 17) / STOREY);
             double[] to = null;
             double least = 1e9;
@@ -509,7 +649,7 @@ public final class Caves {
                     }
                 }
             }
-            if (to != null && least < 120) way(out, new double[]{sx, sy, sz, g.kind == 0 || g.kind == 3 ? 6 : g.wide, 0, DRY, 0}, to, Hash.mix(h + 200 + k), c);
+            if (to != null && least < 120) way(out, new double[]{sx, sy, sz, g.kind == 0 || g.kind == 3 || g.kind == 6 ? 6 : g.wide, 0, DRY, 0}, to, Hash.mix(h + 200 + k), c);
         }
     }
 
@@ -581,6 +721,21 @@ public final class Caves {
         }
         if (to == null || least > 135) return EMPTY;
         Balls out = new Balls();
+        if (best < 0.3 && Hash.unit(Hash.mix(h + 94)) < 0.45) {
+            // A hole in level ground where the roof of a hall has fallen in: a lake far below, open to the sky.
+            double r = 8 + 6 * Hash.unit(Hash.mix(h + 95)), deep = 17 + 15 * Hash.unit(Hash.mix(h + 96));
+            boolean good = true;
+            for (int k = 0; k < 8 && good; k++) {
+                double y = dry(bx + (r + 5) * Math.cos(k * Math.PI / 4), bz + (r + 5) * Math.sin(k * Math.PI / 4), c);
+                good = Math.abs(y - by) < 4.5;
+            }
+            if (good) {
+                double low = Math.floor(by - deep), level = low + 3 + Math.floor(4 * Hash.unit(Hash.mix(h + 97))), off = Math.max(1, Math.hypot(to[0] - bx, to[2] - bz));
+                out.add(bx, 0.5 * (low + by + 5), bz, r, 0.5 * (by + 5 - low), SINK, level, WATER, (h & 0xffff) + 140000);
+                way(out, new double[]{bx + 0.6 * r * (to[0] - bx) / off, level + 3, bz + 0.6 * r * (to[2] - bz) / off, 0.4 * r, 0, DRY, 0}, to, Hash.mix(h + 98), c);
+                return out.plan();
+            }
+        }
         // (In a cliff a high cleft, in a slope a broad shelter.)
         boolean cleft = best > 0.8 && Hash.unit(Hash.mix(h + 93)) < 0.6;
         double rx = cleft ? 1.8 + Hash.unit(Hash.mix(h + 91)) : 2.8 + 2 * Hash.unit(Hash.mix(h + 91)), ry = cleft ? 3 + 1.6 * Hash.unit(Hash.mix(h + 92)) : 2.2 + 1.1 * Hash.unit(Hash.mix(h + 92));
@@ -628,7 +783,8 @@ public final class Caves {
         for (int i = Math.floorDiv(x - r, MOUTHS); i <= Math.floorDiv(x + r, MOUTHS); i++) {
             for (int j = Math.floorDiv(z - r, MOUTHS); j <= Math.floorDiv(z + r, MOUTHS); j++) {
                 Plan p = mouth(i, j, c);
-                if (p.balls.length > 0) out.add(new double[]{p.balls[0], p.balls[1], p.balls[2], p.balls[N * 6], p.balls[N * 6 + 2]});
+                int in = Math.min(6, p.balls.length / N - 1);
+                if (in >= 0) out.add(new double[]{p.balls[0], p.balls[1], p.balls[2], p.balls[N * in], p.balls[N * in + 2]});
             }
         }
         return out;
@@ -646,7 +802,7 @@ public final class Caves {
     }
 
     /** The same; {@code rim}, 256 numbers, gets how far out of a mouth the ground of a column lies: up to 1 inside, 9 far away;
-     * {@code wet} the pools of water in the chunk and right beside it: x, level, z, half width of each. */
+     * {@code wet} the pools in the chunk and right beside it: x, level, z, half width of each, that of lava below nought. */
     public int[] cut(int bx, int bz, int minY, double[] h, int[] water, java.util.List<int[]> keep, byte[] out, float[] rim, java.util.List<float[]> wet, TerrainEngine.Column c) {
         if (rim != null) Arrays.fill(rim, 9);
         java.util.List<Plan> near = null;
@@ -694,22 +850,79 @@ public final class Caves {
                 }
                 of[count] = b;
                 at[count++] = q;
-                if (wet != null && b[q + 6] > DRY && b[q + 7] == WATER) wet.add(new float[]{b[q], b[q + 6], b[q + 2], b[q + 3]});
+                if (wet != null && b[q + 6] > DRY) wet.add(new float[]{b[q], b[q + 6], b[q + 2], b[q + 7] == WATER ? b[q + 3] : -b[q + 3]});
             }
         }
         for (int k = 0; k < count; k++) if (of[k][at[k] + 5] == BRIDGE) ball(of[k], at[k], bx, bz, minY, roof, parts, out, range);
         for (int k = 0; k < count; k++) if (of[k][at[k] + 6] > DRY) pool(of[k], at[k], bx, bz, minY, roof, parts, out, range);
-        for (int k = 0; k < count; k++) if (of[k][at[k] + 5] != BRIDGE) ball(of[k], at[k], bx, bz, minY, of[k][at[k] + 5] == MOUTH ? open : roof, parts, out, range);
-        if (rim != null) for (int k = 0; k < count; k++) if (of[k][at[k] + 5] == MOUTH) rim(of[k], at[k], bx, bz, h, rim);
+        for (int k = 0; k < count; k++) {
+            float kind = of[k][at[k] + 5];
+            if (kind != BRIDGE && kind != LIP) ball(of[k], at[k], bx, bz, minY, kind == MOUTH || kind == SINK ? open : roof, parts, out, range);
+        }
+        float[] run = null;
+        for (int k = 0; k < count; k++) if (of[k][at[k] + 5] == LIP) run = lip(of[k], at[k], bx, bz, run);
+        if (run != null) run(run, bx, bz, minY, parts, out, range);
+        if (rim != null) for (int k = 0; k < count; k++) if (of[k][at[k] + 5] == MOUTH || of[k][at[k] + 5] == SINK) rim(of[k], at[k], bx, bz, h, rim);
         return range[0] > range[1] ? null : range;
     }
 
+    /** For each column how far it lies from the middle of water that runs down here, how high that stands, and what it is. */
+    private static float[] lip(float[] b, int q, int bx, int bz, float[] run) {
+        if (q + N >= b.length || b[q + N + 5] != LIP) return run;
+        double x = b[q], z = b[q + 2], dx = b[q + N] - x, dz = b[q + N + 2] - z, all = dx * dx + dz * dz;
+        // (To the next slope of the same river there is no water between.)
+        if (all > 9) return run;
+        if (run == null) {
+            run = new float[768];
+            Arrays.fill(run, 0, 256, 1e9f);
+        }
+        boolean first = q < N || b[q - N + 5] != LIP, last = q + 2 * N >= b.length || b[q + 2 * N + 5] != LIP;
+        for (int k = 0; k < 256; k++) {
+            double px = bx + k % 16 + 0.5 - x, pz = bz + k / 16 + 0.5 - z, t = (px * dx + pz * dz) / all;
+            // (Open at both ends, or its bank would close across the river.)
+            if (t < 0 && first || t > 1 && last) continue;
+            t = Math.clamp(t, 0, 1);
+            double far = Math.hypot(px - t * dx, pz - t * dz);
+            if (far >= run[k]) continue;
+            run[k] = (float) far;
+            run[256 + k] = (float) MathUtil.lerp(t, b[q + 1], b[q + N + 1]);
+            run[512 + k] = b[q + 7];
+        }
+        return run;
+    }
+
+    /** The slope itself: water two blocks deep over rock, a bank on both sides, room above. */
+    private void run(float[] run, int bx, int bz, int minY, java.util.List<int[]> keep, byte[] out, int[] range) {
+        for (int k = 0; k < 256; k++) {
+            if (run[k] > 5) continue;
+            int x = bx + k % 16, z = bz + k / 16;
+            double wide = 2.5 + 0.9 * rough.sample(x / 6.0 + 410, z / 6.0), high = run[256 + k];
+            boolean water = run[k] < wide;
+            if (!water && run[k] > wide + 1.6) continue;
+            int top = (int) Math.ceil(water ? high - 0.12 : high + 0.6) - 1, at = (top - minY) * 256 + k;
+            if (fluid(out[at]) || kept(keep, x, top, z)) continue;
+            boolean pool = fluid(out[at - 256]);
+            if (pool && !water) continue;
+            if (!pool) for (int d = 1; d < 5 && !fluid(out[at - d * 256]); d++) out[at - d * 256] = !water || d > 1 ? KEPT : run[512 + k] == LAVA ? HOT_FALL : FALL;
+            // (At its foot it is one with the pool.)
+            out[at] = !water ? KEPT : pool ? AIR : (byte) ((run[512 + k] == LAVA ? HOT_RUN : RUN) + Math.clamp(Math.round((high - top) * 8), 1, 7));
+            for (int d = 1; d < (water ? 5 : 4); d++) if (out[at + d * 256] == ROCK || out[at + d * 256] == KEPT) out[at + d * 256] = AIR;
+            range[0] = Math.min(range[0], top - 4);
+            range[1] = Math.max(range[1], top + 4);
+        }
+    }
+
+    private static boolean fluid(byte what) {
+        return what == WATER || what == LAVA;
+    }
+
     private static void rim(float[] b, int q, int bx, int bz, double[] h, float[] rim) {
-        double r = b[q + 3] + 6;
+        // (Of a hole in level ground only a narrow and broken edge is bare.)
+        double r = b[q + 3] + 6, less = b[q + 5] == SINK ? 2.4 : 0;
         if (b[q] + r < bx || b[q] - r > bx + 16 || b[q + 2] + r < bz || b[q + 2] - r > bz + 16) return;
         for (int k = 0; k < 256; k++) {
             double dx = bx + k % 16 + 0.5 - b[q], dz = bz + k / 16 + 0.5 - b[q + 2], dy = Math.max(0, Math.abs(h[(k / 16 + 1) * 18 + k % 16 + 1] - b[q + 1]) - b[q + 4]);
-            rim[k] = (float) Math.min(rim[k], Math.max(0, 1 + Math.sqrt(dx * dx + dz * dz + dy * dy) - b[q + 3]));
+            rim[k] = (float) Math.min(rim[k], Math.max(0, 1 + less + Math.sqrt(dx * dx + dz * dz + dy * dy) - b[q + 3]));
         }
     }
 
@@ -730,6 +943,12 @@ public final class Caves {
     /** The same for every kind of ball. {@code flat}: how far out it lies on the map alone. */
     private double shape(float[] b, int q, double x, double y, double z, double flat) {
         int kind = (int) b[q + 5];
+        if (kind == STREAM && y - 0.5 <= b[q + 6]) return Math.max(inside(b, q, x, y, z), flat * (2 + 0.9 * rough.sample(x / 14 + 150, z / 14)));
+        if (kind == SINK) {
+            // (Broader below than at its mouth.)
+            double v = (y - b[q + 1]) / b[q + 4], w = 0.8 + 0.32 * rough.sample(x / 12 + 900, z / 12 + 0.03 * y) + 0.16 * MathUtil.smoothstep(0.7, -0.2, v);
+            return v > 1 || y < b[q + 1] - b[q + 4] + 3 * flat ? 9 : flat / (w * w);
+        }
         if (kind < GORGE || kind > BELL) return inside(b, q, x, y, z);
         double v = (y - b[q + 1]) / b[q + 4], r = b[q + 3];
         if (flat > (kind == SHAFT ? 2.4 : 1.5) || v > 1 || v < -1) return 9;
@@ -754,7 +973,13 @@ public final class Caves {
                 double px = x / 12, pz = z / 12;
                 long h = Hash.cell(seed ^ 0x911AL, (int) Math.floor(px), (int) Math.floor(pz));
                 double u = Hash.unit(Hash.mix(h)), dx = x - (Math.floor(px) + 0.34 + 0.32 * Hash.unit(Hash.mix(h + 1))) * 12, dz = z - (Math.floor(pz) + 0.34 + 0.32 * Hash.unit(Hash.mix(h + 2))) * 12;
-                double thick = (1.3 + 1.3 * u) * (1 + 0.55 * v * v);
+                double thick = (1.3 + 1.3 * u) * (1 + 0.55 * v * v), broken = Hash.unit(Hash.mix(h + 3));
+                if (b[q + 4] > 8.7 && broken < 0.55) {
+                    // (In high halls many do not reach through: one stands, one hangs over it.)
+                    double low = -0.8 + 1.5 * broken, up = low + 0.35 + broken;
+                    if (v > low && v < up) thick = 0;
+                    else thick *= Math.sqrt(v <= low ? (low - v) / (low + 1) : (v - up) / Math.max(0.05, 1 - up));
+                }
                 if (u > 0.2 && dx * dx + dz * dz < thick * thick) return 9;
                 return flat + Math.abs(v * v * v) * (v > 0 ? 1 : 1.4);
             }
@@ -788,6 +1013,8 @@ public final class Caves {
                     int at = (y - minY) * 256 + lz * 16 + lx;
                     if (out[at] == WATER || out[at] == LAVA) continue;
                     double in = least(b, q, id, bx + lx + 0.5, y + 0.5, bz + lz + 0.5);
+                    // (A ragged shore: as a circle a pool looks like a coin.)
+                    if (in < 0.92 && in > 0.4) in *= 1 + 0.6 * Math.max(0, 0.25 + rough.sample((bx + lx) / 7.0 + 510, (bz + lz) / 7.0));
                     if (in < 0.92 && y <= roof[lz * 16 + lx] && !kept(keep, bx + lx, y, bz + lz)) {
                         out[at] = (byte) b[q + 7];
                         range[0] = Math.min(range[0], y);
@@ -824,7 +1051,7 @@ public final class Caves {
                 double x = bx + lx + 0.5, z = bz + lz + 0.5, dx = (x - b[q]) / b[q + 3], dz = (z - b[q + 2]) / b[q + 3], flat = dx * dx + dz * dz;
                 if (flat > (b[q + 5] == SHAFT ? 2.4 : 1.8)) continue;
                 int least = y0, most = Math.min(y1, roof[lz * 16 + lx]);
-                boolean round = b[q + 5] < GORGE || b[q + 5] > BELL;
+                boolean round = b[q + 5] < GORGE || b[q + 5] > BELL && b[q + 5] != SINK;
                 if (round) {
                     // (Out of reach even where the wall is hollowed out most.)
                     if (flat > OUT) continue;
@@ -832,6 +1059,9 @@ public final class Caves {
                     most = Math.min(most, (int) Math.ceil(b[q + 1] + b[q + 4] * Math.sqrt(OUT - flat)) + 1);
                 }
                 double pillar = 9;
+                // (Asked once for a column: most have no building near.)
+                boolean held = false;
+                for (int[] k : keep) held |= bx + lx >= k[0] && bx + lx <= k[3] && bz + lz >= k[2] && bz + lz <= k[5];
                 for (int y = least; y <= most; y++) {
                     int at = (y - minY) * 256 + lz * 16 + lx;
                     if (out[at] != ROCK) continue;
@@ -845,7 +1075,7 @@ public final class Caves {
                     // (Pillars that were left standing in the large dry rooms, broader at their ends.)
                     if (pillar == 9) pillar = b[q + 5] == ROOM && b[q + 3] > 7 && b[q + 6] <= DRY ? rough.sample(x / 8 + 200, z / 8) : -9;
                     if (pillar > 0.6 - 0.12 * Math.abs(y + 0.5 - b[q + 1]) / b[q + 4]) continue;
-                    if (!keep.isEmpty() && kept(keep, bx + lx, y, bz + lz)) continue;
+                    if (held && kept(keep, bx + lx, y, bz + lz)) continue;
                     out[at] = b[q + 5] == BRIDGE ? KEPT : y <= minY + 9 ? LAVA : b[q + 5] == GEMS ? CRYSTAL : AIR;
                     range[0] = Math.min(range[0], y);
                     range[1] = Math.max(range[1], y);

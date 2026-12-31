@@ -29,7 +29,17 @@ final class Volcanoes {
     }
 
     /** foot and rim: distances from the middle; gap: the direction in which the crater is open; age: 0 smooth and bare, 1 old, grown over, cut by gullies. */
-    record Volcano(int i, int j, int kind, double x, double z, double foot, double height, double rim, double deep, double gap, double age, boolean lava) {}
+    record Volcano(int i, int j, int kind, double x, double z, double foot, double height, double rim, double deep, double gap, double age, boolean lava) {
+        /** The lava has grown cold: a level black floor with a few glowing cracks. */
+        boolean asleep() {
+            return kind != HOLLOW && !lava && age < 0.52;
+        }
+
+        /** For long nothing has happened, but in the crater there is only ash so far. The older ones are green. */
+        boolean quiet() {
+            return kind != HOLLOW && !lava && age >= 0.52 && age < 0.74;
+        }
+    }
 
     private record Cell(int i, int j, Volcano volcano) {}
 
@@ -47,7 +57,12 @@ final class Volcanoes {
 
         /** In a crater with lava: too hot for snow and trees. */
         boolean hot() {
-            return volcano != null && volcano.lava() && inside < 1.05;
+            return volcano != null && (volcano.lava() || volcano.asleep()) && inside < 1.05;
+        }
+
+        /** In a crater where nothing grows. */
+        boolean bare() {
+            return hot() || volcano != null && volcano.quiet() && inside < 1.05;
         }
 
         private final Volcano[] near = new Volcano[9];
@@ -145,6 +160,6 @@ final class Volcanoes {
         foot = Math.max(foot, 2.6 * height);
         double rim = kind == HOLLOW ? foot * (0.2 + 0.07 * age) : kind == BROAD ? 45 + 40 * size : 24 + 20 * size;
         double deep = kind == HOLLOW ? 0.3 * height : kind == BROAD ? 12 + 8 * size : 13 + 10 * size;
-        return new Volcano(i, j, kind, x, z, foot, height, rim, deep, 2 * Math.PI * Hash.unit(Hash.mix(h + 7)), age, kind != HOLLOW && age < 0.3);
+        return new Volcano(i, j, kind, x, z, foot, height, rim, deep, 2 * Math.PI * Hash.unit(Hash.mix(h + 7)), age, kind != HOLLOW && age < 0.25);
     }
 }

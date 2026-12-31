@@ -24,7 +24,7 @@ public final class Surface {
 
     // Kinds of water a column belongs to.
     public static final byte LAND = 0, STREAM = 1, RIVER = 2, LAKE = 3, DELTA = 4, MARSH = 5, BROOK = 6, DRY_BED = 7, SHORE = 8, SALT = 9, DAMP = 10,
-            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23, EARTH = 24, DUNE = 25, CRAG = 26, OOZE = 27, FACE = 28, WASH = 29, SOIL = 30;
+            BAR = 11, EDGE = 12, DRY_SIDE = 13, DRY_BIG = 14, HIGH_EDGE = 15, CUT = 16, SCAR = 17, ROCKS = 18, SOFT = 19, VERGE = 20, SCREE = 21, ASH = 22, CRATER = 23, EARTH = 24, DUNE = 25, CRAG = 26, OOZE = 27, FACE = 28, WASH = 29, SOIL = 30, CRUST = 31;
 
     /** River width from which a river counts as big (sandy bed, sandy banks). */
     public static final double BIG_RIVER = 14;
@@ -34,7 +34,7 @@ public final class Surface {
 
     public static byte kind(TerrainEngine.Column c) {
         return c.lake ? LAKE : c.flood ? MARSH : c.offshore || c.silted ? LAND : c.delta ? DELTA : c.dryBed ? c.bank != 0 ? c.bank : DRY_BED : c.salt && c.riverWidth <= 0 ? SALT : c.shore ? SHORE
-                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? c.bank : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 && c.bank != EARTH ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.ash ? ASH : c.scree ? SCREE : c.dune ? DUNE : c.bank;
+                : c.bank == ROCKS && c.waterTop <= Math.floor(c.height) ? c.bank : c.riverWidth >= BIG_RIVER ? RIVER : c.riverWidth >= BROOK_WIDTH ? STREAM : c.riverWidth > 0 ? BROOK : c.bank != 0 && c.bank != EARTH ? c.bank : c.damp ? DAMP : c.lava ? CRATER : c.crusted ? CRUST : c.ash ? ASH : c.scree ? SCREE : c.dune ? DUNE : c.bank;
     }
 
     /** How full the running water of a column is (the lower four bits, see {@link TerrainEngine.Column#slide}) how strong its current (the next four) and how coarse what it carries (the four above); below 0 in a canyon. */
@@ -367,7 +367,7 @@ public final class Surface {
         boolean sandy = power < 0.62 && blob(0x5ECDL, x / 160.0 + 0.3, z / 160.0) < 0.4;
         r.family = slide != null && slide[k] < 0 ? family(biome[k]) : 0;
         int topBlock, filler, fillerDepth = 3 + (int) (rnd & 1);
-        int b = biome[k], soaked = wet || slope > 1.6 && own != ROCKS && own != CRAG && own != FACE && own != ASH ? -1 : own == ASH ? ash(b, slope, v, soft, x, z, top) : own == CRATER ? lavaLake(x, z) : own == BAR ? slope > 1.2 ? riverside(b, style, high, STRIP) : bar(b, style, high, power, sandy) // (no sand stays on the steep bank of a torrent)
+        int b = biome[k], soaked = wet || slope > 1.6 && own != ROCKS && own != CRAG && own != FACE && own != ASH ? -1 : own == ASH ? ash(b, slope, v, soft, x, z, top) : own == CRATER ? lavaLake(x, z) : own == CRUST ? cooled(x, z) : own == BAR ? slope > 1.2 ? riverside(b, style, high, STRIP) : bar(b, style, high, power, sandy) // (no sand stays on the steep bank of a torrent)
                 : own == CUT ? cutSoil(b, high, soft) : own == ROCKS ? fallRock(b, x, z, top, slope, rnd, r.family) : own == FACE ? !face(h, water, k, stride, top) ? -1 : sandy(b) ? rock(x, z, top, Strata.fold(x, z) + r.family) : ground(b, Math.min(slope, 0.6), v, x, z, top, r) : own == CRAG && !sandy(b) ? ledge(b, x, z, top, slope, v, r) : own == SCAR ? scarSoil(b, soft)
                 : own == SCREE ? scree(b, x, z, slope, top - sea, soft) : own == EDGE ? rim(b, style, high, power, kind, k, stride, x, z, sandy) : own == HIGH_EDGE || own == VERGE ? verge(b, style, high, x, z) : own == WASH && slope < 1.6 && !brink(h, water, k, stride, top) ? wash(b, high, x, z) : own == SOIL && slope < 1.6 && !brink(h, water, k, stride, top) ? soil(b, high, x, z) : own == OOZE && slope < 1.3 && !brink(h, water, k, stride, top) ? ooze(b, x, z) : own == DAMP && slope < 1.3 ? dampSoil(b, blob(0x5ED9L, x / 9.0, z / 9.0), style) : -1;
         boolean dryBed = own == DRY_BED || own == DRY_SIDE || own == DRY_BIG;
@@ -470,7 +470,7 @@ public final class Surface {
                 r.strataDepth = 6 + (int) Math.min(60, 4 * slope);
                 fillerDepth = 0;
             }
-            filler = own == CRATER ? MAGMA : own == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == ANDESITE || soaked == SAND || soaked == RED_SAND ? soaked : own == ROCKS || own == CRAG || own == FACE ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
+            filler = own == CRATER ? MAGMA : own == CRUST ? BASALT : own == ASH && soaked != COARSE ? soaked : soaked == CLAY || soaked == GRAVEL || soaked == ANDESITE || soaked == SAND || soaked == RED_SAND ? soaked : own == ROCKS || own == CRAG || own == FACE ? STONE : soaked == COBBLE || soaked == MOSSY ? GRAVEL : DIRT;
         } else if (nearKind == LAKE && (own == LAND || own == EARTH) && top <= nextWet
                 // (In stretches; along more than half of a lake the green goes down to the water. A strip all around it was a ring.)
                 && blob(0x5EDFL, x / 58.0, z / 58.0) + 0.16 * (middle - 0.5) > 0.53 && shore(b, style, high, MARGIN) >= 0
@@ -934,6 +934,12 @@ public final class Surface {
     private static int lavaLake(int x, int z) {
         double crust = blob(0xC7A5L, x / 7.0, z / 7.0) + 0.4 * (blob(0xC7A6L, x / 3.0, z / 3.0) - 0.5);
         return crust > 0.75 ? SMOOTH_BASALT : crust > 0.66 ? MAGMA : LAVA;
+    }
+
+    /** A lake of lava that has grown cold: black plates, and between a few of them it still glows. */
+    private static int cooled(int x, int z) {
+        double plate = blob(0xC7A7L, x / 9.0, z / 9.0), crack = Math.abs(blob(0xC7A8L, x / 6.0, z / 6.0) - 0.5);
+        return crack < 0.035 && plate > 0.55 ? MAGMA : crack < 0.07 ? BASALT : plate > 0.62 ? SLATE : SMOOTH_BASALT;
     }
 
     /** The highest step from this column to one of the four beside it. */

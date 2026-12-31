@@ -12,7 +12,7 @@ public final class TerrainEngine {
     public final Object mark = new Object();
 
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 86;
+    public static final int ALGORITHM_VERSION = 87;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -140,6 +140,8 @@ public final class TerrainEngine {
         public boolean ash;
         /** Lava in a crater, level with the ground around it. */
         public boolean lava;
+        /** Lava in a crater that has grown cold. */
+        public boolean crusted;
         /** A dune: loose sand however steep it is. */
         public boolean dune;
         /** The ground in the middle of the crater asked for last. */
@@ -448,7 +450,7 @@ public final class TerrainEngine {
         // Water and frost wear down the mountains only; the plains know nothing of it.
         double worn = wear && out.rugged > 0.16 ? MathUtil.smoothstep(0.16, 0.36, out.rugged) * erosion.at(x, z, out) : 0, face = out.face;
         out.face = out.worn = 0;
-        out.scree = out.ash = out.lava = out.dune = false;
+        out.scree = out.ash = out.lava = out.crusted = out.dune = false;
         out.baseHeight = out.height + out.hills + worn;
         out.riverWidth = out.power = out.load = 0;
         out.beside = 99;
@@ -961,7 +963,8 @@ public final class TerrainEngine {
         double dx = x - v.x(), dz = z - v.z(), d = Math.sqrt(dx * dx + dz * dz) + 1;
         double tongues = detail.sample(2.7 * dx / d + 31.7 * v.i(), 2.7 * dz / d + d / 900 - 17.3 * v.j()) + 0.45 * detail.sample(x / 37.0 + 2.2, z / 37.0);
         out.ash = st.up + 0.24 * tongues > 0.4 + 0.5 * v.age();
-        if (!v.lava() || st.inside >= 1) return ground;
+        if (v.quiet() && st.inside < 1) out.ash = true;
+        if (!v.lava() && !v.asleep() || st.inside >= 1) return ground;
         if (out.crater != v) {
             if (out.inner == null) out.inner = new Column();
             sampleBase((int) Math.floor(v.x()), (int) Math.floor(v.z()), out.inner);
@@ -972,15 +975,17 @@ public final class TerrainEngine {
                 sampleBase((int) Math.floor(v.x() + 0.95 * v.rim() * Math.cos(a)), (int) Math.floor(v.z() + 0.95 * v.rim() * Math.sin(a)), out.inner);
                 low = Math.min(low, out.inner.height + out.inner.hills);
             }
-            out.craterFloor = low < floor - 3 ? Double.NaN : Math.floor(floor) + 0.5;
+            // (Nor under the sea, where nobody would see it.)
+            out.craterFloor = low < floor - 3 || floor < EngineSettings.SEA_LEVEL + 1 ? Double.NaN : Math.floor(floor) + 0.5;
             out.crater = v;
         }
         if (Double.isNaN(out.craterFloor)) return ground;
         // (With a ragged shore: as a circle the pool looked like a coin.)
         double pool = st.inside * (1 + 0.34 * detail.sample(1.4 * dx / d + 5.1 * v.i(), 1.4 * dz / d - 8.7 * v.j()) + 0.16 * detail.sample(x / 9.0 - 6.3, z / 9.0));
-        out.lava = pool < 0.45;
-        out.ash = !out.lava;
-        if (out.lava) return out.craterFloor;
+        out.lava = pool < 0.45 && v.lava();
+        out.crusted = pool < 0.45 && !out.lava;
+        out.ash = pool >= 0.45;
+        if (!out.ash) return out.craterFloor;
         // (Down to the lava the crater is a funnel: where the ground lay higher, its shore was a wall.)
         double funnel = Math.min(ground, out.craterFloor + 1.5 + 45 * (pool - 0.45));
         return Math.max(MathUtil.lerp(MathUtil.smoothstep(0.55, 1, st.inside), funnel, ground), out.craterFloor + 1.2 + 5 * (pool - 0.45));

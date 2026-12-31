@@ -105,7 +105,7 @@ public final class Biomes {
             if (snowy(land)) return c.rush || c.lake && c.waterTop - c.height > iceOver(climate.at(t0, y), climate.variety(x, z)) ? water : FROZEN_RIVER;
             return !river && (land == SWAMP || land == MANGROVE) ? land : water;
         }
-        if (c.volcano.hot()) return c.country = STONY_PEAKS;
+        if (c.volcano.bare() && c.height >= EngineSettings.SEA_LEVEL) return c.country = STONY_PEAKS;
         // (By a waterfall the water is too fast for ice, and its spray melts the snow.)
         if (c.rush && y >= sea - 1 && snowy(c.country = land(climate, c, x, z, wobble, t0, t, h, y))) return RIVER;
         // (Low ground far from the coast is a pond, not a piece of ocean.)
@@ -139,7 +139,7 @@ public final class Biomes {
      * kind mixes less, or there would be nothing left of it. (Snow has its own ragged edge: see {@link Climate#snow}.)
      */
     private static int mingled(Climate climate, TerrainEngine.Column c, double x, double z, double t, double y, int own) {
-        if (own == SWAMP && c.flood || own == MANGROVE || c.volcano.hot()) return own;
+        if (own == SWAMP && c.flood || own == MANGROVE || c.volcano.bare()) return own;
         double steep = Math.max(MathUtil.smoothstep(0.15, 0.5, c.rugged), MathUtil.smoothstep(EngineSettings.SEA_LEVEL + 50, EngineSettings.SEA_LEVEL + 120, y));
         double reach = MathUtil.lerp(steep, 26, 34);
         double dx = aside(0x3A1L, x, z), dz = aside(0x3A5L, x, z), up = aside(0x3A9L, x, z) * MathUtil.lerp(steep, 0.5, 6);

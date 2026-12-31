@@ -5,7 +5,7 @@
 Realistic terrain generation for **Minecraft 1.21.1 / NeoForge**: continents, mountain belts, plateaus,
 and rivers with real hydrology. Successor to DLAutyba's earlier mod Orogeny.
 
-> Status: early development (0.8.26). Its own terrain engine: tectonic plates, mountain belts,
+> Status: early development (0.8.27). Its own terrain engine: tectonic plates, mountain belts,
 > lowlands, plateaus, rivers, brooks, lakes, climate and biomes. Caves of several kinds run from the mountain slopes down to the bottom of the world. See [DESIGN.md](DESIGN.md)
 > (in Russian) for the plan.
 
@@ -35,7 +35,7 @@ and rivers with real hydrology. Successor to DLAutyba's earlier mod Orogeny.
 - Rivers that keep their level in lowlands and come down in short rapids, with banks that depend on the
   place: high in dry country, level with the grass or flooded in wet lowlands
 - Rivers with meanders, waterfalls, lakes, estuaries, river mouths with sand bars, and rare deltas
-- Caves of many kinds down to the bottom of the world: gorges, chasms, halls with pillars, crystal, lush, dripstone, dark, ice, volcanic,
+- Caves of many kinds down to the bottom of the world: underground rivers with falls, sinkholes with a lake, gorges, chasms, halls with pillars, crystal, lush, dripstone, dark, ice, volcanic,
   marble, salt and glow-worm caves; near the surface they follow the land above. Ore everywhere, richer by land
 - Cliff vines
 

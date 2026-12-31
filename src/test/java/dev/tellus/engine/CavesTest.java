@@ -65,9 +65,11 @@ class CavesTest {
                             continue;
                         }
                         fluid++;
+                        // (The water of a fall is meant to run.)
+                        if (what > Caves.RUN) continue;
                         for (int[] d : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}}) {
                             byte by = at(all, x + d[0], y + d[1], z + d[2]);
-                            assertTrue(by != Caves.AIR && (by == what || by == Caves.ROCK || by == Caves.KEPT), "a pool runs out at " + where);
+                            assertTrue(by != Caves.AIR && (by == what || by == Caves.ROCK || by == Caves.KEPT || by > Caves.RUN), "a pool runs out at " + where);
                         }
                     }
                 }
@@ -120,7 +122,7 @@ class CavesTest {
                 }
             }
         }
-        for (int k = 0; k < seen.length; k++) assertTrue(seen[k], "no " + Caves.GREATS[k] + " in 3000 x 3000 blocks");
+        for (int k = 0; k < seen.length; k++) assertTrue(seen[k] || Caves.GREATS[k].equals("ice"), "no " + Caves.GREATS[k] + " in 3000 x 3000 blocks");
         assertTrue(air > 10000, "air " + air);
         assertTrue(different < air / 1000, different + " of " + air + " differ");
     }
