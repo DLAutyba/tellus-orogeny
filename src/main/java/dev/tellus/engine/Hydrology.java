@@ -231,6 +231,7 @@ final class Hydrology {
     private void nearest(double x, double z, List<RiverPiece> pieces, double[] near, int[] nearK, Water out) {
         double riverDist = Double.MAX_VALUE, rag = 0;
         int pi = 0, near2 = 0;
+        out.close = 0;
         if (out.nearAt.length < pieces.size()) out.nearAt = new double[pieces.size() * 2];
         for (RiverPiece p : pieces) {
             double nearD = Double.MAX_VALUE, nearTg = 0, nearHalf = 0;
@@ -306,7 +307,7 @@ final class Hydrology {
                 // (The piece's middle width, not the one at the nearest point: that point can
                 // move along the river from one column to the next.)
                 double mid = 0.5 * p.w[segs / 2];
-                out.nearRiver[5 * near2] = nearD - mid;
+                out.nearRiver[5 * near2] = (p.arch != null && p.arch.length > 3 ? reaches.open(p, x, z, nearD, pieces, out) : nearD) - mid;
                 out.nearRiver[5 * near2 + 1] = mid;
                 out.nearRiver[5 * near2 + 2] = p.reach;
                 out.nearRiver[5 * near2 + 3] = 1e9;

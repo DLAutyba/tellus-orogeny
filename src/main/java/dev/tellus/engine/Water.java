@@ -81,6 +81,8 @@ final class Water {
     int hollow, bedHollow;
     /** River pieces near the column: how many, and for each its distance from the channel's edge, half width, reach, how far outside of its broad valley the column lies (1e9: it has none) and its level. */
     int near;
+    /** How close a tunnel under a gentle mountain is, 0..1. */
+    double close;
     double[] nearRiver = new double[80];
     /** For each piece: where along it (0..1) its nearest point lies. */
     double[] nearAt = new double[32];

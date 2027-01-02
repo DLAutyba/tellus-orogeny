@@ -293,6 +293,11 @@ RiverCurrent: поле чанка 9x9 точек, считается в фоне
 | Форму гор, холмов, плато | `TerrainEngine.shape`, `ranges`, `Valleys` |
 | Овраги, промоины и осыпи | `Erosion` |
 | Одиночные горы на равнинах | `Massifs` |
+| Острый верх и отроги главных вершин, место для ледниковых озёр | `Peaks` |
+| Ледниковые озёра в чашах | `Tarns` |
+| Пологие горы | `Downs` |
+| Тоннели рек под пологими горами: место, форма, убранство | `Springs.greatArch`, `Reaches.under`, `LakeShores.stands`, `CaveGrowth` |
+| Ровные грани и уступы стен | `Erosion.facet` |
 | Ширину, глубину, изгибы, долины рек | `Streams.width`, `RiverLevels.vale`, `Courses.meander`, `Channels.valleySide` |
 | Водопады | `Falls` (где и во сколько ступеней), `FallProfile` (как падает уровень), `RiverPiece.lip` (край), `Channels.sill` (мель перед краем); порода в `Surface.fallRock` и `ledge` |
 | Блоки земли, берега, дна | `Surface` |

@@ -56,6 +56,7 @@ final class Valleys {
         final Macro.Sample macro;
         final Plates.Sample plates = new Plates.Sample();
         final Volcanoes.State volcano = new Volcanoes.State();
+        final double[] edge = new double[1];
         // The valleys that can reach into the cell looked at last, for each size: columns come in runs.
         private final Line[][] near = new Line[SIZES][25];
         private final int[] count = new int[SIZES], ni = new int[SIZES], nj = new int[SIZES];

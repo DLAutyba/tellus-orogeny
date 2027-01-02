@@ -768,7 +768,7 @@ public final class Caves {
             x += sway * bend.sample(way / 17, h % 1000);
             z += sway * bend.sample(way / 17, h % 1000 + 50);
             double size = 0.85 + 0.35 * (0.5 + 0.5 * bend.sample(x / 11, z / 11 + 0.1 * y)), wide = pit ? 1.1 : 0.85 + 0.65 * MathUtil.smoothstep(16, 2, way);
-            if (way < open) out.add(x, y, z, rx * size * wide, ry * size * (pit ? 1 : 0.9 + 0.4 * MathUtil.smoothstep(16, 2, way)), MOUTH, DRY, 0, 0);
+            if (way < open) out.add(x, y, z, rx * size * wide, ry * size * (pit ? 1 : 0.9 + 0.4 * MathUtil.smoothstep(16, 2, way)), MOUTH, DRY, 0, pit ? 0 : 1);
             else {
                 double most = most(x, z, c) - ry - 1;
                 out.add(x, Math.min(y, Math.max(most, y - 6)), z, rx * size * 0.85, ry * size * 0.9, WAY, DRY, 0, 0);
@@ -940,6 +940,20 @@ public final class Caves {
     /** Farther out than this no wall reaches, however uneven. */
     private static final double OUT = 1.53;
 
+    /**
+     * A way in through a wall: a cleft that leans and closes upwards, or a low shelter under a broken roof, never wider than
+     * the ball. (Plain balls in a row looked like a hole from a drill.) Its floor is that of the ball.
+     */
+    private double gap(float[] b, int q, double x, double y, double z, double flat) {
+        double v = (y - b[q + 1]) / b[q + 4];
+        if (v <= 0) return inside(b, q, x, y, z);
+        if (b[q + 4] > b[q + 3]) {
+            double w = 1 - 0.45 * Math.min(1, v), dx = (x - b[q] - 0.2 * v * b[q + 4]) / b[q + 3], dz = (z - b[q + 2] + 0.2 * v * b[q + 4]) / b[q + 3];
+            flat = (dx * dx + dz * dz) / (w * w);
+        } else if (v > 0.62 + 0.18 * rough.sample(x / 6 + 700, z / 6)) return 9;
+        return (flat + v * v) * (1 + 0.45 * Math.min(1, 2 * v) * Math.max(0, rough.sample(x / 4 + y / 5, z / 4 - y / 5 + 750)));
+    }
+
     /** The same for every kind of ball. {@code flat}: how far out it lies on the map alone. */
     private double shape(float[] b, int q, double x, double y, double z, double flat) {
         int kind = (int) b[q + 5];
@@ -949,6 +963,7 @@ public final class Caves {
             double v = (y - b[q + 1]) / b[q + 4], w = 0.8 + 0.32 * rough.sample(x / 12 + 900, z / 12 + 0.03 * y) + 0.16 * MathUtil.smoothstep(0.7, -0.2, v);
             return v > 1 || y < b[q + 1] - b[q + 4] + 3 * flat ? 9 : flat / (w * w);
         }
+        if (kind == MOUTH && b[q + 8] == 1) return gap(b, q, x, y, z, flat);
         if (kind < GORGE || kind > BELL) return inside(b, q, x, y, z);
         double v = (y - b[q + 1]) / b[q + 4], r = b[q + 3];
         if (flat > (kind == SHAFT ? 2.4 : 1.5) || v > 1 || v < -1) return 9;

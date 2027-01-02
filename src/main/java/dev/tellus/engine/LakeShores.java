@@ -373,7 +373,12 @@ final class LakeShores {
      * one alone it had an edge as straight as a knife's.
      */
     double hillRoom(double x, double z, double size, Water w, double[] lakes) {
-        double wide = MathUtil.clamp(50 + 2.3 * size, 60, 320);
+        return hillRoom(x, z, size, size, w, lakes);
+    }
+
+    /** {@code floor}: how high the hills count for the way they keep from the floor of a broad valley. (It is not known everywhere: what reached as far as a gentle mountain's stood in steps.) */
+    double hillRoom(double x, double z, double size, double floor, Water w, double[] lakes) {
+        double wide = MathUtil.clamp(50 + 2.3 * size, 60, 320), flat = 0.8 * MathUtil.clamp(50 + 2.3 * floor, 60, 320);
         double taken = 0;
         for (int k = 0; k < w.near; k++) {
             double d = w.nearRiver[5 * k], half = w.nearRiver[5 * k + 1], beyond = w.nearRiver[5 * k + 3];
@@ -384,7 +389,7 @@ final class LakeShores {
             double reach = w.nearRiver[5 * k + 2] - half - 5, to = Math.min(from + wide * (1 - 0.45 * brook), reach);
             double room = MathUtil.smoothstep(from, to, d);
             // (Nor do they stand on the floor of its broad valley or on the terraces.)
-            if (beyond < 0.8 * wide) room = Math.min(room, MathUtil.lerp(MathUtil.smoothstep(reach - 110, reach, d), MathUtil.smoothstep(0, 0.8 * wide, beyond), 1));
+            if (beyond < flat) room = Math.min(room, MathUtil.lerp(MathUtil.smoothstep(reach - 110, reach, d), MathUtil.smoothstep(0, flat, beyond), 1));
             if (room <= 0) return 0;
             taken += taken(room);
         }
@@ -398,6 +403,25 @@ final class LakeShores {
         if (room <= 0) return 0;
         taken += taken(room);
         return taken == 0 ? 1 : 1 / Math.sqrt(Math.sqrt(1 + taken));
+    }
+
+    /**
+     * What stands of hills {@code tall} blocks high, where {@code room} is left for them. By a tunnel under a gentle mountain they go up
+     * evenly from the open rivers around: between two of them a thin tooth was left.
+     */
+    double stands(double x, double z, double tall, double room, double size, Water w, double[] lakes) {
+        if (w.close <= 0 || tall <= 1) return tall * room;
+        double sum = 1;
+        for (int k = 0; k < w.near; k++) {
+            double d = Math.max(0, w.nearRiver[5 * k] - 6), reach = w.nearRiver[5 * k + 2];
+            double q = tall * (1 - MathUtil.smoothstep(0.6 * reach, 0.95 * reach, d)) / (0.5 + 1.38 * d);
+            sum += q * q * q * q;
+        }
+        int rivers = w.near;
+        w.near = 0;
+        double even = tall / Math.sqrt(Math.sqrt(sum)) * hillRoom(x, z, size, w, lakes);
+        w.near = rivers;
+        return MathUtil.lerp(w.close, tall * room, even);
     }
 
     private static double taken(double room) {

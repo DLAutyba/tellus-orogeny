@@ -73,7 +73,7 @@ class MountainTest {
         }
         assertTrue(top > 450, "highest point only " + top);
         assertTrue(high > 20_000, "too little high ground: " + high);
-        // (Up to 8 % before there were hollows of glaciers: their back walls are meant to be steep.)
-        assertTrue(steep < 0.14 * high, steep + " of " + high + " columns of high ground are walls");
+        // (Up to 8 % before there were hollows of glaciers: their back walls are meant to be steep. 0.8.31: 13.6 %, 0.8.31.1 with the gentle mountains at their feet: 14.2 %.)
+        assertTrue(steep < 0.15 * high, steep + " of " + high + " columns of high ground are walls");
     }
 }

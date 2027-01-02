@@ -12,7 +12,7 @@ public final class TerrainEngine {
     public final Object mark = new Object();
 
     /** Bump when the shape of generated terrain changes, so old worlds can be detected. */
-    public static final int ALGORITHM_VERSION = 89;
+    public static final int ALGORITHM_VERSION = 91;
 
     /** Everything known about one column. Reuse one instance per thread. */
     public static final class Column {
@@ -79,6 +79,14 @@ public final class TerrainEngine {
         /** Of a wall: how far its layers of rock stand out, in blocks (0 elsewhere), its ground without them, and how the layers lie. */
         public double face, plain, fold;
         boolean scree;
+        /** How high a gentle mountain ({@link Downs}) stands here over the land around it. */
+        double down;
+
+        /** How high hills count for the width of the valley between them: a gentle mountain stands back further, but not where a tunnel goes under it. */
+        double mountainSize(Water w) {
+            return Math.max(hillSize, (1 - w.close) * Math.min(80, 0.9 * down));
+        }
+
         /** How high the side of a lone mountain ({@link Massifs}) stands here over the land around it. */
         double alone;
         /** The tile of {@link Erosion} used last. */
@@ -134,6 +142,11 @@ public final class TerrainEngine {
         final Valleys.State valleys = new Valleys.State(macro);
         /** See {@link TerrainEngine#summit}. */
         double crest, top;
+        /** The top block of the water of one of the {@link Tarns} here, or 0; and whether they are not to be looked for. */
+        int tarn;
+        boolean tarnless;
+        /** How close the edge of a spur of one of the {@link Peaks} is. */
+        final double[] edge = new double[1];
         /** What a volcano adds here. */
         final Volcanoes.State volcano = new Volcanoes.State();
         /** Bare young rock of a volcano. */
@@ -213,9 +226,26 @@ public final class TerrainEngine {
         this.relief = new Noise(Hash.derive(seed, 17));
         this.regions = new Noise(Hash.derive(seed, 18));
         this.macro = new Macro(plates, this::macroFields, new Lines(this::crestNoise), new Lines(this::branchNoise), new Lines(this::valleyNoise));
+        this.peaks = new Peaks(Hash.derive(seed, 62), broad, new Peaks.Range() {
+            @Override
+            public void at(double x, double z, double[] out) {
+                Macro.Sample m = FOR_PEAKS.get();
+                macro.sample(x, z, m);
+                double[] v = m.v;
+                out[0] = v[Macro.MOUNTAIN];
+                out[1] = v[Macro.CREST];
+                out[2] = (1 - 0.75 * gentle(v[Macro.KIND])) * (1 - v[Macro.TABLELAND]) * (1 - MathUtil.smoothstep(0.1, 0.5, v[Macro.OLD]));
+            }
+
+            @Override
+            public double room(double height) {
+                return Math.max(0, top - 190 - height * body(height));
+            }
+        });
         this.valleys = new Valleys(Hash.derive(seed, 19), this::mountainAt);
         this.volcanoes = new Volcanoes(Hash.derive(seed, 41), plates, this::underVolcano);
-        this.massifs = new Massifs(Hash.derive(seed, 43), this::lowland);
+        this.massifs = new Massifs(Hash.derive(seed, 43), this::lowland, this::inland);
+        this.downs = new Downs(Hash.derive(seed, 64));
         this.erosion = new Erosion(Hash.derive(seed, 40), this);
         this.climate = new Climate(seed, this);
         this.weatherSeed = seed;
@@ -225,8 +255,12 @@ public final class TerrainEngine {
         this.seaFloor = new SeaFloor(Hash.derive(seed, 59), macro);
         this.seaCliffs = new SeaCliffs(Hash.derive(seed, 60), this);
         this.caves = new Caves(Hash.derive(seed, 61), this, settings.room().bottom);
+        this.tarns = new Tarns(Hash.derive(seed, 63), this);
         this.fjords = new Fjords(Hash.derive(seed, 58), this);
     }
+
+    /** Scratch of {@link Peaks}, which are looked for in the middle of working out a column. */
+    private static final ThreadLocal<Macro.Sample> FOR_PEAKS = ThreadLocal.withInitial(Macro.Sample::new);
 
     private final Climate climate;
     private final Dunes dunes;
@@ -234,6 +268,9 @@ public final class TerrainEngine {
     private final Valleys valleys;
     private final Volcanoes volcanoes;
     private final Massifs massifs;
+    private final Downs downs;
+    private final Peaks peaks;
+    private final Tarns tarns;
     private final Erosion erosion;
 
     private final long weatherSeed;
@@ -278,6 +315,8 @@ public final class TerrainEngine {
         climate.release();
         macro.release();
         valleys.release();
+        peaks.release();
+        tarns.release();
         volcanoes.release();
         erosion.release();
     }
@@ -508,10 +547,11 @@ public final class TerrainEngine {
         }
         if ((out.hills > 0 || worn != 0) && !w.lake && Double.isNaN(w.surface)) {
             // (Like hills, it stands back from rivers and lakes.)
-            double room = hydrology.shores.hillRoom(x, z, out.hillSize, w, out.lakes);
+            // (A gentle mountain the further the higher it is: else it stood over the river as a wall. In some places it stays steep.)
+            double room = hydrology.shores.hillRoom(x, z, out.mountainSize(w), out.hillSize, w, out.lakes);
             // (Down on the foot of a volcano in the sea no more: from there on nothing is known of rivers, see above.)
             if (out.volcano.part > 0) room = MathUtil.lerp(MathUtil.smoothstep(sea - 32, sea - 20, out.baseHeight), 1, room);
-            ground += (out.hills + worn) * room;
+            ground += hydrology.shores.stands(x, z, out.hills + worn, room, out.mountainSize(w), w, out.lakes);
             out.worn = worn * room;
             if (worn != 0 && out.loose * room > 0.9) out.scree = out.loose * room > 1.5 + 0.9 * detail.sample(x / 19.0 + 4.4, z / 19.0 - 7.1) + 0.5 * detail.sample(x / 7.0, z / 7.0 + 3.3);
             ground = MathUtil.softCap(ground, top - 63, top - 12);
@@ -538,6 +578,13 @@ public final class TerrainEngine {
             out.dune = sand > 0.8;
         }
         if (out.volcano.volcano != null && !w.lake && Double.isNaN(w.surface)) ground = crater(x, z, ground, out);
+        out.tarn = 0;
+        if (!w.lake && Double.isNaN(w.surface) && ground > sea + 24) {
+            if (!out.tarnless && out.uplift > 0.02) {
+                Peaks.Bowl b = peaks.bowl(x, z);
+                if (b != null) ground = tarns.at(x, z, ground, b, out);
+            }
+        }
         // (Hardly on the flanks of a volcano: they are steep enough without ledges.)
         if (!w.lake) ground += (1 - 0.8 * Math.min(1, out.volcano.part)) * seaBed(x, z, ground, out);
         if (out.baseHeight > sea - 34 && out.baseHeight < sea + 90 && !w.lake && Double.isNaN(w.surface)) ground = seaCliffs(x, z, ground, out, w);
@@ -554,20 +601,21 @@ public final class TerrainEngine {
         out.beside = Math.min(w.beside, w.lakeside);
         out.flowX = w.flowX;
         out.flowZ = w.flowZ;
-        out.lake = w.lake;
+        out.lake = w.lake || out.tarn > 0;
         out.delta = w.delta;
         out.offshore = w.offshore;
         out.silted = w.silted;
         out.flood = w.flood;
         out.dryBed = w.dryBed;
-        out.shore = w.shore;
+        out.shore |= w.shore;
         out.salt = w.salt;
         out.damp = w.damp;
-        out.bank = out.seaRock ? Surface.ROCKS : w.bank;
+        out.bank = out.seaRock ? Surface.ROCKS : w.bank == 0 && out.down > 20 && out.riverWidth == 0 && !out.lake && !out.delta && !out.dryBed ? Surface.EARTH : w.bank;
         out.rush = w.rush;
         int top = Integer.MIN_VALUE;
         if (!Double.isNaN(w.surface)) top = (int) Math.floor(w.surface);
         if (out.height < sea - 1) top = Math.max(top, sea - 1);
+        if (out.tarn > 0) top = Math.max(top, out.tarn);
         out.waterTop = top;
         if (w.slide < 8 && top == (int) Math.floor(w.surface)) out.slide = (byte) w.slide;
         if (w.apron > 0 && top == (int) Math.floor(w.surface)) out.apron = (byte) w.apron;
@@ -586,6 +634,12 @@ public final class TerrainEngine {
                 * MathUtil.smoothstep(0.2, 0, c.volcano.part);
         if (much > 0) much *= hydrology.shores.seaside(x, z);
         if (much > 0) much *= hydrology.shores.hillRoom(x, z, 24, w, c.lakes);
+        // (Not on low ground by a river: they ended in a step at the edge of the flooded land. A brook comes down in steps of its own, so it does not count.)
+        for (int k = 0; k < w.near && much > 0; k++) {
+            if (w.nearRiver[5 * k + 2] < 300) continue;
+            double low = MathUtil.smoothstep(5, 1, ground - w.nearRiver[5 * k + 4]) * MathUtil.smoothstep(90, 50, w.nearRiver[5 * k]);
+            much *= 1 - low;
+        }
         return much > 0 ? seaCliffs.shape(x, z, ground, much, c) : ground;
     }
 
@@ -747,7 +801,9 @@ public final class TerrainEngine {
         // (The valleys took it for the crest, too, and left a smooth wall.)
         double mountain = 0, crest = 0, front = 1;
         // Every massif has a character of its own: rounded and gentle, ridges, or walls of rock (see crags).
-        double kind = far ? 0 : regions.fbm(x + 90_000, z - 47_000, 1.0 / 5200, 2), gentle = gentle(kind);
+        // (Mostly chance, a little the science: in the middle of a collision the land rises fastest and stands steep, at its
+        // edges softer rock was only folded and is soon worn round.)
+        double kind = far ? 0 : regions.fbm(x + 90_000, z - 47_000, 1.0 / 5200, 2) + (up <= 0 ? 0 : BY_PUSH * (MathUtil.smoothstep(0.15, 0.85, up) - 0.5)), gentle = gentle(kind);
         out[at + Macro.KIND] = (float) kind;
         double[] range = new double[3];
         if (up > 0) {
@@ -918,6 +974,15 @@ public final class TerrainEngine {
         return MathUtil.softCap(s, 0.38, 0.62) * land * noRift;
     }
 
+    /** What the peaks around add to the range, or the hollows between their spurs take away: less than half of it. */
+    private double peaks(double x, double z, double[] v, double[] edge) {
+        edge[0] = 0;
+        double on = MathUtil.smoothstep(0.02, 0.2, v[Macro.UPLIFT]), most = 0.45 * v[Macro.MOUNTAIN];
+        if (on == 0) return 0;
+        double p = peaks.at(x, z, edge);
+        return on * (p >= 0 ? p : p * most / (most - p + 1e-6));
+    }
+
     /** What the valleys ask for: see {@link Valleys.Range}. */
     private void mountainAt(double x, double z, boolean alone, Valleys.State st) {
         double[] v = st.macro.v;
@@ -928,6 +993,9 @@ public final class TerrainEngine {
         st.crest = v[Macro.CREST] * v[Macro.FRONT];
         st.ice = v[Macro.ICE];
         st.height = v[Macro.MOUNTAIN] * (1 - 0.88 * v[Macro.TABLELAND]);
+        // (The spurs of the peaks part the water.)
+        st.height += peaks(x, z, v, st.edge);
+        st.crest = Math.max(st.crest, SPUR * st.edge[0]);
         volcanoes.at(x, z, false, st.volcano);
         if (st.volcano.part > 0) {
             double part = st.volcano.part;
@@ -937,6 +1005,9 @@ public final class TerrainEngine {
             st.ice *= 1 - part;
         }
     }
+
+    /** The valleys leave the edge of a spur alone as they do the crest of a range, a little less. */
+    private static final double SPUR = 0.94;
 
     /** This share of the range under a volcano is gone: the cone stands on it, not on top of its peaks. */
     static final double UNDER = 0.45;
@@ -948,12 +1019,38 @@ public final class TerrainEngine {
         return 0.9 * c.macro.v[Macro.MOUNTAIN];
     }
 
+    /** How far inside a continent a place is, 0 at the sea to 1. */
+    private double inland(double x, double z) {
+        Column c = new Column();
+        macro.single(x, z, c.plates, c.macro);
+        return MathUtil.smoothstep(0.3, 0.9, c.macro.v[Macro.CONTINENT]);
+    }
+
     /** Whether a mountain may stand alone here: dry land, low and level. */
     private boolean lowland(double x, double z) {
         Column c = new Column();
         macro.single(x, z, c.plates, c.macro);
         double[] v = c.macro.v;
         return v[Macro.CONTINENT] > 0.25 && v[Macro.MOUNTAIN] < 25 && v[Macro.TABLELAND] < 0.05 && v[Macro.PLATEAU] < FOOT && v[Macro.VALLEY] < 0.5 && v[Macro.RIFT] < 0.1;
+    }
+
+    /** How much the push of the plates changes the kind of a range, beside chance (which gives about -0.5 to 0.5). */
+    private static final double BY_PUSH = 0.16;
+
+    /** How much likelier gentle mountains are here: near old chains and along the edges of high ones, not on the sunken plain before them. */
+    private static double likely(double[] v) {
+        return 0.12 * MathUtil.smoothstep(0, 0.3, v[Macro.OLD]) + 0.09 * v[Macro.APRON] - 0.08 * v[Macro.FORELAND] - 0.03;
+    }
+
+    /** How much gentle mountains are worn by water: see {@link Erosion}. */
+    private static final double WEAR = 0.42;
+
+    /** How much room there is for gentle mountains ({@link Downs}), 0..1: dry land without mountains of another kind. */
+    private double open(double x, double z, double[] v, double mountain) {
+        double o = MathUtil.smoothstep(0.16, 0.42, v[Macro.CONTINENT]) * (1 - MathUtil.smoothstep(2, 60, mountain)) * (1 - MathUtil.smoothstep(0.3, 0.95, v[Macro.APRON])) * (1 - MathUtil.smoothstep(0, 0.05, v[Macro.TABLELAND])) * (1 - MathUtil.smoothstep(0, 0.1, v[Macro.RIFT]));
+        // (Down to a broad valley they sink from far off: cut short at its edge they ended in a wall.)
+        if (o > 0) o *= MathUtil.smoothstep(0.03, 0.38, Math.abs(valleyNoise(x, z)));
+        return o <= 0 ? 0 : o * massifs.away(x, z);
     }
 
     /** The top of a young volcano: bare rock, the lava runs down from it in tongues. In some craters it stands, level. */
@@ -1023,7 +1120,7 @@ public final class TerrainEngine {
             crest += (1 - crest) * sharp * MathUtil.smoothstep(0.62, 0.86, crest) * Math.max(main, 0.5 * side);
             sharp *= MathUtil.lerp(v[Macro.ICE], 0.55, 1) * (0.75 + 0.25 * MathUtil.smoothstep(-0.3, 0.2, mountains.fbm(x - 12_000, z + 44_000, 1.0 / 2600, 2)));
             double peak = 0.4 + 0.95 * MathUtil.smoothstep(-0.32, 0.42, mountains.fbm(x + 2900, z - 7300, 1 / (330 * broad), 2));
-            top = MathUtil.lerp(sharp, top, Math.max(0.28 * peak * main, 0.18 * (1.5 - 0.5 * peak) * side)) / broad;
+            top = MathUtil.lerp(sharp, top, Math.max(0.26 * peak * main, 0.17 * (1.5 - 0.5 * peak) * side)) / broad;
         }
         // (The highest ranges end not far below the top of the world: a peak cut off there would be a table.)
         double room = (this.top - 63 - 130) / v[Macro.MOUNTAIN] - body(v[Macro.MOUNTAIN]);
@@ -1068,9 +1165,13 @@ public final class TerrainEngine {
         // The rivers see the big valleys and find their way through them. The smaller ones and the
         // spurs between them stand back from the water like hills, see below.
         double steep = steepness(v, land, noRift), cut = 0;
+        double peak = 0;
+        if (how != ROUGH && how != MAP) peak = land * noRift * peaks(x, z, v, out.edge);
+        else out.edge[0] = 0;
         boolean carved = steep > Valleys.LEAST && (how == FULL || how == BARE || how == NODE);
         if (carved) {
             summit(x, z, steep, out);
+            out.crest = Math.max(out.crest, SPUR * out.edge[0]);
             cut = valleys.cut(0, Valleys.BIG, x, z, steep, out.crest, v[Macro.ICE], out.valleys);
         }
 
@@ -1084,7 +1185,7 @@ public final class TerrainEngine {
         // The very crest is narrow; further down the sides flatten out more and more.
         double narrow = v[Macro.CREST] * v[Macro.CREST];
         narrow *= narrow;
-        double h = base + mountain * (body(mountain) + (1 - fire) * (carved ? out.top : 0.3 * narrow * narrow)) + swell + riftH + out.volcano.lift;
+        double h = base + mountain * (body(mountain) + (1 - fire) * (carved ? out.top : 0.3 * narrow * narrow)) + (1 - fire) * peak + swell + riftH + out.volcano.lift;
         if (tableland > 0) {
             double top = base + 0.36 * s.mountainHeight() + 14 * v[Macro.SWELL];
             h = MathUtil.lerp(tableland, h, top + 0.12 * mountain);
@@ -1177,6 +1278,13 @@ public final class TerrainEngine {
             // (Its top is its own: no hills on a table.)
             out.hills = out.hills * (1 - 0.8 * MathUtil.smoothstep(0, 40, alone)) + alone;
             rugged = Math.max(rugged, 0.7 * MathUtil.smoothstep(2, 14, alone));
+        }
+        double down = how == ROUGH ? 0 : (1 - fire) * downs.at(x, z, open(x, z, v, mountain), likely(v));
+        out.down = down;
+        if (down > 0) {
+            out.hills = out.hills * (1 - 0.7 * MathUtil.smoothstep(0, 40, down)) + down;
+            // (Rain wears them like any mountain.)
+            rugged = Math.max(rugged, WEAR * MathUtil.smoothstep(24, 70, down));
         }
         // Smaller spurs and gullies on the sides of the mountains, running straight down them.
         if (fire > 0) {

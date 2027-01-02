@@ -164,8 +164,11 @@ final class Springs {
      * the others are open gaps.
      */
     double[] arch(RiverPiece p, long hash) {
-        if (Hash.unit(Hash.mix(hash + 31)) > 0.75 || p.stepAt == null) return null;
+        if (p.stepAt == null) return null;
         TerrainEngine.Column c = new TerrainEngine.Column();
+        double[] great = greatArch(p, hash, c);
+        if (great != null) return great;
+        if (Hash.unit(Hash.mix(hash + 31)) > 0.75) return null;
         double from = -1, high = 0, all = p.way[p.segs];
         for (double l = 6; l < all - 6; l += 4) {
             double tg = p.tg(l);
@@ -189,11 +192,64 @@ final class Springs {
         return null;
     }
 
+    /**
+     * A tunnel under a gentle mountain ({@link Downs}) that stands right across the river and is too high for a valley with even
+     * sides (Pont d'Arc is a short one): the mountain is whole, and the river goes through a ring in the rock at its foot. Four numbers
+     * instead of three.
+     */
+    private double[] greatArch(RiverPiece p, long hash, TerrainEngine.Column c) {
+        double all = p.way[p.segs], best = 0, at = 0, thick = 0, much = 0.85 + 0.3 * Hash.unit(Hash.mix(hash + 34));
+        for (double l = 48; l <= all - 48; l += 6) {
+            double tg = p.tg(l);
+            int k = Math.min(p.segs - 1, (int) (tg * p.segs));
+            double t = tg * p.segs - k, w = MathUtil.lerp(t, p.w[k], p.w[k + 1]);
+            if (w < 4 || w > 18) continue;
+            double x = MathUtil.lerp(t, p.x[k], p.x[k + 1]), z = MathUtil.lerp(t, p.z[k], p.z[k + 1]), vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], len = Math.max(1e-6, Math.hypot(vx, vz)), off = 0.5 * w + 34;
+            // (Only in one small window of every square of the world: three of them stood in a row on one river.)
+            int i = (int) Math.floor(x / ARCHES), j = (int) Math.floor(z / ARCHES);
+            long own = Hash.cell(Hash.derive(hub.seed, 71), i, j);
+            boolean outside = Math.abs(x - (i + 0.2 + 0.6 * Hash.unit(own)) * ARCHES) > 170 || Math.abs(z - (j + 0.2 + 0.6 * Hash.unit(Hash.mix(own))) * ARCHES) > 170;
+            hub.falls.groundAt(x, z, c);
+            double here = c.down;
+            if (here < 75) continue;
+            // (The higher the mountain, the longer: over a short one a high mountain would fall to the river like a wall.)
+            double reach = Math.min(MathUtil.clamp(much * here, 56, 160), 2 * Math.min(l, all - l) - 30);
+            if (reach + 0.3 * here <= best) continue;
+            hub.falls.groundAt(x - vz / len * off, z + vx / len * off, c);
+            double left = c.down;
+            hub.falls.groundAt(x + vz / len * off, z - vx / len * off, c);
+            double right = c.down, most = Math.max(here, Math.max(left, right));
+            for (int q = -1; q <= 1; q += 2) {
+                hub.falls.groundAt(x - q * vz / len * 110, z + q * vx / len * 110, c);
+                most = Math.max(most, c.down);
+            }
+            // How steep the sides of an open valley would be: steep ones mostly get a tunnel, gentle ones none, and now and then a steep side stays.
+            double steep = 1.5 * most / Math.min(250, p.reach);
+            if (steep < STEEP || outside && Hash.unit(Hash.mix(hash + 35)) > MathUtil.smoothstep(1.3, 2.7, steep / STEEP)) continue;
+            if (Math.min(left, right) < 60 || !glides(p, l - reach / 2 - 8, l + reach / 2 + 8)) continue;
+            best = reach + 0.3 * here;
+            thick = reach;
+            at = l;
+        }
+        if (best == 0) return null;
+        int k0 = 0, k1 = p.segs;
+        while (p.way[k0 + 1] < at - thick / 2) k0++;
+        while (p.way[k1 - 1] > at + thick / 2) k1--;
+        // (A river, not its source: before the mouth there has to be water.)
+        return p.way[k1] - p.way[k0] > thick + 40 || Math.min(p.w[k0], p.w[k1]) < 3 ? null : new double[]{k0, k1, best, 1};
+    }
+
     /** Whether the water comes down block by block at most between these places on the river, without a fall. */
     private static boolean glides(RiverPiece p, double from, double to) {
         for (int i = 1; i < p.stepAt.length; i++) if (p.stepAt[i] > from && p.stepAt[i - 1] < to && p.stepAt[i] - p.stepAt[i - 1] < 2.5) return false;
         return true;
     }
+
+    /** A side of a valley that goes up so fast (blocks up for one sideways) is too steep to stay open. */
+    private static final double STEEP = 0.62;
+
+    /** In every square this wide there is room for one great arch. */
+    private static final double ARCHES = 520;
 
     /** How high the land has to stand over a river to bridge it. */
     private static final double ROOF = 11.5;

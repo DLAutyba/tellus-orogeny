@@ -317,7 +317,8 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                                 : DeepGeode.isGeode(f.value()) ? MADE.computeIfAbsent(f.value(), DeepGeode::on)
                                 : f.is(MiscOverworldPlacements.SPRING_WATER) ? MADE.computeIfAbsent(f.value(), DeepSpring::water)
                                 : f.unwrapKey().filter(LAVA_BELOW::contains).isPresent() ? MADE.computeIfAbsent(f.value(), DeepSpring::lava)
-                                : f.is(net.minecraft.data.worldgen.placement.CavePlacements.SCULK_PATCH_DEEP_DARK) ? MADE.computeIfAbsent(f.value(), TellusChunkGenerator::lessSculk)
+                                : f.is(net.minecraft.data.worldgen.placement.CavePlacements.LARGE_DRIPSTONE) ? MADE.computeIfAbsent(f.value(), DeepSpring::pillar)
+                            : f.is(net.minecraft.data.worldgen.placement.CavePlacements.SCULK_PATCH_DEEP_DARK) ? MADE.computeIfAbsent(f.value(), TellusChunkGenerator::lessSculk)
                                 : f.is(net.minecraft.data.worldgen.placement.AquaticPlacements.WARM_OCEAN_VEGETATION) ? MADE.computeIfAbsent(f.value(), TellusChunkGenerator::fewCorals)
                                 : ShoreRoom.isCane(f) ? MADE.computeIfAbsent(f.value(), ShoreRoom::cane)
                                 : ShoreRoom.isTree(f.value()) ? MADE.computeIfAbsent(f.value(), swamp ? ShoreRoom::swampTree : ShoreRoom::tree) : f));
@@ -603,7 +604,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                     for (int y = c[0] + 1; y <= Math.min(c[2], top - 2); y++) setBlock(chunk, lx, y, lz, y > c[1] ? AIR : y == c[1] && c[3] < 8 ? SLIDE[c[3]] : y == c[1] - 1 && c[3] < 8 ? WATER_FALLING : WATER);
                     if (c[2] < top - 1) {
                         setBlock(chunk, lx, c[2] + 1, lz, STONE); // no gravel or sand hanging in the roof
-                        CaveGrowth.dress(chunk, lx, lz, c[0], c[1], c[2], c[5], dev.tellus.engine.Biomes.snowy(biome[(lz + 1) * 18 + lx + 1]));
+                        CaveGrowth.dress(chunk, lx, lz, c[0], c[1], c[2], c[5], biome[(lz + 1) * 18 + lx + 1]);
                     }
                 }
                 if (cut != null && waterTop <= top) {
@@ -618,7 +619,7 @@ public final class TellusChunkGenerator extends ChunkGenerator {
                             waterTop = Math.max(waterTop, cut.water);
                         } else if (cut.ceiling + 1 < top) {
                             setBlock(chunk, lx, cut.ceiling + 1, lz, STONE); // no gravel or sand hanging in the roof
-                            CaveGrowth.dress(chunk, lx, lz, cut.floor, cut.water, cut.ceiling, cut.in, dev.tellus.engine.Biomes.snowy(biome[(lz + 1) * 18 + lx + 1]));
+                            CaveGrowth.dress(chunk, lx, lz, cut.floor, cut.water, cut.ceiling, cut.in, biome[(lz + 1) * 18 + lx + 1]);
                         }
                     }
                 }

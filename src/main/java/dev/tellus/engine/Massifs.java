@@ -25,18 +25,25 @@ final class Massifs {
         boolean at(double x, double z);
     }
 
+    /** How far inside a continent a place is, 0..1. */
+    interface Inland {
+        double at(double x, double z);
+    }
+
     record Massif(int kind, double x, double z, double size, double height, double turn, double stretch, boolean tiers, long own) {}
 
     private record Cell(int i, int j, Massif massif) {}
 
     private final long seed;
     private final Land land;
+    private final Inland inland;
     private final Noise shape;
     private final AtomicReferenceArray<Cell> cells = new AtomicReferenceArray<>(1 << 2 * WINDOW);
 
-    Massifs(long seed, Land land) {
+    Massifs(long seed, Land land, Inland inland) {
         this.seed = seed;
         this.land = land;
+        this.inland = inland;
         this.shape = new Noise(Hash.derive(seed, 1));
     }
 
@@ -61,6 +68,16 @@ final class Massifs {
             }
         }
         return Math.max(0, sum);
+    }
+
+    /** 0 on one of them and close to it, 1 far from all. */
+    double away(double x, double z) {
+        Massif m = massif((int) Math.floor(x / CELL), (int) Math.floor(z / CELL));
+        if (m == null) return 1;
+        double far = FOOT * 1.6 * m.size + 12;
+        // (Up to the edge of its square, over which the next one is not seen.)
+        double edge = Math.min(Math.min(m.x - Math.floor(x / CELL) * CELL, (Math.floor(x / CELL) + 1) * CELL - m.x), Math.min(m.z - Math.floor(z / CELL) * CELL, (Math.floor(z / CELL) + 1) * CELL - m.z));
+        return MathUtil.smoothstep(far, Math.max(far + 1, Math.min(far + 500, edge)), Math.hypot(x - m.x, z - m.z));
     }
 
     /** Share of the point k steps on (-1 to 2) in the smooth curve at t between points 0 and 1. */
@@ -133,7 +150,9 @@ final class Massifs {
         double[] u = new double[8];
         for (int k = 0; k < u.length; k++) u[k] = Hash.unit(Hash.mix(h + k));
         if (u[0] > 0.6) return null;
-        int kind = u[1] < 0.42 ? TABLE : u[1] < 0.72 ? DOME : TOWERS;
+        // (Old sandstone lies level in the heart of a continent: more tables there. Near the sea more domes and towers.)
+        double table = 0.32 + 0.2 * inland.at((i + 0.5) * CELL, (j + 0.5) * CELL);
+        int kind = u[1] < table ? TABLE : u[1] < table + 0.52 * (1 - table) ? DOME : TOWERS;
         double size = kind == TABLE ? 170 + 210 * u[2] : kind == DOME ? 90 + 95 * u[2] : 170 + 130 * u[2];
         double height = kind == TABLE ? 75 + 85 * u[3] : kind == DOME ? 80 + 70 * u[3] : 65 + 55 * u[3];
         double room = FOOT * 1.6 * size / CELL;

@@ -164,6 +164,8 @@ final class Erosion {
                 double own = MathUtil.clamp(0.75 + 1.1 * kinds.sample(x / 95 + 13.1, z / 95 - 40.4), 0.2, 1.5);
                 // (Where they would come forward by less than a block or two it is calm: else the wall was full of dashes.)
                 own *= MathUtil.smoothstep(0.35, 0.75, own);
+                // (Large flat faces stay flat.)
+                own *= 0.3 + 0.7 * ledges(x, z);
                 // (Up and down it is the more the steeper the wall is: only so a ledge comes forward.)
                 wall[k] = (float) Math.max(CALM, LEDGE * on * own * MathUtil.clamp(g, 1, 4));
                 double crack = Math.abs(kinds.sample(x / 52 + 0.5 * own, z / 52 + 71.3)) / 0.075;
@@ -241,8 +243,9 @@ final class Erosion {
                 for (int q = 0; q < count; q++) {
                     // Narrow over the cone, wider and shallower towards the rim, where it dies out.
                     double part = q / (double) count, w = wide * (0.75 + 0.6 * part), d = deep * (1 - part * part);
-                    for (int j = (int) (pz[q] - w); j <= pz[q] + w + 1; j++) {
-                        for (int i = (int) (px[q] - w); i <= px[q] + w + 1; i++) {
+                    // (Close to the edge of what is worked out it may reach over it.)
+                    for (int j = Math.max(0, (int) (pz[q] - w)); j <= Math.min(n - 1, pz[q] + w + 1); j++) {
+                        for (int i = Math.max(0, (int) (px[q] - w)); i <= Math.min(n - 1, px[q] + w + 1); i++) {
                             double ax = i - px[q], az = j - pz[q], r = (ax * ax + az * az) / (w * w);
                             if (r < 1) cut[j * n + i] = Math.max(cut[j * n + i], (float) (d * (1 - r)));
                         }
@@ -287,6 +290,7 @@ final class Erosion {
      */
     private void joints(float[] h, float[] s, int n, int ox, int oz) {
         float[] from = h.clone();
+        double[] at = new double[4];
         int a = 2;
         for (int j = MARGIN - 9; j < n - MARGIN + 10; j++) {
             for (int i = MARGIN - 9; i < n - MARGIN + 10; i++) {
@@ -300,7 +304,11 @@ final class Erosion {
                 double broken = MathUtil.smoothstep(-0.12, 0.3, kinds.sample(x / 83 - 17.7, z / 83 + 5.9));
                 for (int o = 0; o < BLOCK.length; o++) push += FORWARD[o] * (o == 0 ? 1 : broken) * block(o, wx / BLOCK[o], wz / BLOCK[o]);
                 push *= on / (g * CELL);
-                double u = i + push * gx, v = j + push * gz;
+                facet(i, j, ox, oz, wx, wz, s, n, at);
+                // (Not where a block reaches over an edge: its flat face cut off the crest.)
+                // (Less on the steepest walls: a step there took nearly thirty blocks at once.)
+                double flat = on * MathUtil.smoothstep(0.45, 0.85, (at[2] * gx + at[3] * gz) / g) * (1 - 0.75 * MathUtil.smoothstep(2.2, 5, g));
+                double u = i + flat * (at[0] - i) + push * gx, v = j + flat * (at[1] - j) + push * gz;
                 int p = (int) Math.floor(u), q = (int) Math.floor(v), m = q * n + p;
                 u -= p;
                 v -= q;
@@ -317,6 +325,51 @@ final class Erosion {
                 h[k] = Math.min(h[k], round + 3);
             }
         }
+    }
+
+    /** Width of the blocks whose faces are flat, how deep the steps of a wall of large faces and of one with many ledges are, and how upright the steps (less is more). */
+    private static final double FACE = 21, TALL = 15, LOW = 6.5, UPRIGHT = 0.2;
+
+    /** Whether the walls around here have many ledges, 1, or large flat faces, 0. */
+    private double ledges(double x, double z) {
+        return MathUtil.smoothstep(-0.1, 0.12, kinds.sample(x / 290 + 31.4, z / 290 - 12.6));
+    }
+
+    /**
+     * Rock breaks along planes: every block of a wall has a flat face, turned one of eight ways, and goes up in steps. Into at:
+     * the cell (not a whole one) whose height the ground at cell (i, j) takes for that. The height hardly changes along the face.
+     */
+    private void facet(int i, int j, int ox, int oz, double wx, double wz, float[] s, int n, double[] at) {
+        double x = wx / FACE, z = wz / FACE, best = 99, cx = 0, cz = 0;
+        long own = 0;
+        int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                long e = Hash.cell(seed + 97, ix + dx, iz + dz);
+                double px = ix + dx + 0.15 + 0.7 * Hash.unit(e), pz = iz + dz + 0.15 + 0.7 * Hash.unit(Hash.mix(e + 1)), d = (px - x) * (px - x) + (pz - z) * (pz - z);
+                if (d < best) {
+                    best = d;
+                    own = e;
+                    cx = px;
+                    cz = pz;
+                }
+            }
+        }
+        cx = cx * FACE / CELL - ox;
+        cz = cz * FACE / CELL - oz;
+        int k = (int) Math.round(cz) * n + (int) Math.round(cx), a = 3;
+        double gx = s[k + a] - s[k - a], gz = s[k + a * n] - s[k - a * n];
+        double turn = Math.round(Math.atan2(gz, gx) / (Math.PI / 4)) * (Math.PI / 4), nx = Math.cos(turn), nz = Math.sin(turn);
+        double many = ledges((ox + cx) * CELL, (oz + cz) * CELL), deep = MathUtil.lerp(many, TALL, LOW) / CELL;
+        double out = (i - cx) * nx + (j - cz) * nz, along = (j - cz) * nx - (i - cx) * nz;
+        double q = out / deep + Hash.unit(Hash.mix(own + 5)), step = Math.floor(q);
+        q = step + MathUtil.smoothstep(0.5 - UPRIGHT, 0.5 + UPRIGHT, q - step) - Hash.unit(Hash.mix(own + 5));
+        out = MathUtil.lerp(0.85, out, q * deep);
+        along *= 0.2;
+        at[2] = nx;
+        at[3] = nz;
+        at[0] = MathUtil.clamp(cx + out * nx - along * nz, i - 9, i + 9);
+        at[1] = MathUtil.clamp(cz + out * nz + along * nx, j - 9, j + 9);
     }
 
     /** How far the block of rock at (x, z) stands forward, -1..1, measured in widths of blocks; -1 in a chimney between two. */

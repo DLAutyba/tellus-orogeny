@@ -741,6 +741,26 @@ final class Reaches {
     }
 
     /**
+     * How far off the open stretches of a river are that goes through a tunnel under a gentle mountain (see {@link Springs#arch}): over
+     * the tunnel the mountain does not stand back from it and is whole. To both ends it comes down like a mountain does, see {@link LakeShores#stands}.
+     */
+    double open(RiverPiece p, double x, double z, double near, List<RiverPiece> rivers, Water w) {
+        double by = 1e9, above = 1e9, below = 1e9;
+        for (int k = 0; k < p.segs; k++) {
+            double vx = p.x[k + 1] - p.x[k], vz = p.z[k + 1] - p.z[k], len2 = vx * vx + vz * vz;
+            double t = len2 == 0 ? 0 : MathUtil.clamp(((x - p.x[k]) * vx + (z - p.z[k]) * vz) / len2, 0, 1), d = Courses.half(p.x[k] + t * vx, p.z[k] + t * vz, x, z);
+            if (k < p.arch[0]) above = Math.min(above, d);
+            else if (k >= p.arch[1]) below = Math.min(below, d);
+            else by = Math.min(by, d);
+        }
+        // (A round back, not an edge; rounder further out.)
+        double least = Math.min(above, below), soft = Math.min(10 + 0.22 * by, 0.45 * least + 1), open = least - soft * Math.log(1 + Math.exp(-Math.abs(above - below) / soft));
+        w.close = Math.max(w.close, MathUtil.smoothstep(Math.max(50, Math.min(170, p.reach - 6)), 40, by));
+        // (Where another river comes near there is no roof, see {@link #under}: there this one is open too. Else the mountain stood beside it as a wall.)
+        return MathUtil.lerp(MathUtil.smoothstep(24, 54, others(p, x, z, rivers, false)), Math.min(near, open), open + 18 * MathUtil.smoothstep(0, 45, open - by));
+    }
+
+    /**
      * The hill over a river that goes through it underground. The land stands there as if there were no river, and below it goes a
      * passage: an arch at both ends, at the foot of a rock wall where the valley narrows, a hall in the middle, and where it is long
      * a hole in the roof that has fallen in. The bed and the water come down through it as they would outside. {@code land}: the ground without the river.
@@ -748,6 +768,7 @@ final class Reaches {
     void under(double x, double z, double land, List<RiverPiece> rivers, Water w, TerrainEngine.Column out) {
         for (RiverPiece p : rivers) {
             if (p.arch == null || w.lake) continue;
+            boolean great = p.arch.length > 3;
             // The nearest place of the stretch under the hill, and how far off the rest of the river is.
             double best = p.reach * p.reach, rest = 4 * best, l = 0, half = 0, tg = 0;
             for (int k = 0; k < p.segs; k++) {
@@ -771,31 +792,55 @@ final class Reaches {
             // ran through the country. The valley ends in a pocket at the foot of the rock, not square across.)
             double side = Math.max(0, Math.min(d, rest) - half - 2);
             double in = rest - d + Math.hypot(side, Math.min(14, 0.9 * side)) - side + 1.6 * bedNoise.sample(x / 7.5 + 4.4, z / 7.5 - 19.7);
-            double part = MathUtil.smoothstep(0, 3.5 + 0.25 * side, in) * MathUtil.smoothstep(24, 64, others(p, x, z, rivers, false));
+            double part = MathUtil.smoothstep(0, great ? 7 + 0.3 * side : 3.5 + 0.25 * side, in) * MathUtil.smoothstep(24, 64, others(p, x, z, rivers, false));
+            if (great && d < 18 && (l < from + 5 || l > to - 5)) {
+                // (Before the tunnel the banks stand back too: out of a narrow gully only a slit of the mouth was seen.)
+                double low = Math.max(Math.floor(p.surface(tg, 0, true) + 1e-4) + 1, p.bank(tg, 5)) + 1.1 * Math.max(0, rest - half - 5);
+                double by = MathUtil.smoothstep(18, 9, d);
+                if (Double.isNaN(w.surface)) w.ground = Math.min(w.ground, MathUtil.lerp(by, w.ground, low));
+                out.hills *= 1 - by * MathUtil.smoothstep(half + 13, half + 5, Math.min(rest, d + 4));
+            }
             if (part <= 0) continue;
             double ground = Math.max(w.ground, MathUtil.lerp(part, w.ground, land));
+            // (What stands of the gentle mountain over it comes on top later, with the hills.)
+            double roof = great ? ground + hub.shores.stands(x, z, out.hills, hub.shores.hillRoom(x, z, out.mountainSize(w), out.hillSize, w, out.lakes), out.mountainSize(w), w, out.lakes) : ground;
             double middle = Math.min(1, Math.abs(l - 0.5 * (from + to)) / (0.5 * length)), hall = length < 26 ? 0 : MathUtil.smoothstep(0.55, 0.1, middle);
-            double wide = 1.15 * half + 1.7 + 2.4 * hall + 0.9 * bedNoise.sample(x / 8.0 - 31.2, z / 8.0 + 6.6);
+            double wide = (great ? 1.5 * half + 5 : 1.15 * half + 1.7) + 2.4 * hall + 0.9 * bedNoise.sample(x / 8.0 - 31.2, z / 8.0 + 6.6);
             // A hole in the roof of a long one, where it has fallen in: a broken edge, and the ground around it sinks towards it. (An ellipse looked drilled.)
-            double hole = length <= 44 ? 9 : Math.hypot((l - from - length * (0.38 + 0.24 * (p.arch[2] * 7.3 % 1))) / 6, d / (0.95 * wide))
+            double hole = great || length <= 44 ? 9 : Math.hypot((l - from - length * (0.38 + 0.24 * (p.arch[2] * 7.3 % 1))) / 6, d / (0.95 * wide))
                     - 0.42 * bedNoise.sample(x / 5.5 + 61.3, z / 5.5 - 12.9) - 0.2 * bedNoise.sample(x / 2.4 - 7.7, z / 2.4 + 33.1);
             double sunk = 3.5 * MathUtil.smoothstep(2.1, 0.9, hole);
             if (d < wide) {
                 boolean wet = !Double.isNaN(w.surface);
                 int water = (int) Math.floor((wet ? w.surface : p.surface(tg, 0, true)) + 1e-4), floor = wet ? (int) Math.floor(w.ground)
                         : Math.max(water + (d > half + 1.6 ? 1 : 0), (int) Math.floor(p.bank(tg, 5) + 1e-4)); // (the ledge beside it holds the water a few blocks up the river)
-                double r = d / wide, high = Math.min(4 + 0.9 * wide, p.arch[2] - 5) * (1 + 0.3 * MathUtil.smoothstep(7, 0, in));
+                // (At the mouth of a great one the vault is lower and narrower, so the opening is round. Its edge is broken, no even wall.)
+                int under = great ? (int) Math.floor(roof) - 7 : 999, least = great ? 8 + (int) Math.round(3.4 * bedNoise.sample(x / 4.3 + 18.6, z / 4.3 - 27.4)) : 0;
+                double r = d / wide, high = Math.min(great ? 9 + 1.25 * wide : 4 + 0.9 * wide, great ? 1e3 : p.arch[2] - 5) * (1 + 0.3 * MathUtil.smoothstep(7, 0, in));
                 int top = water + (int) Math.round(high * Math.sqrt(1 - r * r) + 0.8 * bedNoise.sample(x / 4.0 + 9.9, z / 4.0 + 2.2));
+                if (under < water + high) {
+                    r /= 0.6 + 0.4 * MathUtil.clamp((under - water) / high, 0, 1);
+                    top = water + (int) Math.round((under - water) * Math.sqrt(Math.max(0, 1 - r * r)));
+                }
                 // Where the roof is too thin it has fallen in.
-                if (ground - top < 5 || hole < 0.9) {
+                if (great && (under < water + least || Math.min(l - from, to - l) < 9) || roof - top < 5 || hole < 0.9) {
                     // (Under the hole lie the stones of the roof, green with the light that comes in.)
+                    if (great && w.flood) out.hills *= 1 - MathUtil.smoothstep(1.02, 0.72, r);
                     if (!wet) {
+                        // (Before the mouth of a great one the banks stand back: they hid all of its round arch but the width of the river.)
+                        if (great) {
+                            double free = MathUtil.smoothstep(1.02, 0.72, r) * MathUtil.smoothstep(0, 4, Math.min(l - from, to - l));
+                            w.ground = Math.min(w.ground, MathUtil.lerp(free, w.ground, floor));
+                            out.hills *= 1 - free;
+                            // (Blocks that fell from the edge, on the dry side.)
+                            if (d > half + 2 && bedNoise.sample(x / 2.7 + 71.2, z / 2.7 + 9.4) > 0.38) w.ground++;
+                        }
                         w.bank = Surface.ROCKS;
                         if (hole < 0.9 && bedNoise.sample(x / 3.1 + 8.8, z / 3.1 - 50.2) > 0.3) w.ground++;
                     }
                     continue;
                 }
-                sunk = Math.min(sunk, ground - top - 4);
+                sunk = great ? 0 : Math.min(sunk, ground - top - 4);
                 if (top >= floor + 2) {
                     out.caveFloor = floor;
                     out.caveWater = wet ? water : floor;
